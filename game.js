@@ -1,4 +1,4 @@
-/* 扎啤家庭 · Demo 主逻辑（纯原生 JS，无依赖） */
+/* 扎啤家庭 · Demo 主逻辑 v2（分页开局 / 时钟时间流 / 多步骤事件 / 数值条预览） */
 'use strict';
 
 /* ================= 工具 ================= */
@@ -6,6 +6,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 const app = () => document.getElementById('app');
 const modalRoot = () => document.getElementById('modal-root');
 const toastRoot = () => document.getElementById('toast-root');
+const pad2 = (n) => String(n).padStart(2, '0');
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function randInt(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; }
@@ -13,8 +14,13 @@ function pick(arr) { return arr[randInt(0, arr.length - 1)]; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function fmtSleep(min) { const m = Math.max(0, Math.round(min)); const h = Math.floor(m / 60); return h + 'h ' + (m % 60) + 'min'; }
 function signed(n) { return (n > 0 ? '+' : '') + n; }
+function fmtClock(elapsed) {
+  const t = Math.floor((22 * 60 + elapsed) % 1440);
+  return pad2(Math.floor(t / 60)) + ':' + pad2(t % 60);
+}
+function fmtRemain(min) { const m = Math.max(0, Math.ceil(min)); return Math.floor(m / 60) + 'h' + pad2(Math.round(m % 60)) + 'm'; }
 
-/* ================= 脸谱 SVG（参考几何难度脸 / 扎啤医院） ================= */
+/* ================= 脸谱 SVG ================= */
 const FACE_PAL = [
   { bg: '#38e08a', br: '#11965a', ink: '#083a20' },
   { bg: '#ffd43b', br: '#c49000', ink: '#4a3400' },
@@ -23,7 +29,6 @@ const FACE_PAL = [
   { bg: '#ff5566', br: '#b22436', ink: '#480b14' },
   { bg: '#8f7bd8', br: '#4b3b8c', ink: '#1f1645' }
 ];
-
 function faceSVG(stage) {
   const p = FACE_PAL[clamp(stage, 0, 5)];
   let features = '';
@@ -68,13 +73,14 @@ const OVERALL_STATES = ['平静', '疑惑', '焦虑', '生气', '爆发', '崩�
 
 /* ================= 常量 ================= */
 const SAVE_KEY = 'zhapi_family_demo_v1';
-const WAVES = [
-  { name: '入夜', time: '22:00–00:00' },
-  { name: '深夜', time: '00:00–02:00' },
-  { name: '凌晨', time: '02:00–04:00' },
-  { name: '黎明', time: '04:00–06:00' }
-];
-const WAVE_LV_OFFSET = [0, 0, 1, 1];
+const NIGHT_TOTAL = 480;      // 22:00 → 06:00
+const MIN_PER_SEC = 1;        // 1 现实秒 = 1 夜晚分钟
+const HOUSE_LABELS = ['一居 · 5 格', '两居 · 6 格', '两居·大 · 7 格', '三居 · 8 格'];
+const HOUSE_BUDGET = [200, 220, 240, 260];
+const HOUSE_INCOME = [1.00, 1.10, 1.15, 1.20];
+const HOUSE_SLOTS = [2, 3, 3, 4];
+const BIG_REQ = { twoRoom: 1, twoRoomBig: 2, threeRoom: 3 };
+const BIG_NAMES = { 2: '两居 6 格', 3: '两居·大 7 格', 4: '三居 8 格' };
 
 /* ================= 状态 ================= */
 let save = loadSave();      // { setup, meta } | null
@@ -82,6 +88,9 @@ let screen = 'title';
 let draft = null;           // 设置页草稿
 let night = null;           // 当前夜局
 let eidSeq = 0;
+let clockTimer = null;
+let clockHold = false;
+let uiEventIid = null;
 
 function defaultMeta() {
   return { night: 1, money: 0, items: [], renos: [], equipped: [], houseTier: 1, car: false,
@@ -94,6 +103,8 @@ function loadSave() {
     const o = JSON.parse(raw);
     if (!o || !o.setup || !o.meta) return null;
     if (!o.meta.fatigue) o.meta.fatigue = { bMod: 0, eUid: null, eMod: 0 };
+    if (!o.meta.houseTier) o.meta.houseTier = 1;
+    if (!Array.isArray(o.meta.equipped)) o.meta.equipped = [];
     return o;
   } catch (e) { return null; }
 }
@@ -101,7 +112,7 @@ function persist() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* ignore */ }
 }
 function freshDraft() {
-  return { identity: 'dad', structure: 'couple', templateId: 'three', custom: {} };
+  return { step: 0, identity: 'dad', structure: 'couple', spouse: 'partner', templateId: 'three', custom: {} };
 }
 function customCount(type) { return (draft.custom && draft.custom[type]) || 0; }
 function customTotal() { let t = 0; Object.keys(MEMBER_TYPES).forEach(t2 => t += customCount(t2)); return t; }
@@ -124,6 +135,15 @@ function customMembersDef() {
   }
   return out;
 }
+function identityLabel(identity) { return identity === 'dad' ? '一家主君' : '当家主母'; }
+function spouseLabel(setup) { return setup.spouse === 'wife' ? '老婆' : setup.spouse === 'husband' ? '老公' : '伴侣'; }
+function structureLabel(setup) { return setup.structure === 'single' ? '单身家长' : '有伴侣'; }
+function houseTierOf(meta) { return clamp((meta && meta.houseTier) || 1, 1, 4); }
+function houseBudget(tier) { return HOUSE_BUDGET[clamp(tier, 1, 4) - 1]; }
+function equippedSlots(meta) { return HOUSE_SLOTS[houseTierOf(meta) - 1]; }
+function hasEquip(id) { return save.meta.equipped.includes(id); }
+function hasReno(id) { return save.meta.renos.includes(id); }
+function memberByUid(uid) { return save.setup.members.find(m => m.uid === uid); }
 function buildSetupFromDraft() {
   let membersDef, templateName, room6;
   if (draft.templateId === 'custom') {
@@ -145,24 +165,17 @@ function buildSetupFromDraft() {
   }));
   return {
     identity: draft.identity, structure: draft.structure,
-    spouse: draft.identity === 'dad' ? 'wife' : 'husband',
+    spouse: draft.spouse || 'partner',
     templateId: draft.templateId, templateName, room6, members
   };
 }
-function identityLabel(identity) { return identity === 'dad' ? '爸爸' : '妈妈'; }
-function spouseLabel(setup) { return setup.spouse === 'wife' ? '老婆' : '老公'; }
-function structureLabel(setup) { return setup.structure === 'single' ? '单身家长' : '有伴侣'; }
-function equippedSlots(meta) { return meta.houseTier >= 2 ? 3 : 2; }
-function hasEquip(id) { return save.meta.equipped.includes(id); }
-function hasReno(id) { return save.meta.renos.includes(id); }
-function memberByUid(uid) { return save.setup.members.find(m => m.uid === uid); }
 
 /* ================= 渲染入口 ================= */
 function render() {
   const root = app();
   if (screen === 'title') root.innerHTML = titleHTML();
   else if (screen === 'setup') root.innerHTML = setupHTML();
-  else if (screen === 'night') root.innerHTML = nightHTML();
+  else if (screen === 'night') { root.innerHTML = nightHTML(); updateClockUI(); }
   else if (screen === 'settle') root.innerHTML = settleHTML();
   else if (screen === 'shop') root.innerHTML = shopHTML();
 }
@@ -176,116 +189,224 @@ function titleHTML() {
     <div class="title-hero">
       <div class="title-face">${faceSVG(4)}</div>
       <div class="logo-title">扎啤家庭</div>
-      <div class="logo-sub">假如你是今天的<span>爸爸 / 妈妈</span></div>
+      <div class="logo-sub">今晚，你是这个家的<span>一家主君 / 当家主母</span></div>
     </div>
-    <p class="title-desc">白天挣钱撑起这个家，夜里值班守护这个家。<br>用 8 小时睡眠和 200 块预算，接住每个房间的突发状况。</p>
+    <p class="title-desc">白天挣钱撑起这个家，夜里值班守护这个家。<br>从 22:00 到 06:00，接住每个房间依次发生的突发状况。</p>
     <div class="title-actions">
       ${hasSave ? `<button class="btn btn-primary" data-act="continue">▶ 继续值班 · 第 ${meta.night} 夜</button>` : ''}
       <button class="btn ${hasSave ? '' : 'btn-primary'}" data-act="new-game">${hasSave ? '开始新游戏（覆盖存档）' : '开始游戏'}</button>
       <button class="btn btn-ghost" data-act="show-rules">玩法说明</button>
       ${hasSave ? `<button class="btn btn-ghost btn-small" data-act="reset-save">重置存档</button>` : ''}
     </div>
-    ${hasSave ? `<div class="save-brief">存档：${esc(save.setup.templateName)} · ${structureLabel(save.setup)} · 余额 ¥${meta.money} · 已过 ${meta.totalNights} 夜</div>` : ''}
+    ${hasSave ? `<div class="save-brief">存档：${esc(save.setup.templateName)} · ${structureLabel(save.setup)} · ${HOUSE_LABELS[houseTierOf(meta) - 1]} · 余额 ¥${meta.money} · 已过 ${meta.totalNights} 夜</div>` : ''}
     <div class="title-foot">Demo 体验加速数值 · 视觉自绘 · 虚构家庭剧情，不构成医疗 / 育儿建议</div>
   </div>`;
 }
 
-/* ================= 开局设置页 ================= */
+/* ================= 开局设置（分页式） ================= */
+function setupSteps() {
+  const steps = [
+    { key: 'identity', title: '身份' },
+    { key: 'structure', title: '家庭结构' }
+  ];
+  if (draft.structure === 'couple') steps.push({ key: 'spouse', title: '伴侣称呼' });
+  steps.push({ key: 'family', title: '家庭' });
+  steps.push({ key: 'confirm', title: '确认' });
+  return steps;
+}
 function setupHTML() {
-  const id = draft.identity, st = draft.structure, tplId = draft.templateId;
-  const isCustom = tplId === 'custom';
+  const steps = setupSteps();
+  draft.step = clamp(draft.step, 0, steps.length - 1);
+  const cur = steps[draft.step];
+  const isCustom = draft.templateId === 'custom';
   const customValid = isCustom ? customSetupValid() : { ok: true, msg: '' };
+  const stepBar = `<div class="steps-bar">${steps.map((s, i) => `<div class="step-node ${i < draft.step ? 'done' : i === draft.step ? 'now' : ''}"><span class="sn-dot">${i < draft.step ? '✓' : i + 1}</span><span class="sn-label">${s.title}</span></div>`).join('')}</div>`;
 
-  const idCards = [
-    { v: 'dad', title: '👨 爸爸', desc: '动手能力：亲自下场睡眠 −10 min、效果 +20%｜主动技「先修再说」：免费关闭 1 个物理 / 房屋事件' },
-    { v: 'mom', title: '👩 妈妈', desc: '情绪雷达：每波预告 1 张事件，共情效果 +20%｜主动技「全家日程表」：本波次动作睡眠 −30%' }
-  ].map(o => `<button class="opt-card ${id === o.v ? 'selected' : ''}" data-act="pick-identity" data-v="${o.v}">
-      <div class="oc-title">${o.title}</div><div class="oc-desc">${o.desc}</div></button>`).join('');
-
-  const stCards = [
-    { v: 'couple', title: '💑 有伴侣', desc: '选老婆 / 老公；每夜 1 次「伴侣顶班」：不耗睡眠预算，成功率随 Lv 100/85/70/55%，当夜收益 ×0.90' },
-    { v: 'single', title: '💪 单身家长', desc: '单亲爸爸 / 妈妈；「一人户」睡眠 +30 min、预算 +20；每夜 1 次「独当一面」：100% 关闭、血压 +6+Lv' }
-  ].map(o => `<button class="opt-card ${st === o.v ? 'selected' : ''}" data-act="pick-structure" data-v="${o.v}">
-      <div class="oc-title">${o.title}</div><div class="oc-desc">${o.desc}</div></button>`).join('');
-
-  const tplCards = TEMPLATES.map(t => {
-    const mems = t.members.map(m => MEMBER_TYPES[m.type].emoji + m.name).join(' ');
-    const stars = '★'.repeat(t.stars) + '☆'.repeat(4 - Math.min(4, t.stars));
-    return `<button class="tpl-card ${tplId === t.id ? 'selected' : ''}" data-act="pick-template" data-v="${t.id}">
-      <div class="tpl-name"><span>${t.emoji} ${t.name}</span><span class="tpl-stars">${stars}</span></div>
-      <div class="tpl-members">${mems}</div>
-      <div class="tpl-feature">${t.feature}</div>
-    </button>`;
-  }).join('');
-
-  const customCard = `<button class="tpl-card ${isCustom ? 'selected' : ''}" data-act="pick-template" data-v="custom" style="grid-column:1 / -1">
-      <div class="tpl-name"><span>🧩 自定义家庭</span><span class="tpl-stars">1–6 位</span></div>
-      <div class="tpl-members">从 10 类成员中自选：老人 70 前 / 70 后、婴儿 / 儿童 / 青少年、猫 / 狗 / 荷兰猪 / 鹦鹉 / 金鱼</div>
-      <div class="tpl-feature">同类上限：荷兰猪≤3 金鱼≤3 鹦鹉≤2 猫≤2 狗≤1 婴儿≤2 其他≤2</div>
-    </button>`;
-
-  let customBox = '';
-  if (isCustom) {
-    const rows = Object.keys(MEMBER_TYPES).map(code => {
-      const t = MEMBER_TYPES[code]; const c = customCount(code);
-      return `<div class="member-row">
-        <div class="member-info"><span class="member-emoji">${t.emoji}</span>
-          <div><div class="member-name">${t.name} <span class="muted tiny">×${c}</span></div><div class="member-hint">${t.hint}</div></div></div>
-        <div class="counter">
-          <button data-act="custom-dec" data-type="${code}" ${c <= 0 ? 'disabled' : ''}>−</button>
-          <span class="cnt">${c}</span>
-          <button data-act="custom-inc" data-type="${code}" ${c >= t.cap ? 'disabled' : ''}>+</button>
-        </div>
-      </div>`;
+  let body = '';
+  if (cur.key === 'identity') {
+    const cards = [
+      { v: 'dad', title: '👑 一家主君', desc: '动手能力：亲自下场睡眠 −10 min、效果 +20%｜主动技「先修再说」：免费关闭 1 个物理 / 房屋事件' },
+      { v: 'mom', title: '👑 当家主母', desc: '情绪雷达：预告下一张事件的时间与标题；共情效果 +20%｜主动技「全家日程表」：接下来 2 次动作时间 −50%' }
+    ].map(o => `<button class="opt-card opt-wide ${draft.identity === o.v ? 'selected' : ''}" data-act="pick-identity" data-v="${o.v}">
+        <div class="oc-title">${o.title}</div><div class="oc-desc">${o.desc}</div></button>`).join('');
+    body = `<div class="setup-q">今晚，你在家里是什么身份？</div><div class="opt-list">${cards}</div>
+      <div class="setup-tip">身份只决定你的被动与主动技，不限制性别；伴侣称呼下一步可以自由选。</div>`;
+  } else if (cur.key === 'structure') {
+    const cards = [
+      { v: 'couple', title: '💑 有伴侣', desc: '每夜 1 次「伴侣顶班」：不耗睡眠 / 时间，成功率随事件 Lv 100/85/70/55%；使用后当夜收益 ×0.90' },
+      { v: 'single', title: '💪 单身家长', desc: '「一户人家」睡眠上限 +30 min、预算 +20；每夜 1 次「独当一面」：100% 完成当前阶段，血压 +6+Lv' }
+    ].map(o => `<button class="opt-card opt-wide ${draft.structure === o.v ? 'selected' : ''}" data-act="pick-structure" data-v="${o.v}">
+        <div class="oc-title">${o.title}</div><div class="oc-desc">${o.desc}</div></button>`).join('');
+    body = `<div class="setup-q">家里有另一半吗？</div><div class="opt-list">${cards}</div>
+      <div class="setup-tip">有伴侣 → 下一步选择伴侣称呼；单身家长 → 直接进入家庭选择。</div>`;
+  } else if (cur.key === 'spouse') {
+    const opts = [
+      { v: 'wife', title: '👩 老婆', desc: '顶班时显示「老婆顶班」' },
+      { v: 'husband', title: '👨 老公', desc: '顶班时显示「老公顶班」' },
+      { v: 'partner', title: '💞 伴侣（不限性别）', desc: '不限性别 / 自由称呼，顶班时显示「伴侣顶班」' }
+    ];
+    const cards = opts.map(o => `<button class="opt-card opt-wide ${draft.spouse === o.v ? 'selected' : ''}" data-act="pick-spouse" data-v="${o.v}">
+        <div class="oc-title">${o.title}</div><div class="oc-desc">${o.desc}</div></button>`).join('');
+    body = `<div class="setup-q">怎么称呼你的另一半？</div><div class="opt-list">${cards}</div>
+      <div class="setup-tip">称呼不影响数值；不论你选主君还是主母，都可以自由选择老婆 / 老公 / 伴侣。</div>`;
+  } else if (cur.key === 'family') {
+    const tplCards = TEMPLATES.map(t => {
+      const mems = t.members.map(m => MEMBER_TYPES[m.type].emoji + m.name).join(' ');
+      const stars = '★'.repeat(t.stars) + '☆'.repeat(4 - Math.min(4, t.stars));
+      return `<button class="tpl-card ${draft.templateId === t.id ? 'selected' : ''}" data-act="pick-template" data-v="${t.id}">
+        <div class="tpl-name"><span>${t.emoji} ${t.name}</span><span class="tpl-stars">${stars}</span></div>
+        <div class="tpl-members">${mems}</div>
+        <div class="tpl-feature">${t.feature}</div>
+      </button>`;
     }).join('');
-    customBox = `<div class="custom-box">${rows}
-      <div class="row-between" style="margin-top:6px"><span class="small muted">已选 ${customTotal()} / 6 位（推荐 3–6 位）</span>
-      <span class="small ${customValid.ok ? 'muted' : ''}" style="color:${customValid.ok ? '' : '#ff98a4'}">${customValid.ok ? '✔ 配置有效' : esc(customValid.msg)}</span></div>
-    </div>`;
-  }
-
-  // 成员预览
-  let previewMembers = '';
-  if (!isCustom) {
-    const tpl = TEMPLATES.find(t => t.id === tplId) || TEMPLATES[2];
-    previewMembers = tpl.members.map(m => `${MEMBER_TYPES[m.type].emoji}${m.name}`).join('  ');
-  } else if (customValid.ok) {
-    previewMembers = customMembersDef().map(m => `${MEMBER_TYPES[m.type].emoji}${m.name}`).join('  ');
+    const customCard = `<button class="tpl-card ${isCustom ? 'selected' : ''}" data-act="pick-template" data-v="custom" style="grid-column:1 / -1">
+        <div class="tpl-name"><span>🧩 自定义家庭</span><span class="tpl-stars">1–6 位</span></div>
+        <div class="tpl-members">从 10 类成员中自选：老人 70 前 / 70 后、婴儿 / 儿童 / 青少年、猫 / 狗 / 荷兰猪 / 鹦鹉 / 金鱼</div>
+        <div class="tpl-feature">同类上限：荷兰猪≤3 金鱼≤3 鹦鹉≤2 猫≤2 狗≤1 婴儿≤2 其他≤2</div>
+      </button>`;
+    let customBox = '';
+    if (isCustom) {
+      const rows = Object.keys(MEMBER_TYPES).map(code => {
+        const t = MEMBER_TYPES[code]; const c = customCount(code);
+        return `<div class="member-row">
+          <div class="member-info"><span class="member-emoji">${t.emoji}</span>
+            <div><div class="member-name">${t.name} <span class="muted tiny">×${c}</span></div><div class="member-hint">${t.hint}</div></div></div>
+          <div class="counter">
+            <button data-act="custom-dec" data-type="${code}" ${c <= 0 ? 'disabled' : ''}>−</button>
+            <span class="cnt">${c}</span>
+            <button data-act="custom-inc" data-type="${code}" ${c >= t.cap ? 'disabled' : ''}>+</button>
+          </div>
+        </div>`;
+      }).join('');
+      customBox = `<div class="custom-box">${rows}
+        <div class="row-between" style="margin-top:6px"><span class="small muted">已选 ${customTotal()} / 6 位（推荐 3–6 位）</span>
+        <span class="small" style="color:${customValid.ok ? '#9df5c4' : '#ff98a4'}">${customValid.ok ? '✔ 配置有效' : esc(customValid.msg)}</span></div>
+      </div>`;
+    }
+    body = `<div class="setup-q">今晚要守护一个怎样的家？</div><div class="tpl-grid">${tplCards}${customCard}</div>${customBox}`;
   } else {
-    previewMembers = '（请选择 1–6 位成员）';
+    // confirm
+    let membersDesc;
+    if (!isCustom) {
+      const tpl = TEMPLATES.find(t => t.id === draft.templateId) || TEMPLATES[2];
+      membersDesc = tpl.members.map(m => `${MEMBER_TYPES[m.type].emoji}${m.name}`).join('  ');
+    } else {
+      membersDesc = customMembersDef().map(m => `${MEMBER_TYPES[m.type].emoji}${m.name}`).join('  ') || '（未选择）';
+    }
+    const spouseStr = draft.structure === 'couple' ? (draft.spouse === 'wife' ? '老婆' : draft.spouse === 'husband' ? '老公' : '伴侣（不限性别）') : '无（单身家长）';
+    const tplName = isCustom ? '自定义家庭' : (TEMPLATES.find(t => t.id === draft.templateId) || TEMPLATES[2]).name;
+    body = `<div class="setup-q">核对你的开局</div>
+      <div class="setup-summary confirm-card">
+        <div class="rc-row"><span>身份</span><b>${identityLabel(draft.identity)}</b></div>
+        <div class="rc-row"><span>家庭结构</span><b>${draft.structure === 'couple' ? '有伴侣' : '单身家长'}</b></div>
+        <div class="rc-row"><span>伴侣称呼</span><b>${spouseStr}</b></div>
+        <div class="rc-row"><span>家庭</span><b>${esc(tplName)}</b></div>
+        <div class="rc-row"><span>成员</span><b style="text-align:right">${membersDesc}</b></div>
+        <div class="rc-row"><span>开局房间</span><b>一居 5 格（客厅 / 厨房 / 主卧 / 次卧 / 阳台·卫浴）</b></div>
+      </div>
+      <div class="setup-summary" style="margin-top:8px">
+        ⏰ 夜晚 22:00 → 06:00（约 6–8 分钟）：时钟持续走动，事件按随机间隔依次发生，点击房间处理。<br>
+        🧩 事件按 Lv 与房屋格数变成 1–4 个阶段（先倾听 → 再讲道理 → 买礼物收尾…），选对方法才推进阶段。<br>
+        📈 换房（5→6→7→8 格）会让事件阶段更多、Lv 更高，同时预算与收益也会提升。
+      </div>
+      <div class="demo-note">Demo 体验加速数值 · 第 1 夜为教学夜（4 件事，等级偏低）</div>`;
   }
-  const canStart = !isCustom || customValid.ok;
-  const spouseText = st === 'couple' ? (id === 'dad' ? '老婆' : '老公') : '无（单身家长）';
 
+  const last = draft.step === steps.length - 1;
+  const nextDisabled = (cur.key === 'family' && isCustom && !customValid.ok);
   return `<div class="screen setup-screen">
-    <div class="setup-header"><button class="btn btn-ghost btn-small" data-act="back-title">← 标题</button><h2>开局 · 今晚你是谁？</h2></div>
-
-    <div class="section-title"><span class="num">1</span>身份</div>
-    <div class="opt-grid">${idCards}</div>
-
-    <div class="section-title"><span class="num">2</span>家庭结构</div>
-    <div class="opt-grid">${stCards}</div>
-
-    <div class="section-title"><span class="num">3</span>家庭模板 / 自定义</div>
-    <div class="tpl-grid">${tplCards}${customCard}</div>
-    ${customBox}
-
-    <div class="setup-summary">
-      你的开局：<b>${identityLabel(id)}</b> · <b>${st === 'couple' ? '有伴侣' : '单身家长'}</b>（伴侣：${spouseText}）<br>
-      家庭：${previewMembers}<br>
-      起始 5 格：客厅 / 厨房 / 主卧 / 次卧 / 阳台·卫浴（第 6 格待解锁）
-    </div>
-    <div class="setup-start">
-      <button class="btn btn-primary btn-block" data-act="start-run" ${canStart ? '' : 'disabled'}>🌙 开始第 1 夜</button>
-      <div class="demo-note">Demo 体验加速数值（道具 / 改装 / 房车约正式案 1/5–1/6 价）· 每夜 5–8 分钟</div>
+    <div class="setup-header"><button class="btn btn-ghost btn-small" data-act="back-title">← 标题</button><h2>开局设置</h2></div>
+    ${stepBar}
+    <div class="setup-progress">第 ${draft.step + 1} / ${steps.length} 步 · ${cur.title}</div>
+    <div class="setup-panel">${body}</div>
+    <div class="setup-nav">
+      ${draft.step > 0 ? `<button class="btn btn-ghost" data-act="setup-prev">← 上一步</button>` : '<span></span>'}
+      ${last
+        ? `<button class="btn btn-primary" data-act="start-run">🌙 开始第 1 夜</button>`
+        : `<button class="btn btn-primary" data-act="setup-next" ${nextDisabled ? 'disabled' : ''}>下一步 →</button>`}
     </div>
   </div>`;
 }
 
-/* ================= 夜晚界面 ================= */
-function roomMembers(idx) {
-  return save.setup.members.filter(m => m.roomIdx === idx);
+/* ================= 时钟组件 ================= */
+function clockWidgetHTML() {
+  const remain = Math.max(0, NIGHT_TOTAL - (night ? night.elapsed : 0));
+  const cur = fmtClock(night ? night.elapsed : 0);
+  return `<div class="clock-widget" id="clock-widget" title="夜晚时钟 22:00 → 06:00">
+    <div class="clock-face">
+      <svg viewBox="0 0 90 90" aria-hidden="true">
+        <circle cx="45" cy="45" r="38" class="clock-track"/>
+        <circle cx="45" cy="45" r="38" class="clock-arc" id="clock-arc" pathLength="100" stroke-dasharray="100 100" transform="rotate(-90 45 45)"/>
+        <circle cx="45" cy="45" r="29" class="clock-inner"/>
+        <g class="clock-marks">
+          <line x1="45" y1="8" x2="45" y2="13"/><line x1="82" y1="45" x2="77" y2="45"/>
+          <line x1="45" y1="82" x2="45" y2="77"/><line x1="8" y1="45" x2="13" y2="45"/>
+        </g>
+        <line x1="45" y1="45" x2="45" y2="29" class="clock-hand hour" id="clock-hand-hour" transform="rotate(300 45 45)"/>
+        <line x1="45" y1="45" x2="45" y2="19" class="clock-hand min" id="clock-hand-min" transform="rotate(0 45 45)"/>
+        <circle cx="45" cy="45" r="3.2" class="clock-dot"/>
+      </svg>
+    </div>
+    <div class="clock-info"><b id="clock-time">${cur}</b><span id="clock-remain">剩 ${fmtRemain(remain)}</span></div>
+  </div>`;
 }
+function updateClockUI() {
+  if (!night || screen !== 'night') return;
+  const elapsed = night.elapsed;
+  const remain = Math.max(0, night.totalMin - elapsed);
+  const total = 22 * 60 + elapsed;
+  const hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
+  const t = document.getElementById('clock-time'); if (t) t.textContent = pad2(hh) + ':' + pad2(mm);
+  const r = document.getElementById('clock-remain'); if (r) r.textContent = '剩 ' + fmtRemain(remain);
+  const arc = document.getElementById('clock-arc');
+  if (arc) arc.setAttribute('stroke-dasharray', (remain / night.totalMin * 100).toFixed(2) + ' 100');
+  const widget = document.getElementById('clock-widget');
+  if (widget) { widget.classList.toggle('low', remain <= 120); widget.classList.toggle('mid', remain <= 240 && remain > 120); }
+  const hourHand = document.getElementById('clock-hand-hour');
+  if (hourHand) { const m12 = total % 720; hourHand.setAttribute('transform', 'rotate(' + (m12 / 720 * 360).toFixed(1) + ' 45 45)'); }
+  const minHand = document.getElementById('clock-hand-min');
+  if (minHand) { minHand.setAttribute('transform', 'rotate(' + ((total % 60) / 60 * 360).toFixed(1) + ' 45 45)'); }
+  document.querySelectorAll('[data-countdown-iid]').forEach(node => {
+    const ev = night.events.find(e => e.iid === node.getAttribute('data-countdown-iid'));
+    if (!ev || ev.status !== 'active') { node.textContent = ''; node.classList.remove('urgent'); return; }
+    const left = Math.max(0, Math.ceil(ev.expireAt - elapsed));
+    node.textContent = '⏳ ' + left + 'min';
+    node.classList.toggle('urgent', left <= 30);
+  });
+}
+
+/* ================= 事件阶段 / 数值辅助 ================= */
+function stepInfoOf(ev) {
+  const total = ev.steps.length;
+  const idx = Math.min(ev.stepIdx, total - 1);
+  const role = ev.steps[idx];
+  return { idx, total, role, label: ROLE_LABELS[role] || role, hint: ROLE_HINTS[role] || '', done: ev.stepIdx >= total };
+}
+function stageScale(total) { return total <= 1 ? 1 : total === 2 ? 0.65 : total === 3 ? 0.5 : 0.42; }
+/* 多步骤把同一件事拆成 1–4 步：每步的睡眠 / 预算消耗按步数缩放，总消耗与单步接近但略高 */
+function timeCostScale(total) { return total <= 1 ? 1 : total === 2 ? 0.65 : total === 3 ? 0.52 : 0.45; }
+function patienceOf(evLike) { return clamp(70 + evLike.lv * 14 + (evLike.steps.length - 1) * 30, 80, 240); }
+function buildSteps(def, lv) {
+  let want = 1;
+  if (lv >= 3) want++;
+  if (lv >= 5) want++;
+  if (lv >= 7) want++;
+  want += Math.min(2, Math.max(0, houseTierOf(save.meta) - 1));
+  want = clamp(want, 1, 4);
+  const base = (def.plan && def.plan.length) ? def.plan.slice() : ['listen', 'reason', 'gift'];
+  const roles = base.slice(0, Math.min(base.length, want));
+  const fallback = ['gift', 'reason', 'listen', 'solve'];
+  let fi = 0;
+  let guard = 0;
+  while (roles.length < want && guard++ < 12) {
+    const r = fallback[fi++ % fallback.length];
+    if (roles[roles.length - 1] !== r) roles.push(r);
+  }
+  return roles;
+}
+
+/* ================= 夜晚界面 ================= */
+function roomMembers(idx) { return save.setup.members.filter(m => m.roomIdx === idx); }
 function activeEvents() { return night.events.filter(e => e.status === 'active'); }
 function eventsInRoom(idx) { return activeEvents().filter(e => e.roomIdx === idx); }
 function eventEmoji(ev) {
@@ -303,17 +424,22 @@ function statusChips() {
   if (single) out.push(`<span class="ready-btn purple ${night.flags.soloUsed ? 'used' : 'on'}">💪 独当一面 ${night.flags.soloUsed ? '已用' : '×1'}</span>`);
   else {
     const blocked = night.affixes.some(a => a.noPartner);
-    out.push(`<span class="ready-btn ${(night.flags.partnerUsed || blocked) ? 'used' : 'on'}">💑 伴侣顶班 ${blocked ? '停用（出差）' : night.flags.partnerUsed ? '已用' : '×1'}</span>`);
+    out.push(`<span class="ready-btn ${(night.flags.partnerUsed || blocked) ? 'used' : 'on'}">💑 ${spouseLabel(save.setup)}顶班 ${blocked ? '停用（出差）' : night.flags.partnerUsed ? '已用' : '×1'}</span>`);
   }
-  if (save.setup.identity === 'mom') out.push(`<span class="ready-btn purple ${night.flags.skillUsed ? 'used' : 'on'}">🗓️ 全家日程表 ${night.flags.skillUsed ? '已用' : '×1'}</span>`);
+  if (save.setup.identity === 'mom') out.push(`<span class="ready-btn purple ${night.flags.skillUsed ? 'used' : 'on'}">🗓️ 全家日程表 ${night.flags.skillUsed ? '已启用' : '×1'}</span>`);
   if (save.setup.identity === 'dad') out.push(`<span class="ready-btn ${night.flags.skillUsed ? 'used' : 'on'}">🔧 先修再说 ${night.flags.skillUsed ? '已用' : '×1'}</span>`);
   if (night.affixes.some(a => a.id === 'community') && !night.flags.communityUsed) out.push(`<span class="ready-btn on">🏘️ 社区互助 ×1</span>`);
   const eq = save.meta.equipped.map(id => ITEMS.find(i => i.id === id)).filter(Boolean);
   if (eq.length) out.push(`<span class="chip">🎒 ${eq.map(i => i.emoji + i.name).join(' · ')}</span>`);
-  if (save.setup.identity === 'mom' && night.momForecast) out.push(`<span class="chip purple">🔮 预告：下一波可能出现「${esc(night.momForecast)}」</span>`);
+  if (save.setup.identity === 'mom' && night.momForecast) out.push(`<span class="chip purple">🔮 预告：${esc(night.momForecast)}</span>`);
   return out.join('');
 }
-
+function countdownSpan(iid) {
+  const ev = night.events.find(e => e.iid === iid);
+  if (!ev) return '';
+  const left = Math.max(0, Math.ceil(ev.expireAt - night.elapsed));
+  return `<span class="cd" data-countdown-iid="${iid}">⏳ ${left}min</span>`;
+}
 function roomCellHTML(idx) {
   const roomName = ROOM5[idx];
   const mems = roomMembers(idx);
@@ -323,7 +449,7 @@ function roomCellHTML(idx) {
   if (mems.length === 0 && !ev) {
     return `<div class="room-cell empty-room">
       <div class="room-head"><span class="room-name">${roomName}</span></div>
-      <div class="room-main"><div class="room-face" style="display:flex;align-items:center;justify-content:center;font-size:28px;opacity:.5">🏠</div>
+      <div class="room-main"><div class="room-face" style="display:flex;align-items:center;justify-content:center;font-size:26px;opacity:.5">🏠</div>
         <div class="room-who"><div class="room-member">空房间</div><div class="room-state">今晚很安静</div></div></div>
       <div class="room-calm">没有动静</div></div>`;
   }
@@ -334,8 +460,15 @@ function roomCellHTML(idx) {
   const names = mems.map(m => m.name).join('、');
   const faceBox = main
     ? `<div class="room-face">${faceSVG(stg)}</div>`
-    : `<div class="room-face" style="display:flex;align-items:center;justify-content:center;font-size:28px">🏠</div>`;
-  const stateLine = main ? `${MEMBER_STATES[stg]}${ev && ev.overflow ? ' · 已溢出×' + ev.overflow : ''}` : '房屋事件';
+    : `<div class="room-face" style="display:flex;align-items:center;justify-content:center;font-size:26px">🏠</div>`;
+  const stateLine = main ? `${MEMBER_STATES[stg]}${ev && ev.timeouts ? ' · 已超时×' + ev.timeouts : ''}` : '房屋事件';
+  let evBlock = `<div class="room-calm">平静 · 没有动静</div>`;
+  if (ev) {
+    const info = stepInfoOf(ev);
+    const stepTxt = ev.steps.length > 1 ? `阶段 ${Math.min(ev.stepIdx + 1, ev.steps.length)}/${ev.steps.length} · ${info.label}` : info.label;
+    evBlock = `<div class="room-event"><span class="ev-ico">${eventEmoji(ev)}</span>${esc(ev.def.title)}${more ? ' +' + more : ''}</div>
+      <div class="room-sub">${stepTxt} · ${countdownSpan(ev.iid)}</div>`;
+  }
   return `<button class="room-cell ${ev ? 'has-event' : ''} ${ev && ev.lv >= 6 ? 'high' : ''}" data-act="open-room" data-room="${idx}">
     <div class="room-head"><span class="room-name">${roomName}</span>${ev ? `<span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span>` : ''}</div>
     <div class="room-main">${faceBox}
@@ -343,46 +476,60 @@ function roomCellHTML(idx) {
         <div class="room-member"><span class="room-emoji">${emojis || '🏠'}</span>${esc(names || '房屋')}</div>
         <div class="room-state">${stateLine}</div>
       </div></div>
-    ${ev ? `<div class="room-event"><span class="ev-ico">${eventEmoji(ev)}</span>${esc(ev.def.title)}${more ? ' +' + more : ''}</div>`
-         : `<div class="room-calm">平静 · 没有动静</div>`}
+    ${evBlock}
   </button>`;
 }
-function sixthCellHTML() {
-  if (save.meta.houseTier < 2) {
-    return `<div class="room-cell locked"><div>🔒 第 6 格<br><span class="tiny">换两居后解锁</span></div></div>`;
+function extraRoomCellHTML(idx) {
+  const tier = houseTierOf(save.meta);
+  const roomIdxToTier = idx - 3; // idx5 -> tier2, idx6 -> tier3, idx7 -> tier4
+  const names = [save.setup.room6 || '新房间', '书房', '客房'];
+  const descs = ['对应事件 Lv −1', '学习 / 情绪事件 Lv −1', '每夜预算 +10'];
+  const lockHints = ['换两居解锁', '换两居·大解锁', '换三居解锁'];
+  const k = idx - 5;
+  const unlocked = tier >= roomIdxToTier;
+  if (!unlocked) {
+    return `<div class="room-cell locked"><div>🔒 第 ${idx + 1} 格<br><span class="tiny">${lockHints[k]}</span></div></div>`;
   }
-  const name = save.setup.room6 || '新房间';
-  return `<div class="room-cell" style="border-color:rgba(52,224,138,.45)">
-    <div class="room-head"><span class="room-name">${esc(name)}</span><span class="lv-badge" style="border-color:rgba(52,224,138,.5);color:#9df5c4">已解锁</span></div>
-    <div class="room-main"><div class="room-face" style="display:flex;align-items:center;justify-content:center;font-size:28px">🛏️</div>
-      <div class="room-who"><div class="room-member">新房间</div><div class="room-state">对应事件 Lv −1</div></div></div>
-    <div class="room-calm">换两居的奖励</div></div>`;
+  return `<div class="room-cell extra-room">
+    <div class="room-head"><span class="room-name">${esc(names[k])}</span><span class="lv-badge" style="border-color:rgba(52,224,138,.5);color:#9df5c4">已解锁</span></div>
+    <div class="room-main"><div class="room-face" style="display:flex;align-items:center;justify-content:center;font-size:26px">🛏️</div>
+      <div class="room-who"><div class="room-member">第 ${idx + 1} 格</div><div class="room-state">${descs[k]}</div></div></div>
+    <div class="room-calm">房屋升级奖励</div></div>`;
 }
-
 function nightHTML() {
-  const N = night, w = WAVES[N.wave];
+  const N = night;
   const ovStg = overallFaceStage(N.H);
   const act = activeEvents();
-  const single = save.setup.structure === 'single';
-  const dots = WAVES.map((_, i) => `<span class="wave-dot ${i < N.wave ? 'done' : i === N.wave ? 'now' : ''}"></span>`).join('');
+  const tier = houseTierOf(save.meta);
   const affixChips = [
     `<span class="chip gold">${N.seasonal.emoji} ${N.seasonal.name}：${esc(N.seasonal.desc)}</span>`,
     ...N.affixes.map(a => `<span class="chip ${a.type === '负面' ? 'red' : a.type === '正面' ? 'green' : 'purple'}">${a.emoji} ${a.name}：${esc(a.desc)}</span>`)
   ].join('');
-  const statusRow = statusChips();
-  const cells = [0, 1, 2, 3, 4].map(i => roomCellHTML(i)).join('') + sixthCellHTML();
+  const cells = [0, 1, 2, 3, 4].map(i => roomCellHTML(i)).join('') + [5, 6, 7].map(i => extraRoomCellHTML(i)).join('');
 
-  const logRows = act.map(ev => `<button class="active-row" data-act="open-event" data-iid="${ev.iid}" style="width:100%">
-      <span>${eventEmoji(ev)}</span>
-      <span class="ar-title">${esc(ev.def.title)}</span>
+  const logRows = act.map(ev => {
+    const info = stepInfoOf(ev);
+    const stepTxt = ev.steps.length > 1 ? `阶段 ${info.idx + 1}/${info.total} · ${info.label}` : info.label;
+    return `<button class="active-row" data-act="open-event" data-iid="${ev.iid}">
+      <span class="ar-emoji">${eventEmoji(ev)}</span>
+      <span class="ar-main"><span class="ar-title">${esc(ev.def.title)}</span><span class="ar-sub">${stepTxt} · Lv ${ev.lv}</span></span>
       <span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span>
-      ${ev.overflow ? `<span class="ar-over">溢出×${ev.overflow}</span>` : ''}
-    </button>`).join('');
+      ${countdownSpan(ev.iid)}
+      ${ev.timeouts ? `<span class="ar-over">超时×${ev.timeouts}</span>` : ''}
+    </button>`;
+  }).join('');
+
+  const breatheCd = Math.max(0, Math.ceil(N.flags.breatheNextAt - N.elapsed));
+  const breatheDisabled = breatheCd > 0;
+  const momSkillTxt = N.flags.scheduleCharges > 0 ? `生效中 ×${N.flags.scheduleCharges}` : (N.flags.skillUsed ? '已启用' : '2 次动作时间−50%');
 
   return `<div class="screen night-screen">
     <div class="topbar">
-      <div class="topbar-left"><span class="night-no">第 ${N.number} 夜</span><span class="wave-name">W${N.wave + 1} ${w.name} ${w.time}</span></div>
-      <div class="row"><div class="wave-dots">${dots}</div><button class="btn btn-ghost btn-small" data-act="show-rules">?</button></div>
+      <div class="topbar-left"><span class="night-no">第 ${N.number} 夜</span><span class="house-chip">🏠 ${HOUSE_LABELS[tier - 1]}</span></div>
+      <div class="topbar-right">
+        <button class="btn btn-ghost btn-small" data-act="show-rules" title="玩法说明">?</button>
+        ${clockWidgetHTML()}
+      </div>
     </div>
     <div class="affix-bar">${affixChips}</div>
 
@@ -397,184 +544,71 @@ function nightHTML() {
         <div class="st-bar"><i style="width:${clamp(N.M / N.Mmax * 100, 0, 100)}%"></i></div></div>
     </div>
 
-    <div class="status-row">${statusRow}<span class="paused-hint">⏸ 选动作时局内时间暂停</span></div>
+    <div class="status-row">${statusChips()}<span class="paused-hint">⏰ 时间正在流逝</span></div>
 
     <div class="grid">${cells}</div>
 
     <div class="toolbar">
-      <button class="btn" data-act="utility-breathe" ${night.flags.breatheWave >= 1 ? 'disabled' : ''}>😮‍💨 深呼吸 <span class="cost">15min · B−10</span></button>
+      <button class="btn" data-act="utility-breathe" ${breatheDisabled ? 'disabled' : ''}>😮‍💨 深呼吸 <span class="cost">${breatheDisabled ? '冷却 ' + breatheCd + 'min' : '15min · B−10'}</span></button>
       <button class="btn" data-act="utility-overtime" ${night.flags.overtimeUsed >= 1 ? 'disabled' : ''}>🌙 熬夜加班 <span class="cost">60min · +¥60</span></button>
-      ${save.setup.identity === 'mom' ? `<button class="btn" data-act="mom-schedule" ${night.flags.skillUsed ? 'disabled' : ''}>🗓️ 全家日程表 <span class="cost">本波睡眠−30%</span></button>` : ''}
+      ${save.setup.identity === 'mom' ? `<button class="btn" data-act="mom-schedule" ${night.flags.skillUsed ? 'disabled' : ''}>🗓️ 全家日程表 <span class="cost">${esc(momSkillTxt)}</span></button>` : ''}
       ${night.affixes.some(a => a.id === 'community') ? `<button class="btn" data-act="community-help" ${night.flags.communityUsed ? 'disabled' : ''}>🏘️ 社区互助 <span class="cost">1 次</span></button>` : ''}
     </div>
 
     <div class="active-list">
-      <div class="active-list-title"><span>本波活跃事件（${act.length}）</span><span class="muted tiny">未处理 → 关灯时溢出</span></div>
-      ${logRows || `<div class="muted small" style="padding:6px 2px">暂时没有事件。可以调整状态，或直接关灯进入下一波。</div>`}
+      <div class="active-list-title"><span>当前事件（${act.length}）</span><span class="muted tiny">超时未处理会闹大 · Lv 与阶段会上升</span></div>
+      ${logRows || `<div class="muted small" style="padding:6px 2px">现在没有事件。时钟正在走，下一件事可能随时发生……</div>`}
     </div>
 
-    <div class="endwave-bar">
-      <button class="btn ${act.length ? '' : 'btn-green'}" data-act="end-wave">${N.wave < 3 ? '🌑 关灯 · 进入下一波' : '🌅 天亮 · 结算工资单'}${act.length ? `（还有 ${act.length} 件未处理）` : ''}</button>
-    </div>
+    <div class="night-foot">🌅 时钟走到 06:00 自动结算 · 点击房间处理事件</div>
   </div>`;
 }
 
-/* ================= 事件处置面板 ================= */
-function computeAction(ev, action) {
-  const tags = ev.def.tags;
-  const mo = night.affixes.some(a => a.id === 'moon');
-  let sleep = action.sleep;
-  let budget = action.budget;
-  // sleep modifiers
-  if (action.id === 'diy' && save.setup.identity === 'dad') sleep = Math.max(15, sleep - 10);
-  if (night.flags.scheduleActive && sleep > 0) sleep = Math.ceil(sleep * 0.7);
-  if (sleep > 0 && hasEquip('book') && tags.includes('学习')) sleep = Math.max(5, sleep - 15);
-  if (sleep > 0 && hasEquip('dishwasher') && (tags.includes('家务') || tags.includes('脏乱'))) sleep = Math.ceil(sleep * 0.5);
-  if (sleep > 0 && hasReno('storage') && (tags.includes('家务') || tags.includes('脏乱'))) sleep = Math.ceil(sleep * 0.8);
-  if (sleep > 0 && save.meta.car && tags.includes('学习')) sleep = Math.ceil(sleep * 0.7);
-  // multipliers
-  let mult = (ev.def.boost && ev.def.boost[action.id]) ? ev.def.boost[action.id] : 1;
-  if (action.id === 'empathy' && save.setup.identity === 'mom') mult *= 1.2;
-  if (action.id === 'diy' && save.setup.identity === 'dad') mult *= 1.2;
-  if (action.id === 'prep' && tags.includes('学习')) mult = Math.max(mult, 1.5);
-  if (action.id === 'chores' && (tags.includes('家务') || tags.includes('脏乱') || tags.includes('宠物'))) mult = Math.max(mult, 1.3);
-  if (action.id === 'money' && (night.actionCounts.money || 0) >= 1) mult *= 0.5;
-  let dH = Math.round(action.dH * mult);
-  if (mo) dH = Math.round(dH * 1.2);
-  let dB = action.dB;
-  let dE = Math.round(action.dE * mult);
-  if (action.id === 'scold' && ev.memberUid && night.E[ev.memberUid] <= 38) dE -= 6;
+/* ================= 时钟推进 ================= */
+function startClock() { stopClock(); clockTimer = setInterval(() => { tickClock(); }, 1000); }
+function stopClock() { if (clockTimer) { clearInterval(clockTimer); clockTimer = null; } }
 
-  // applicability
-  let disabled = false, reason = '';
-  if (action.healthOnly && !tags.includes('健康')) { disabled = true; reason = '仅健康类事件适用'; }
-  if (action.allnightOnly) {
-    const mt = ev.memberUid ? memberByUid(ev.memberUid).type : '';
-    if (!(tags.includes('健康') && (mt === 'ELD-O' || mt === 'KID-B'))) { disabled = true; reason = '仅老人70后 / 婴儿的健康事件'; }
-  }
-  if (!disabled && action.perNight && (night.flags.helpUsed || 0) >= action.perNight && action.id === 'help') { disabled = true; reason = '每夜限 1 次（已用）'; }
-  if (!disabled && sleep > night.S) { disabled = true; reason = '睡眠不足'; }
-  let overdraft = false;
-  if (!disabled && budget > night.M) {
-    if (action.id === 'er' && !night.flags.overdraftUsed) { overdraft = true; }
-    else { disabled = true; reason = action.id === 'er' ? '预算不足（本夜透支已用）' : '预算不足'; }
-  }
-  return { sleep, budget, dH, dB, dE, disabled, reason, overdraft, mult };
-}
-function costText(sleep, budget) {
-  const parts = [];
-  if (sleep > 0) parts.push('⏱ ' + sleep + 'min');
-  if (budget > 0) parts.push('¥' + budget);
-  else if (budget < 0) parts.push('+' + (-budget) + '元');
-  if (!parts.length) parts.push('免费');
-  return parts.join(' · ');
-}
-function deltaText(dH, dB, dE) {
-  const out = [];
-  if (dH) out.push(`<span class="${dH > 0 ? 'up' : 'dn'}">H ${signed(dH)}</span>`);
-  if (dB) out.push(`<span class="${dB < 0 ? 'up' : 'dn'}">B ${signed(dB)}</span>`);
-  if (dE) out.push(`<span class="${dE > 0 ? 'up' : 'dn'}">情绪 ${signed(dE)}</span>`);
-  return out.join(' · ');
-}
+function tickClock(dt) {
+  if (!night || night.done || screen !== 'night' || clockHold) return;
+  const step = (dt == null) ? MIN_PER_SEC : dt;
+  night.elapsed = Math.min(night.totalMin, night.elapsed + step);
 
-function openEventPanel(iid) {
-  const ev = night.events.find(e => e.iid === iid && e.status === 'active');
-  if (!ev) return;
-  const isSingle = save.setup.structure === 'single';
-  const tags = ev.def.tags;
-  const mem = ev.memberUid ? memberByUid(ev.memberUid) : null;
-  const mt = mem ? MEMBER_TYPES[mem.type] : null;
+  let needRender = false;
+  if (spawnDue()) needRender = true;
 
-  const rows = ACTIONS.filter(a => a.kind === 'event').map(a => {
-    const c = computeAction(ev, a);
-    const cost = c.overdraft ? `⏱ ${c.sleep}min · 透支` : costText(c.sleep, c.budget);
-    const delta = deltaText(c.dH, c.dB, c.dE);
-    return `<button class="act-btn" data-act="do-action" data-iid="${iid}" data-action="${a.id}" ${c.disabled ? 'disabled' : ''}>
-      <span class="ab-emoji">${a.emoji}</span>
-      <div><div class="ab-name">${a.name}${c.mult > 1.001 ? ` <span class="tiny" style="color:var(--gold)">×${Math.round(c.mult * 100) / 100}</span>` : ''}</div>
-        <div class="ab-tip">${c.disabled ? '✖ ' + c.reason : a.tip}</div>
-        ${delta ? `<div class="ab-delta">${delta}</div>` : ''}</div>
-      <div class="ab-cost"><b>${cost}</b></div>
-    </button>`;
-  }).join('');
-
-  // 特殊：伴侣顶班 / 独当一面
-  let special = '';
-  if (isSingle) {
-    const bCost = 6 + ev.lv;
-    const used = night.flags.soloUsed;
-    special = `<button class="act-btn special-solo" data-act="solo-top" data-iid="${iid}" ${used ? 'disabled' : ''}>
-      <span class="ab-emoji">💪</span>
-      <div><div class="ab-name">独当一面（每夜 1 次）</div>
-        <div class="ab-tip">${used ? '✖ 今晚已经用过了' : `100% 关闭事件 · 效果为标准 ×80% · <b style="color:#ff9daa">B +${bCost}</b> · 该成员 E −3`}</div>
-        <div class="ab-delta">标准：H +${Math.round(ev.def.stdH * 0.8)} · 情绪 +${Math.round(ev.def.stdE * 0.8) - 3} · B +${bCost}</div></div>
-      <div class="ab-cost"><b>免费</b><br><span class="tiny muted">用血压扛</span></div>
-    </button>`;
-  } else {
-    const rate = ev.lv <= 2 ? 100 : ev.lv <= 4 ? 85 : ev.lv <= 6 ? 70 : 55;
-    const blocked = night.affixes.some(a => a.noPartner);
-    const used = night.flags.partnerUsed;
-    const why = used ? '✖ 今晚已经用过了' : blocked ? '✖ 词缀「伴侣出差」：今晚不可用' : `不耗睡眠 / 预算 · 成功率 ${rate}% · 成功效果 ×80% · 失败 ×40% 且 E −6 · 当夜收益 ×0.90`;
-    special = `<button class="act-btn special" data-act="partner-top" data-iid="${iid}" ${(used || blocked) ? 'disabled' : ''}>
-      <span class="ab-emoji">💑</span>
-      <div><div class="ab-name">${spouseLabel(save.setup)}顶班（每夜 1 次）</div>
-        <div class="ab-tip">${why}</div>
-        <div class="ab-delta">成功：H +${Math.round(ev.def.stdH * 0.8)} · 情绪 +${Math.round(ev.def.stdE * 0.8)}</div></div>
-      <div class="ab-cost"><b>收益×0.90</b><br><span class="tiny muted">用钱兜底</span></div>
-    </button>`;
-  }
-
-  // 爸爸主动技
-  let dadSkill = '';
-  if (save.setup.identity === 'dad') {
-    const ok = ev.def.house || tags.includes('物理');
-    const used = night.flags.skillUsed;
-    dadSkill = `<button class="act-btn special" data-act="dad-skill" data-iid="${iid}" ${(used || !ok) ? 'disabled' : ''}>
-      <span class="ab-emoji">🔧</span>
-      <div><div class="ab-name">先修再说（爸爸主动技 · 每夜 1 次）</div>
-        <div class="ab-tip">${used ? '✖ 今晚已经用过了' : !ok ? '✖ 仅物理 / 房屋类事件可用' : '0 睡眠立即关闭事件 · 该成员 E −5'}</div></div>
-      <div class="ab-cost"><b>免费</b></div>
-    </button>`;
-  }
-
-  const metaChips = [
-    `<span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span>`,
-    ...tags.map(t => `<span class="chip">${t}</span>`),
-    ev.memberUid ? `<span class="chip">${mt.emoji} ${esc(mem.name)} · ${MEMBER_STATES[memberFaceStage(night.E[ev.memberUid])]}</span>` : `<span class="chip">🏠 房屋事件</span>`,
-    ev.overflow ? `<span class="chip red">已溢出 ${ev.overflow} 次</span>` : ''
-  ].join('');
-
-  openModal(`
-    <div class="modal-header">
-      <div><div class="modal-title">${eventEmoji(ev)} ${esc(ev.def.title)}</div><div class="ev-meta">${metaChips}</div></div>
-      <button class="modal-close" data-act="close-modal">✕</button>
-    </div>
-    <div class="ev-desc">${esc(ev.def.desc)}</div>
-    <div class="act-list">${rows}</div>
-    <div class="act-sep">特殊处置（不耗睡眠 / 预算）</div>
-    <div class="act-list">${special}${dadSkill}</div>
-  `);
-}
-
-function openRoom(idx) {
-  const evs = eventsInRoom(idx);
-  if (evs.length === 1) { openEventPanel(evs[0].iid); return; }
-  if (evs.length > 1) {
-    const rows = evs.map(ev => `<button class="act-btn" data-act="open-event" data-iid="${ev.iid}">
-      <span class="ab-emoji">${eventEmoji(ev)}</span>
-      <div><div class="ab-name">${esc(ev.def.title)}</div><div class="ab-tip">${ev.def.tags.join(' / ')}${ev.overflow ? ' · 已溢出×' + ev.overflow : ''}</div></div>
-      <span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span></button>`).join('');
-    openModal(`<div class="modal-header"><div class="modal-title">${ROOM5[idx]} · ${evs.length} 件待处理</div><button class="modal-close" data-act="close-modal">✕</button></div><div class="act-list">${rows}</div>`);
+  if (night.elapsed >= night.totalMin) {
+    if (needRender) render();
+    dawnEnd();
     return;
   }
-  // 无事件：给成员状态反馈
-  const mems = roomMembers(idx);
-  if (!mems.length) { toast(`${ROOM5[idx]}：空房间，安安静静`, 'info'); return; }
-  const m = mems[0];
-  toast(`${ROOM5[idx]} · ${m.name}：${MEMBER_STATES[memberFaceStage(night.E[m.uid])]}（没有突发事件）`, 'info');
+
+  const dueTimeouts = night.events.filter(e => e.status === 'active' && night.elapsed >= e.expireAt);
+  if (dueTimeouts.length) {
+    for (const ev of dueTimeouts) {
+      if (ev.status !== 'active') continue;
+      timeoutEvent(ev);
+      if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
+      if (night.elapsed >= night.totalMin) { render(); dawnEnd(); return; }
+    }
+    needRender = true;
+  }
+
+  if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
+  if (needRender) {
+    render();
+    refreshOpenEventModal();
+  } else {
+    updateClockUI();
+  }
+}
+function refreshOpenEventModal() {
+  if (!modalRoot().classList.contains('open') || !uiEventIid) return;
+  const ev = night.events.find(e => e.iid === uiEventIid && e.status === 'active');
+  if (ev) openEventPanel(ev.iid);
+  else { closeModal(); toast('这件事超时了，房间已经安静下来……', 'bad', 2200); }
 }
 
-/* ================= 夜晚引擎 ================= */
+/* ================= 事件调度 ================= */
 function getSeasonal(nightNum) {
   const idx = ((nightNum - 1) % 10) + 1;
   return SEASONAL_CYCLE.find(s => s.nights.includes(idx)) || SEASONAL_CYCLE[0];
@@ -603,66 +637,6 @@ function rollAffixes(nightNum, structure) {
   return picked.map(id => AFFIXES[id]);
 }
 
-function startNight(nightNum) {
-  const setup = save.setup, meta = save.meta;
-  const seasonal = getSeasonal(nightNum);
-  const affixes = rollAffixes(nightNum, setup.structure);
-  const af = (key) => affixes.reduce((s, a) => s + (a[key] || 0), 0);
-
-  const hasAffix = (id) => affixes.some(a => a.id === id);
-  let Smax = 480 + (setup.structure === 'single' ? 30 : 0);
-  if (hasEquip('pillow')) Smax += 60;
-  if (hasReno('curtain')) Smax += 20;
-  const fat = meta.fatigue || { bMod: 0, eUid: null, eMod: 0 };
-  let S = Smax + af('sleepMod');
-  let Mmax = (meta.houseTier >= 2 ? 220 : 200) + (setup.structure === 'single' ? 20 : 0) + af('budgetMod');
-  Mmax = Math.max(50, Mmax);
-  let B = 20 + af('bMod') + (fat.bMod || 0);
-  B = clamp(B, 5, 100);
-  const E = {};
-  setup.members.forEach(m => {
-    let e = 50 + af('eMod');
-    if (fat && fat.eUid === m.uid) e += (fat.eMod || 0);
-    E[m.uid] = clamp(e, 0, 100);
-  });
-
-  eidSeq = 0;
-  night = {
-    number: nightNum, wave: 0, tutorial: nightNum === 1,
-    seasonal, affixes,
-    H: 10, B, S, Smax, M: Mmax, Mmax, E,
-    events: [], usedDefs: new Set(), forcedNext: [], pendingChain: [],
-    flags: { partnerUsed: false, soloUsed: false, skillUsed: false, scheduleActive: false,
-             breatheWave: 0, overtimeUsed: 0, helpUsed: 0, communityUsed: false, overdraftUsed: false },
-    actionCounts: {}, overdraft: 0, logs: [], momForecast: null,
-    nextNightE: [], done: false, result: null, lastSummary: null
-  };
-  startWave();
-  screen = 'night';
-  persist();
-  render();
-}
-
-function waveCounts() {
-  const n = save.setup.members.length;
-  let counts;
-  if (night.tutorial) counts = [1, 1, 1, 1];
-  else if (n <= 1) counts = [1, 1, 1, 1];
-  else if (n === 2) counts = [1, 1, 2, 2];
-  else if (n === 3) counts = [2, 1, 2, 1];
-  else counts = [2, 1, 2, 2];
-  if (night.affixes.some(a => a.fewerEarly)) {
-    counts[0] = Math.max(1, counts[0] - 1);
-    counts[1] = Math.max(1, counts[1] - 1);
-  }
-  if (night.seasonal.id === 'summer' && save.setup.members.some(m => m.type === 'KID-C' || m.type === 'KID-T')) counts[1] += 1;
-  return counts;
-}
-
-function eligibleDefs() {
-  const present = new Set(save.setup.members.map(m => m.type));
-  return EVENTS.filter(d => !d.chainOnly && (d.house ? night.wave >= 1 : present.has(d.memberType)));
-}
 function weightedPick(list) {
   const weights = list.map(d => {
     let w = 1;
@@ -673,26 +647,93 @@ function weightedPick(list) {
   });
   let idxs = list.map((d, i) => i).filter(i => !night.usedDefs.has(list[i].id));
   if (!idxs.length) idxs = list.map((d, i) => i);
-  let total = idxs.reduce((s, i) => s + weights[i], 0);
+  const total = idxs.reduce((s, i) => s + weights[i], 0);
   let r = Math.random() * total;
   for (const i of idxs) { r -= weights[i]; if (r <= 0) return list[i]; }
   return list[idxs[idxs.length - 1]];
 }
-function pickEventDef() {
+function pickEventDef(t) {
   const present = new Set(save.setup.members.map(m => m.type));
   const memberDefs = EVENTS.filter(d => !d.chainOnly && !d.house && present.has(d.memberType));
   const houseDefs = EVENTS.filter(d => !d.chainOnly && d.house);
-  const houseCount = night.events.filter(e => e.def.house).length;
-  let useHouse = night.wave >= 1 && houseDefs.length > 0 && houseCount < 2 && Math.random() < 0.26;
+  const plannedHouse = night.pending.filter(p => { const d = EVENTS.find(e => e.id === p.defId); return d && d.house; }).length
+    + night.events.filter(e => e.def.house && e.status === 'active').length;
+  const freshMember = memberDefs.filter(d => !night.usedDefs.has(d.id));
+  const freshHouse = houseDefs.filter(d => !night.usedDefs.has(d.id));
+  let useHouse = (t == null || t >= 90) && houseDefs.length > 0 && plannedHouse < 2 && Math.random() < 0.24;
   if (!memberDefs.length) useHouse = true;
-  if (useHouse) return weightedPick(houseDefs);
+  // 单成员家庭的事件池只有 3 个：用完后优先补没出现过的房屋事件，避免同一夜重复同一件事
+  if (memberDefs.length && !freshMember.length && freshHouse.length && plannedHouse < 2) useHouse = true;
+  if (useHouse) return weightedPick(freshHouse.length ? freshHouse : houseDefs);
   return weightedPick(memberDefs);
 }
+function buildPending() {
+  const N = night;
+  const n = save.setup.members.length;
+  let total;
+  if (N.tutorial) total = 4;
+  else if (n <= 1) total = 5; else if (n === 2) total = 6; else total = 7;
+  if (N.affixes.some(a => a.fewerEarly)) total = Math.max(3, total - 1);
+  if (N.seasonal.id === 'summer' && save.setup.members.some(m => m.type === 'KID-C' || m.type === 'KID-T')) total += 1;
 
-function computeLv(def, memberUid) {
+  const start = 12, end = 432, span = end - start, avg = span / total;
+  const times = [];
+  for (let i = 0; i < total; i++) {
+    const t = Math.round(start + i * avg + avg * (0.15 + Math.random() * 0.7));
+    times.push(clamp(t, 8, 440));
+  }
+  for (let i = 1; i < times.length; i++) if (times[i] <= times[i - 1]) times[i] = Math.min(445, times[i - 1] + 10);
+  N.pending = [];
+  for (const t of times) {
+    const def = pickEventDef(t);
+    let memberUid = null;
+    if (def.memberType) {
+      const same = save.setup.members.filter(m => m.type === def.memberType);
+      if (same.length) memberUid = (same.length > 1 ? pick(same) : same[0]).uid;
+    }
+    if (!def.chainOnly) N.usedDefs.add(def.id);
+    N.pending.push({ time: t, defId: def.id, memberUid, lv: null });
+  }
+  N.pending.sort((a, b) => a.time - b.time);
+  updateMomForecast();
+}
+function updateMomForecast() {
+  if (!night) return;
+  if (save.setup.identity !== 'mom') { night.momForecast = null; return; }
+  const next = night.pending.slice().sort((a, b) => a.time - b.time)[0];
+  const def = next ? EVENTS.find(d => d.id === next.defId) : null;
+  night.momForecast = def ? `${def.title}（约 ${fmtClock(next.time)}）` : null;
+}
+function scheduleDynamic(defId, atTime, memberUid, lv) {
+  night.pending.push({
+    time: clamp(atTime, night.elapsed + 5, night.totalMin - 5),
+    defId, memberUid: memberUid || null, lv: lv != null ? lv : null, dynamic: true
+  });
+  night.pending.sort((a, b) => a.time - b.time);
+  updateMomForecast();
+}
+function spawnDue() {
+  const due = night.pending.filter(p => p.time <= night.elapsed).sort((a, b) => a.time - b.time);
+  if (!due.length) return false;
+  night.pending = night.pending.filter(p => p.time > night.elapsed);
+  const names = [];
+  for (const p of due) {
+    const ev = addEvent(p.defId, { memberUid: p.memberUid, lv: p.lv });
+    if (ev) names.push(ev.def.title);
+  }
+  if (names.length) {
+    toast('🔔 新事件：' + names.join('、'), 'info', 2400);
+    updateMomForecast();
+  }
+  return names.length > 0;
+}
+function computeLv(def, memberUid, phase) {
+  const ph = (phase == null) ? Math.min(3, Math.floor(night.elapsed / 120)) : clamp(phase, 0, 3);
   let lv = randInt(def.lv[0], def.lv[1]);
-  lv += WAVE_LV_OFFSET[night.wave];
+  lv += [0, 1, 1, 2][ph];
   lv += Math.floor((night.number - 1) / 4);
+  const tier = houseTierOf(save.meta);
+  if (tier >= 3) lv += 1;
   const tags = def.tags;
   if (night.seasonal.id === 'cnyd' && (def.memberType === 'KID-C' || def.memberType === 'KID-T')) lv += 1;
   if (night.seasonal.id === 'school' && tags.includes('学习')) lv += 1;
@@ -703,20 +744,22 @@ function computeLv(def, memberUid) {
   if (hasReno('sealwin') && tags.includes('噪音')) lv -= 1;
   if (hasEquip('aircleaner') && tags.includes('健康')) lv -= 1;
   if (hasReno('wifi') && def.id === 'house_wifi') lv -= 1;
-  if (save.meta.houseTier >= 2) {
+  if (tier >= 2) {
     const r6 = save.setup.room6 || '';
     if (r6 === '宠物房' && tags.includes('宠物')) lv -= 1;
     if (r6 === '老人房' && (tags.includes('起夜') || tags.includes('健康'))) lv -= 1;
     if (r6 === '儿童房' && (tags.includes('学习') || (tags.includes('情绪') && !!memberUid))) lv -= 1;
   }
+  if (tier >= 3 && (tags.includes('学习') || (tags.includes('情绪') && !!memberUid))) lv -= 1; // 书房
   if (memberUid) {
     const e = night.E[memberUid];
     if (e >= 25 && e <= 38) lv += 1;
     else if (e <= 24) lv += 2;
   }
-  return clamp(Math.round(lv), 1, 8);
+  let out = clamp(Math.round(lv), 1, 8);
+  if (night.tutorial) out = Math.min(out, 4); // 教学夜：最多 2 步，等级封顶 Lv4
+  return out;
 }
-
 function addEvent(defId, opts) {
   opts = opts || {};
   const def = EVENTS.find(x => x.id === defId);
@@ -726,50 +769,366 @@ function addEvent(defId, opts) {
     const same = save.setup.members.filter(m => m.type === def.memberType);
     if (same.length) {
       const free = same.filter(m => !night.events.some(e => e.status === 'active' && e.memberUid === m.uid));
-      const from = free.length ? free : same;
-      memberUid = pick(from).uid;
+      memberUid = pick(free.length ? free : same).uid;
     }
   }
   let roomIdx = 0;
   if (def.house) roomIdx = randInt(0, ROOM5.length - 1);
   else if (memberUid) { const m = memberByUid(memberUid); if (m) roomIdx = m.roomIdx; }
   const lv = opts.lv != null ? clamp(opts.lv, 1, 8) : computeLv(def, memberUid);
-  const ev = { iid: 'e' + (++eidSeq), defId: def.id, def, memberUid, roomIdx, lv, overflow: 0, status: 'active' };
+  const steps = buildSteps(def, lv);
+  const ev = { iid: 'e' + (++eidSeq), defId: def.id, def, memberUid, roomIdx, lv, steps, stepIdx: 0,
+               status: 'active', timeouts: 0, expireAt: night.elapsed + patienceOf({ lv, steps }) };
   night.events.push(ev);
   if (!def.chainOnly) night.usedDefs.add(def.id);
   return ev;
 }
-
-function startWave() {
+function timeoutEvent(ev) {
   const N = night;
-  // 重新激活冷处理顺延的事件
-  N.events.forEach(e => { if (e.status === 'carry') e.status = 'active'; });
-  // 强制插入（家庭危机）
-  while (N.forcedNext.length) { const f = N.forcedNext.shift(); addEvent(f.defId, { lv: f.lv, memberUid: f.memberUid }); }
-  // 连锁事件
-  while (N.pendingChain.length) { const c = N.pendingChain.shift(); addEvent(c.defId, { lv: c.lv, memberUid: c.memberUid }); }
-
-  let active = activeEvents().length;
-  const counts = waveCounts();
-  let want = Math.max(0, counts[N.wave] - active);
-  want = Math.min(want, Math.max(0, 3 - active));
-  for (let i = 0; i < want; i++) {
-    const def = pickEventDef();
-    addEvent(def.id, {});
+  ev.timeouts = (ev.timeouts || 0) + 1;
+  const idx = Math.min(ev.timeouts, 3);
+  const hLoss = [3, 5, 8][idx - 1], bGain = [4, 6, 10][idx - 1];
+  N.H = clamp(N.H - Math.round(hLoss * (N.affixes.some(a => a.id === 'moon') ? 1.2 : 1)), -100, 100);
+  N.B = clamp(N.B + bGain, 0, 100);
+  N.S = Math.max(0, N.S - 25);
+  N.elapsed = Math.min(N.totalMin, N.elapsed + 25);
+  if (ev.memberUid) {
+    if (ev.timeouts === 2) N.E[ev.memberUid] = clamp(N.E[ev.memberUid] - 15, 0, 100);
+    if (ev.timeouts >= 3) N.E[ev.memberUid] = Math.min(N.E[ev.memberUid], 10);
   }
-  N.flags.breatheWave = 0;
-  N.flags.scheduleActive = false;
-  // 妈妈被动：预告
-  if (save.setup.identity === 'mom') {
-    const defs = eligibleDefs().filter(d => !night.usedDefs.has(d.id));
-    N.momForecast = defs.length ? pick(defs).title : null;
-  } else N.momForecast = null;
+  if (ev.timeouts === 1) {
+    ev.lv = Math.min(8, ev.lv + 1);
+    ev.expireAt = N.elapsed + Math.round(patienceOf(ev) * 0.7);
+    if (ev.def.chainTo) scheduleDynamic(ev.def.chainTo, N.elapsed + 25, ev.memberUid);
+    logLine(`「${ev.def.title}」第 1 次超时：和谐 −${hLoss}、血压 +${bGain}、睡眠 −25min、Lv +1`);
+  } else if (ev.timeouts === 2) {
+    ev.lv = Math.min(8, ev.lv + 2);
+    ev.expireAt = N.elapsed + Math.round(patienceOf(ev) * 0.6);
+    logLine(`「${ev.def.title}」第 2 次超时：和谐 −${hLoss}、血压 +${bGain}、睡眠 −25min、成员情绪 −15、Lv +2`);
+  } else {
+    ev.status = 'closed';
+    scheduleDynamic('chain_crisis', N.elapsed + 20, null, 7);
+    logLine(`「${ev.def.title}」第 3 次超时 → 家庭危机！和谐 −${hLoss}、血压 +${bGain}、睡眠 −25min、情绪触底`);
+  }
+  toast(`⏰ 超时：${esc(ev.def.title)} → 和谐 −${hLoss}、血压 +${bGain}、睡眠 −25min${ev.timeouts === 3 ? '，全家炸锅！' : '，Lv +' + (ev.timeouts === 1 ? 1 : 2)}`, 'bad', 2400);
+}
+function dawnEnd() {
+  if (!night || night.done) return;
+  const N = night;
+  const left = N.events.filter(e => e.status === 'active');
+  let cnt = 0;
+  for (const ev of left) {
+    N.H = clamp(N.H - 6, -100, 100);
+    N.B = clamp(N.B + 6, 0, 100);
+    N.S = Math.max(0, N.S - 25);
+    if (ev.memberUid && !N.nextNightE.includes(ev.memberUid)) N.nextNightE.push(ev.memberUid);
+    ev.status = 'closed';
+    cnt++;
+  }
+  if (cnt) logLine(`夜末未了 ${cnt} 件：和谐 −6/件、血压 +6/件、睡眠 −25/件，下夜相关成员初始情绪 −10`);
+  if (N.H <= -50 || N.B >= 100) { finishNight(true); return; }
+  finishNight(false);
+}
+
+/* ================= 开始一夜 ================= */
+function startNight(nightNum) {
+  stopClock();
+  clockHold = false;
+  closeModal();
+  const setup = save.setup, meta = save.meta;
+  const seasonal = getSeasonal(nightNum);
+  const affixes = rollAffixes(nightNum, setup.structure);
+  const af = (key) => affixes.reduce((s, a) => s + (a[key] || 0), 0);
+  const tier = houseTierOf(meta);
+  let Smax = 480 + (setup.structure === 'single' ? 30 : 0);
+  if (hasEquip('pillow')) Smax += 60;
+  if (hasReno('curtain')) Smax += 20;
+  const fat = meta.fatigue || { bMod: 0, eUid: null, eMod: 0 };
+  const S = Math.max(0, Smax + af('sleepMod'));
+  let Mmax = houseBudget(tier) + (setup.structure === 'single' ? 20 : 0) + (tier >= 4 ? 10 : 0) + af('budgetMod');
+  Mmax = Math.max(50, Mmax);
+  const B = clamp(20 + af('bMod') + (fat.bMod || 0), 5, 100);
+  const E = {};
+  setup.members.forEach(m => {
+    let e = 50 + af('eMod');
+    if (fat && fat.eUid === m.uid) e += (fat.eMod || 0);
+    E[m.uid] = clamp(e, 0, 100);
+  });
+
+  eidSeq = 0;
+  night = {
+    number: nightNum, tutorial: nightNum === 1, seasonal, affixes,
+    H: 10, B, S, Smax, M: Mmax, Mmax, E,
+    elapsed: 0, totalMin: NIGHT_TOTAL,
+    pending: [], events: [], usedDefs: new Set(),
+    flags: { partnerUsed: false, soloUsed: false, skillUsed: false, scheduleCharges: 0,
+             breatheNextAt: 0, overtimeUsed: 0, helpUsed: 0, communityUsed: false, overdraftUsed: false },
+    actionCounts: {}, overdraft: 0, logs: [], nextNightE: [], momForecast: null,
+    done: false, result: null
+  };
+  buildPending();
+  screen = 'night';
+  render();
+  startClock();
+  persist();
+}
+
+/* ================= 处置动作计算 ================= */
+function computeAction(ev, action) {
+  const tags = ev.def.tags;
+  const mo = night.affixes.some(a => a.id === 'moon');
+  let sleep = action.sleep;
+  let budget = action.budget;
+  if (action.id === 'diy' && save.setup.identity === 'dad') sleep = Math.max(15, sleep - 10);
+  if (action.kind === 'event' && sleep > 0 && night.flags.scheduleCharges > 0) sleep = Math.ceil(sleep * 0.5);
+  if (sleep > 0 && hasEquip('book') && tags.includes('学习')) sleep = Math.max(5, sleep - 15);
+  if (sleep > 0 && hasEquip('dishwasher') && (tags.includes('家务') || tags.includes('脏乱'))) sleep = Math.ceil(sleep * 0.5);
+  if (sleep > 0 && hasReno('storage') && (tags.includes('家务') || tags.includes('脏乱'))) sleep = Math.ceil(sleep * 0.8);
+  if (sleep > 0 && save.meta.car && tags.includes('学习')) sleep = Math.ceil(sleep * 0.7);
+
+  let mult = (ev.def.boost && ev.def.boost[action.id]) ? ev.def.boost[action.id] : 1;
+  if (action.id === 'empathy' && save.setup.identity === 'mom') mult *= 1.2;
+  if (action.id === 'diy' && save.setup.identity === 'dad') mult *= 1.2;
+  if (action.id === 'prep' && tags.includes('学习')) mult = Math.max(mult, 1.5);
+  if (action.id === 'chores' && (tags.includes('家务') || tags.includes('脏乱') || tags.includes('宠物'))) mult = Math.max(mult, 1.3);
+  if (action.id === 'money' && (night.actionCounts.money || 0) >= 1) mult *= 0.5;
+
+  const info = stepInfoOf(ev);
+  const match = action.role === info.role;
+  const sc = stageScale(info.total) * (match ? 1 : 0.4);
+  if (action.kind === 'event') {
+    const cs = timeCostScale(info.total);
+    sleep = sleep > 0 ? Math.max(4, Math.ceil(sleep * cs)) : 0;
+    budget = budget > 0 ? Math.round(budget * cs) : budget;
+  }
+
+  let dH = Math.round(action.dH * mult * (action.dH > 0 ? sc : 1));
+  if (mo) dH = Math.round(dH * 1.2);
+  let dB = action.dB;
+  dB = dB > 0 ? Math.max(1, Math.round(dB * sc)) : Math.round(dB * sc);
+  let dE = Math.round(action.dE * mult * (action.dE > 0 ? sc : 1));
+  if (action.id === 'scold' && ev.memberUid && night.E[ev.memberUid] <= 38) dE -= 6;
+
+  let disabled = false, reason = '';
+  if (action.healthOnly && !tags.includes('健康')) { disabled = true; reason = '仅健康类事件适用'; }
+  if (action.allnightOnly) {
+    const mt = ev.memberUid ? memberByUid(ev.memberUid).type : '';
+    if (!(tags.includes('健康') && (mt === 'ELD-O' || mt === 'KID-B'))) { disabled = true; reason = '仅老人70后 / 婴儿的健康事件'; }
+  }
+  if (!disabled && action.id === 'help' && (night.flags.helpUsed || 0) >= 1) { disabled = true; reason = '每夜限 1 次（已用）'; }
+  if (!disabled && sleep > night.S) { disabled = true; reason = '睡眠不足'; }
+  let overdraft = false;
+  if (!disabled && budget > night.M) {
+    if (action.id === 'er' && !night.flags.overdraftUsed) { overdraft = true; }
+    else { disabled = true; reason = action.id === 'er' ? '预算不足（本夜透支已用）' : '预算不足'; }
+  }
+  return { sleep, budget, dH, dB, dE, disabled, reason, overdraft, mult, match, sc, role: info.role };
+}
+function costText(sleep, budget) {
+  const parts = [];
+  if (sleep > 0) parts.push('⏱ ' + sleep + 'min');
+  if (budget > 0) parts.push('¥' + budget);
+  else if (budget < 0) parts.push('+' + (-budget) + '元');
+  if (!parts.length) parts.push('免费');
+  return parts.join(' · ');
+}
+function deltaText(dH, dB, dE) {
+  const out = [];
+  if (dH) out.push(`<span class="${dH > 0 ? 'up' : 'dn'}">H ${signed(dH)}</span>`);
+  if (dB) out.push(`<span class="${dB < 0 ? 'up' : 'dn'}">B ${signed(dB)}</span>`);
+  if (dE) out.push(`<span class="${dE > 0 ? 'up' : 'dn'}">情绪 ${signed(dE)}</span>`);
+  return out.join(' · ');
+}
+
+/* ================= 事件处置面板（含数值条 & 预览） ================= */
+function sheetHudHTML() {
+  const N = night;
+  const rows = [
+    { k: 'h', label: '和谐', val: (N.H > 0 ? '+' : '') + N.H, pct: clamp((N.H + 100) / 2, 0, 100), color: 'var(--green)' },
+    { k: 'b', label: '血压', val: N.B, pct: clamp(N.B, 0, 100), color: 'var(--red)' },
+    { k: 's', label: '睡眠', val: Math.round(N.S), pct: clamp(N.S / N.Smax * 100, 0, 100), color: 'var(--yellow)' },
+    { k: 'm', label: '预算', val: '¥' + Math.round(N.M), pct: clamp(N.M / N.Mmax * 100, 0, 100), color: 'var(--blue)' }
+  ];
+  return `<div class="sheet-hud" id="sheet-hud">${rows.map(r => `<div class="shud" data-shud="${r.k}">
+      <div class="shud-top"><span class="shud-label">${r.label}</span><span class="shud-preview">—</span></div>
+      <div class="shud-val">${r.val}</div>
+      <div class="shud-bar"><i class="shud-cur" style="width:${r.pct}%;background:${r.color}"></i><i class="shud-prev" style="width:0%;background:${r.color}"></i></div>
+    </div>`).join('')}</div>`;
+}
+function previewStats(btn) {
+  const delta = {
+    h: Number(btn.dataset.dh || 0), b: Number(btn.dataset.db || 0),
+    s: Number(btn.dataset.ds || 0), m: Number(btn.dataset.dm || 0)
+  };
+  const N = night;
+  const cur = { h: N.H, b: N.B, s: Math.round(N.S), m: Math.round(N.M) };
+  const min = { h: -100, b: 0, s: 0, m: 0 };
+  const max = { h: 100, b: 100, s: N.Smax, m: N.Mmax };
+  const pctOf = {
+    h: v => clamp((v + 100) / 2, 0, 100),
+    b: v => clamp(v, 0, 100),
+    s: v => clamp(v / N.Smax * 100, 0, 100),
+    m: v => clamp(v / N.Mmax * 100, 0, 100)
+  };
+  const goodDir = { h: 1, b: -1, s: 1, m: 1 };
+  ['h', 'b', 's', 'm'].forEach(k => {
+    const box = document.querySelector(`.shud[data-shud="${k}"]`);
+    if (!box) return;
+    box.classList.remove('previewing', 'flash', 'good', 'bad');
+    void box.offsetWidth;
+    const d = delta[k];
+    if (!d) {
+      const pv = box.querySelector('.shud-preview'); if (pv) pv.textContent = '—';
+      const prev = box.querySelector('.shud-prev'); if (prev) prev.style.width = '0%';
+      return;
+    }
+    const nv = clamp(cur[k] + d, min[k], max[k]);
+    box.classList.add('previewing', 'flash', d * goodDir[k] > 0 ? 'good' : 'bad');
+    const pv = box.querySelector('.shud-preview');
+    const prefix = k === 'h' ? 'H ' : k === 'b' ? 'B ' : k === 's' ? 'S ' : '¥';
+    const ds = (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d);
+    pv.textContent = prefix + ds + ' → ' + (k === 'm' ? '¥' + nv : nv);
+    const prev = box.querySelector('.shud-prev'); if (prev) prev.style.width = pctOf[k](nv) + '%';
+  });
+}
+function clearPreview() {
+  document.querySelectorAll('.shud.previewing').forEach(box => {
+    box.classList.remove('previewing', 'flash', 'good', 'bad');
+    const pv = box.querySelector('.shud-preview'); if (pv) pv.textContent = '—';
+    const prev = box.querySelector('.shud-prev'); if (prev) prev.style.width = '0%';
+  });
+}
+function bindPreviewHandlers() {
+  const root = modalRoot();
+  if (!root) return;
+  root.querySelectorAll('.act-btn[data-preview-on]').forEach(btn => {
+    btn.addEventListener('mouseenter', () => previewStats(btn));
+    btn.addEventListener('focus', () => previewStats(btn));
+    btn.addEventListener('touchstart', () => previewStats(btn), { passive: true });
+    btn.addEventListener('mouseleave', clearPreview);
+    btn.addEventListener('blur', clearPreview);
+    btn.addEventListener('touchend', () => setTimeout(clearPreview, 600), { passive: true });
+  });
+}
+
+function openEventPanel(iid) {
+  const ev = night.events.find(e => e.iid === iid && e.status === 'active');
+  if (!ev) return;
+  uiEventIid = iid;
+  const isSingle = save.setup.structure === 'single';
+  const tags = ev.def.tags;
+  const mem = ev.memberUid ? memberByUid(ev.memberUid) : null;
+  const mt = mem ? MEMBER_TYPES[mem.type] : null;
+  const info = stepInfoOf(ev);
+  const sc = stageScale(info.total);
+
+  const rows = ACTIONS.filter(a => a.kind === 'event').map(a => {
+    const c = computeAction(ev, a);
+    const cost = c.overdraft ? `⏱ ${c.sleep}min · 透支` : costText(c.sleep, c.budget);
+    const delta = deltaText(c.dH, c.dB, c.dE);
+    const badge = c.match ? `<span class="ab-match">✓ 当前阶段</span>` : `<span class="ab-miss">✗ 不对路 ×0.4</span>`;
+    const pvAttr = c.disabled ? '' : `data-preview-on="1" data-dh="${c.dH}" data-db="${c.dB}" data-ds="${-c.sleep}" data-dm="${-c.budget}"`;
+    return `<button class="act-btn ${c.match ? 'matching' : ''}" data-act="do-action" data-iid="${iid}" data-action="${a.id}" ${pvAttr} ${c.disabled ? 'disabled' : ''}>
+      <span class="ab-emoji">${a.emoji}</span>
+      <div><div class="ab-name">${a.name}${c.mult > 1.001 ? ` <span class="tiny" style="color:var(--gold)">×${Math.round(c.mult * 100) / 100}</span>` : ''} ${badge}</div>
+        <div class="ab-tip">${c.disabled ? '✖ ' + c.reason : a.tip}</div>
+        ${delta ? `<div class="ab-delta">${delta}</div>` : ''}</div>
+      <div class="ab-cost"><b>${cost}</b></div>
+    </button>`;
+  }).join('');
+
+  let special = '';
+  if (isSingle) {
+    const bCost = 6 + ev.lv;
+    const used = night.flags.soloUsed;
+    const dH = Math.round(ev.def.stdH * 0.8 * sc);
+    special = `<button class="act-btn special-solo" data-act="solo-top" data-iid="${iid}" ${used ? 'disabled' : ''} ${used ? '' : `data-preview-on="1" data-dh="${dH}" data-db="${bCost}" data-ds="0" data-dm="0"`}>
+      <span class="ab-emoji">💪</span>
+      <div><div class="ab-name">独当一面（每夜 1 次）</div>
+        <div class="ab-tip">${used ? '✖ 今晚已经用过了' : `100% 完成当前阶段 · 效果 ×80% × 阶段系数 · <b style="color:#ff9daa">血压 +${bCost}</b> · 该成员情绪 −3`}</div>
+        <div class="ab-delta">当前阶段：H +${dH} · 情绪 +${Math.round(ev.def.stdE * 0.8 * sc) - 3} · B +${bCost}</div></div>
+      <div class="ab-cost"><b>免费</b><br><span class="tiny muted">用血压扛</span></div>
+    </button>`;
+  } else {
+    const rate = ev.lv <= 2 ? 100 : ev.lv <= 4 ? 85 : ev.lv <= 6 ? 70 : 55;
+    const blocked = night.affixes.some(a => a.noPartner);
+    const used = night.flags.partnerUsed;
+    const dH = Math.round(ev.def.stdH * 0.8 * sc);
+    const why = used ? '✖ 今晚已经用过了' : blocked ? '✖ 词缀「伴侣出差」：今晚不可用' : `不耗睡眠 / 时间 · 成功率 ${rate}% · 成功完成当前阶段（效果 ×80% × 阶段系数）；失败 ×40% 且情绪 −6 · 当夜收益 ×0.90`;
+    special = `<button class="act-btn special" data-act="partner-top" data-iid="${iid}" ${(used || blocked) ? 'disabled' : `data-preview-on="1" data-dh="${dH}" data-db="0" data-ds="0" data-dm="0"`}>
+      <span class="ab-emoji">💑</span>
+      <div><div class="ab-name">${spouseLabel(save.setup)}顶班（每夜 1 次）</div>
+        <div class="ab-tip">${why}</div>
+        <div class="ab-delta">成功：推进 1 步 · H +${dH} · 情绪 +${Math.round(ev.def.stdE * 0.8 * sc)}</div></div>
+      <div class="ab-cost"><b>收益×0.90</b><br><span class="tiny muted">用钱兜底</span></div>
+    </button>`;
+  }
+
+  let dadSkill = '';
+  if (save.setup.identity === 'dad') {
+    const ok = ev.def.house || tags.includes('物理');
+    const used = night.flags.skillUsed;
+    dadSkill = `<button class="act-btn special" data-act="dad-skill" data-iid="${iid}" ${(used || !ok) ? 'disabled' : 'data-preview-on="1" data-dh="0" data-db="0" data-ds="0" data-dm="0"'}>
+      <span class="ab-emoji">🔧</span>
+      <div><div class="ab-name">先修再说（一家主君主动技 · 每夜 1 次）</div>
+        <div class="ab-tip">${used ? '✖ 今晚已经用过了' : !ok ? '✖ 仅物理 / 房屋类事件可用' : '0 睡眠立即关闭整个事件（所有阶段）· 该成员情绪 −5'}</div></div>
+      <div class="ab-cost"><b>免费</b></div>
+    </button>`;
+  }
+
+  const stepsHtml = `<div class="stage-box">
+    <div class="stage-title">当前阶段 ${info.idx + 1} / ${info.total}：${info.label}</div>
+    <div class="stage-steps">${ev.steps.map((r, i) => `<span class="step-chip ${i < ev.stepIdx ? 'done' : i === ev.stepIdx ? 'now' : ''}">${i < ev.stepIdx ? '✓ ' : ''}${i + 1}. ${ROLE_LABELS[r] || r}</span>`).join('<span class="step-arrow">→</span>')}</div>
+    <div class="stage-hint">${info.hint}${info.total > 1 ? `　·　共 ${info.total} 步，每步效果 ×${stageScale(info.total)}` : ''}</div>
+  </div>`;
+
+  const metaChips = [
+    `<span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span>`,
+    ...tags.map(t => `<span class="chip">${t}</span>`),
+    ev.memberUid ? `<span class="chip">${mt.emoji} ${esc(mem.name)} · ${MEMBER_STATES[memberFaceStage(night.E[ev.memberUid])]}</span>` : `<span class="chip">🏠 房屋事件</span>`,
+    `<span class="chip red" data-countdown-iid="${ev.iid}">⏳ ${Math.max(0, Math.ceil(ev.expireAt - night.elapsed))}min</span>`,
+    ev.timeouts ? `<span class="chip red">已超时 ${ev.timeouts} 次</span>` : ''
+  ].join('');
+
+  openModal(`
+    ${sheetHudHTML()}
+    <div class="modal-header">
+      <div><div class="modal-title">${eventEmoji(ev)} ${esc(ev.def.title)}</div><div class="ev-meta">${metaChips}</div></div>
+      <button class="modal-close" data-act="close-modal">✕</button>
+    </div>
+    <div class="ev-desc">${esc(ev.def.desc)}</div>
+    ${stepsHtml}
+    <div class="act-list">${rows}</div>
+    <div class="act-sep">特殊处置（不耗睡眠 / 时间）</div>
+    <div class="act-list">${special}${dadSkill}</div>
+  `);
+  bindPreviewHandlers();
+}
+
+function openRoom(idx) {
+  const evs = eventsInRoom(idx);
+  if (evs.length === 1) { openEventPanel(evs[0].iid); return; }
+  if (evs.length > 1) {
+    const rows = evs.map(ev => {
+      const info = stepInfoOf(ev);
+      return `<button class="act-btn" data-act="open-event" data-iid="${ev.iid}">
+      <span class="ab-emoji">${eventEmoji(ev)}</span>
+      <div><div class="ab-name">${esc(ev.def.title)}</div><div class="ab-tip">阶段 ${info.idx + 1}/${info.total} · ${info.label}${ev.timeouts ? ' · 已超时×' + ev.timeouts : ''}</div></div>
+      <span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span></button>`;
+    }).join('');
+    openModal(`<div class="modal-header"><div class="modal-title">${ROOM5[idx]} · ${evs.length} 件待处理</div><button class="modal-close" data-act="close-modal">✕</button></div><div class="act-list">${rows}</div>`);
+    return;
+  }
+  const mems = roomMembers(idx);
+  if (!mems.length) { toast(`${ROOM5[idx]}：空房间，安安静静`, 'info'); return; }
+  const m = mems[0];
+  toast(`${ROOM5[idx]} · ${m.name}：${MEMBER_STATES[memberFaceStage(night.E[m.uid])]}（没有突发事件）`, 'info');
 }
 
 /* ================= 动作结算 ================= */
 function floatNum(roomIdx, text, color) {
   const cell = document.querySelector(`[data-room="${roomIdx}"]`);
-  const rect = cell ? cell.getBoundingClientRect() : { left: window.innerWidth / 2, top: 300, width: 0, height: 0 };
+  const rect = cell ? cell.getBoundingClientRect() : { left: (typeof window !== 'undefined' ? window.innerWidth : 400) / 2, top: 300, width: 0, height: 0 };
   const el = document.createElement('div');
   el.className = 'float-num';
   el.textContent = text;
@@ -782,9 +1141,8 @@ function floatNum(roomIdx, text, color) {
 function moonH(v) { return night.affixes.some(a => a.id === 'moon') ? Math.round(v * 1.2) : v; }
 function applyDeltas(ev, dH, dB, dE) {
   if (dH) {
-    const v = dH;
-    night.H = clamp(night.H + v, -100, 100);
-    if (ev) floatNum(ev.roomIdx, 'H ' + signed(v), v >= 0 ? '#34e08a' : '#ff5566');
+    night.H = clamp(night.H + dH, -100, 100);
+    if (ev) floatNum(ev.roomIdx, 'H ' + signed(dH), dH >= 0 ? '#34e08a' : '#ff5566');
   }
   if (dB) {
     night.B = clamp(night.B + dB, 0, 100);
@@ -796,19 +1154,46 @@ function applyDeltas(ev, dH, dB, dE) {
   }
 }
 function logLine(text) { night.logs.push(text); }
+function spendTime(min) {
+  if (!min || min <= 0) return;
+  night.S = Math.max(0, night.S - min);
+  night.elapsed = Math.min(night.totalMin, night.elapsed + min);
+}
+function afterEventChange(ev) {
+  if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
+  if (night.elapsed >= night.totalMin) { closeModal(); render(); dawnEnd(); return; }
+  render();
+  if (ev && ev.status === 'active') openEventPanel(ev.iid);
+  else closeModal();
+}
 
 function doEventAction(iid, actionId) {
   const ev = night.events.find(e => e.iid === iid && e.status === 'active');
   const action = ACTIONS.find(a => a.id === actionId);
   if (!ev || !action) return;
+
+  if (action.id === 'ignore') {
+    night.actionCounts.ignore = (night.actionCounts.ignore || 0) + 1;
+    applyDeltas(ev, moonH(-4), 3, -8);
+    if (Math.random() < 0.3) {
+      ev.status = 'closed';
+      logLine(`冷处理「${ev.def.title}」：它自己消失了`);
+      toast('冷处理成功：这件事自己消失了', 'info');
+    } else {
+      ev.lv = Math.min(8, ev.lv + 1);
+      ev.expireAt = night.elapsed + Math.round(patienceOf(ev) * 0.7);
+      logLine(`冷处理「${ev.def.title}」：事情还在，Lv +1`);
+      toast('没躲过去：事情还在，Lv +1、时限刷新', 'bad');
+    }
+    afterEventChange(ev);
+    return;
+  }
+
   const c = computeAction(ev, action);
   if (c.disabled) { toast(c.reason || '现在不能这样做', 'bad'); return; }
 
-  // 扣资源
-  const sleepBefore = night.S;
-  night.S = Math.max(0, night.S - c.sleep);
+  spendTime(c.sleep);
   if (c.overdraft) {
-    // 送医透支：花光剩余预算，记 50 元透支，额外 H -5
     night.M = 0;
     night.flags.overdraftUsed = true;
     night.overdraft = 50;
@@ -817,37 +1202,31 @@ function doEventAction(iid, actionId) {
   } else {
     night.M = Math.max(0, night.M - c.budget);
   }
-  if (c.sleep > 0) floatNum(ev.roomIdx, 'S −' + c.sleep + 'm', '#ffd43b');
+  if (c.sleep > 0) floatNum(ev.roomIdx, '⏱ −' + c.sleep + 'min', '#ffd43b');
   if (c.budget > 0 && !c.overdraft) floatNum(ev.roomIdx, '¥ −' + c.budget, '#ff9f1c');
+  if (night.flags.scheduleCharges > 0 && c.sleep > 0) night.flags.scheduleCharges -= 1;
 
-  // 记录次数
   night.actionCounts[actionId] = (night.actionCounts[actionId] || 0) + 1;
   if (action.id === 'help') night.flags.helpUsed = (night.flags.helpUsed || 0) + 1;
 
-  // 应用效果
   applyDeltas(ev, c.dH, c.dB, c.dE);
 
-  // 关闭 / 冷处理
-  if (action.id === 'ignore') {
-    logLine(`冷处理「${ev.def.title}」：和谐 ${signed(c.dH)}，血压 ${signed(c.dB)}`);
-    if (Math.random() < 0.3) {
+  const info = stepInfoOf(ev);
+  if (c.match) {
+    ev.stepIdx += 1;
+    if (ev.stepIdx >= ev.steps.length) {
       ev.status = 'closed';
-      toast('冷处理成功：这件事自己消失了', 'info');
-    } else if (night.wave < 3) {
-      ev.status = 'carry';
-      ev.lv = Math.min(8, ev.lv + 1);
-      toast('没躲过去：事件顺延到下一波，Lv +1', 'bad');
+      logLine(`处理「${ev.def.title}」→ ${action.name}（${info.total}/${info.total} 步完成，时间 −${c.sleep}min${c.budget > 0 ? `，预算 −¥${c.budget}` : ''}）`);
+      toast(`✅ 搞定「${ev.def.title}」！`, 'good', 2000);
     } else {
-      ev.status = 'closed';
-      toast('冷处理到了天亮……', 'info');
+      logLine(`「${ev.def.title}」→ ${action.name}（阶段 ${ev.stepIdx}/${ev.steps.length} 完成）`);
+      toast(`✅ 阶段 ${ev.stepIdx}/${ev.steps.length} 完成 → 下一步：${ROLE_LABELS[ev.steps[ev.stepIdx]] || ''}`, 'info', 2200);
     }
   } else {
-    ev.status = 'closed';
-    logLine(`处理「${ev.def.title}」→ ${action.name}（睡眠 −${c.sleep}min，预算 ${c.budget > 0 ? '−¥' + c.budget : c.budget < 0 ? '+¥' + (-c.budget) : '0'}）`);
+    logLine(`「${ev.def.title}」→ ${action.name}（不对路：效果 ×0.4，阶段未推进）`);
+    toast(`✗ 不对路：当前需要「${ROLE_LABELS[info.role]}」，效果 ×0.4 且阶段不推进`, 'bad', 2400);
   }
-  closeModal();
-  if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
-  render();
+  afterEventChange(ev);
 }
 
 function usePartnerTop(iid) {
@@ -857,37 +1236,43 @@ function usePartnerTop(iid) {
   if (night.affixes.some(a => a.noPartner)) { toast('「伴侣出差」：今晚没人顶班', 'bad'); return; }
   const rate = ev.lv <= 2 ? 1 : ev.lv <= 4 ? 0.85 : ev.lv <= 6 ? 0.70 : 0.55;
   const ok = Math.random() < rate;
+  const info = stepInfoOf(ev);
+  const sc = stageScale(info.total);
   night.flags.partnerUsed = true;
-  const mult = ok ? 0.8 : 0.4;
-  let dH = moonH(Math.round(ev.def.stdH * mult));
-  let dE = Math.round(ev.def.stdE * mult);
-  if (!ok) dE -= 6;
+  let dH, dE;
+  if (ok) {
+    dH = moonH(Math.round(ev.def.stdH * 0.8 * sc));
+    dE = Math.round(ev.def.stdE * 0.8 * sc);
+    ev.stepIdx += 1;
+    if (ev.stepIdx >= ev.steps.length) ev.status = 'closed';
+    logLine(`${spouseLabel(save.setup)}顶班「${ev.def.title}」→ 成功（推进 1 步，收益 ×0.90）`);
+    toast(`${spouseLabel(save.setup)}出手：成功完成这一步！今晚收益 ×0.90`, 'good', 2200);
+  } else {
+    dH = moonH(Math.round(ev.def.stdH * 0.4 * sc));
+    dE = Math.round(ev.def.stdE * 0.4 * sc) - 6;
+    logLine(`${spouseLabel(save.setup)}顶班「${ev.def.title}」→ 翻车（没推进，收益 ×0.90）`);
+    toast(`${spouseLabel(save.setup)}搞砸了……这一步没推进，今晚收益 ×0.90`, 'bad', 2200);
+  }
   applyDeltas(ev, dH, 0, dE);
-  ev.status = 'closed';
-  logLine(`${spouseLabel(save.setup)}顶班「${ev.def.title}」→ ${ok ? '成功' : '翻车'}（收益 ×0.90）`);
-  closeModal();
-  toast(ok ? `${spouseLabel(save.setup)}出手：成功搞定！今晚收益 ×0.90` : `${spouseLabel(save.setup)}搞砸了……效果打折，今晚收益 ×0.90`, ok ? 'good' : 'bad', 2200);
-  if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
-  render();
+  afterEventChange(ev);
 }
-
 function useSoloTop(iid) {
   const ev = night.events.find(e => e.iid === iid && e.status === 'active');
   if (!ev) return;
   if (night.flags.soloUsed) { toast('今晚已经用过独当一面了', 'bad'); return; }
+  const info = stepInfoOf(ev);
+  const sc = stageScale(info.total);
   night.flags.soloUsed = true;
   const bCost = 6 + ev.lv;
-  const dH = moonH(Math.round(ev.def.stdH * 0.8));
-  const dE = Math.round(ev.def.stdE * 0.8) - 3;
+  const dH = moonH(Math.round(ev.def.stdH * 0.8 * sc));
+  const dE = Math.round(ev.def.stdE * 0.8 * sc) - 3;
   applyDeltas(ev, dH, bCost, dE);
-  ev.status = 'closed';
-  logLine(`独当一面「${ev.def.title}」→ 血压 +${bCost}，硬扛成功`);
-  closeModal();
-  toast(`独当一面：硬扛成功！血压 +${bCost}`, 'info', 2000);
-  if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
-  render();
+  ev.stepIdx += 1;
+  if (ev.stepIdx >= ev.steps.length) ev.status = 'closed';
+  logLine(`独当一面「${ev.def.title}」→ 完成当前阶段，血压 +${bCost}`);
+  toast(`独当一面：硬扛完成 1 步！血压 +${bCost}`, 'info', 2000);
+  afterEventChange(ev);
 }
-
 function useDadSkill(iid) {
   const ev = night.events.find(e => e.iid === iid && e.status === 'active');
   if (!ev) return;
@@ -896,43 +1281,46 @@ function useDadSkill(iid) {
   night.flags.skillUsed = true;
   if (ev.memberUid) night.E[ev.memberUid] = clamp(night.E[ev.memberUid] - 5, 0, 100);
   ev.status = 'closed';
-  logLine(`先修再说（爸爸主动技）关闭「${ev.def.title}」`);
-  closeModal();
+  logLine(`先修再说（一家主君主动技）关闭「${ev.def.title}」`);
   toast('先修再说：三下五除二，修好了！', 'good');
-  render();
+  afterEventChange(ev);
 }
 
 function doUtility(kind) {
   if (kind === 'breathe') {
-    if (night.flags.breatheWave >= 1) { toast('本波次已经深呼吸过了', 'bad'); return; }
+    const cd = Math.ceil(night.flags.breatheNextAt - night.elapsed);
+    if (cd > 0) { toast(`深呼吸冷却中（还需 ${cd} 分钟）`, 'bad'); return; }
     if (night.S < 15) { toast('睡眠不足', 'bad'); return; }
-    night.flags.breatheWave = 1;
-    night.S -= 15;
+    spendTime(15);
+    night.flags.breatheNextAt = night.elapsed + 90;
     night.B = clamp(night.B - 10, 0, 100);
     logLine('深呼吸 15 分钟：血压 −10');
-    toast('深呼吸：血压 −10，睡眠 −15min', 'info');
+    toast('深呼吸：血压 −10，时间 −15min', 'info');
+    if (night.elapsed >= night.totalMin) { render(); dawnEnd(); return; }
+    render();
   } else if (kind === 'overtime') {
     if (night.flags.overtimeUsed >= 1) { toast('今晚已经加过班了', 'bad'); return; }
     if (night.S < 60) { toast('睡眠不足', 'bad'); return; }
     night.flags.overtimeUsed = 1;
-    night.S -= 60;
+    spendTime(60);
     night.M += 60;
-    night.H = clamp(night.H - 2, -100, 100);
+    night.H = clamp(night.H + moonH(-2), -100, 100);
     night.B = clamp(night.B + 5, 0, 100);
     logLine('熬夜加班 60 分钟：预算 +60，和谐 −2，血压 +5');
-    toast('熬夜加班：预算 +60，血压 +5', 'info');
-    if (night.B >= 100) { crashAndFinish(); return; }
+    toast('熬夜加班：预算 +60，血压 +5，时间 −60min', 'info');
+    if (night.B >= 100 || night.H <= -50) { crashAndFinish(); return; }
+    if (night.elapsed >= night.totalMin) { render(); dawnEnd(); return; }
+    render();
   } else if (kind === 'mom-schedule') {
     if (save.setup.identity !== 'mom') return;
     if (night.flags.skillUsed) { toast('「全家日程表」今晚用过了', 'bad'); return; }
     night.flags.skillUsed = true;
-    night.flags.scheduleActive = true;
-    toast('全家日程表：本波次所有动作睡眠 −30%！', 'good');
-    logLine('全家日程表（妈妈主动技）：本波次睡眠消耗 −30%');
+    night.flags.scheduleCharges = 2;
+    toast('全家日程表：接下来 2 次事件动作时间 −50%！', 'good');
+    logLine('全家日程表（当家主母主动技）：接下来 2 次动作时间 −50%');
+    render();
   }
-  render();
 }
-
 function useCommunity() {
   if (night.flags.communityUsed) return;
   night.flags.communityUsed = true;
@@ -948,141 +1336,32 @@ function useCommunity() {
   render();
 }
 
-/* ================= 波次结束 / 溢出 ================= */
-function confirmEndWave() {
-  const act = activeEvents();
-  if (!act.length) { proceedEndWave(); return; }
-  const lastWave = night.wave === 3;
-  const rows = act.map(ev => {
-    const nextOv = ev.overflow + 1;
-    const idx = Math.min(nextOv, 3);
-    const hLoss = [3, 5, 8][idx - 1], bGain = [4, 6, 10][idx - 1];
-    return `<div class="small" style="padding:4px 0;border-bottom:1px dashed rgba(255,255,255,.08)">
-      <b>${esc(ev.def.title)}</b>（Lv ${ev.lv}）→ 第 ${nextOv} 次溢出：睡眠 −25min、和谐 −${hLoss}、血压 +${bGain}${nextOv === 2 ? '、成员情绪 −15、Lv+2' : nextOv >= 3 ? '、家庭危机！' : '、顺延 Lv+1'}${lastWave ? '；夜末未了额外和谐 −6 / 血压 +6' : ''}
-    </div>`;
-  }).join('');
-  openModal(`<div class="modal-header"><div class="modal-title">关灯前，还有 ${act.length} 件没处理</div><button class="modal-close" data-act="close-modal">✕</button></div>
-    <div class="ev-desc">现在进入下一波，未处理的事件会发生「溢出」：</div>
-    <div style="margin-top:6px">${rows}</div>
-    <div class="modal-footer"><button class="btn btn-ghost" data-act="close-modal">再处理一下</button><button class="btn btn-primary" data-act="confirm-endwave">确认关灯</button></div>`);
-}
-
-function applyWaveEnd() {
-  const N = night;
-  const active = activeEvents();
-  const lines = [];
-  let sleepPenalty = active.length * 25;
-
-  for (const ev of active) {
-    ev.overflow += 1;
-    const idx = Math.min(ev.overflow, 3);
-    const hLoss = [3, 5, 8][idx - 1], bGain = [4, 6, 10][idx - 1];
-    N.H = clamp(N.H + Math.round(hLoss * -1 * (N.affixes.some(a => a.id === 'moon') ? 1.2 : 1)), -100, 100);
-    N.B = clamp(N.B + bGain, 0, 100);
-    if (ev.overflow === 2 && ev.memberUid) N.E[ev.memberUid] = clamp(N.E[ev.memberUid] - 15, 0, 100);
-    if (ev.overflow >= 3) {
-      if (ev.memberUid) N.E[ev.memberUid] = Math.min(N.E[ev.memberUid], 10);
-      if (N.wave < 3) N.forcedNext.push({ defId: 'chain_crisis', lv: 7 });
-      ev.status = 'crisis';
-    } else {
-      ev.lv = Math.min(8, ev.lv + (ev.overflow === 1 ? 1 : 2));
-    }
-    if (ev.overflow === 1 && ev.def.chainTo) N.pendingChain.push({ defId: ev.def.chainTo, lv: Math.min(8, ev.lv + 1), memberUid: ev.memberUid });
-    lines.push(`${ev.def.title}（Lv${ev.lv}）第${ev.overflow}次溢出：睡眠 −25min · 和谐 −${hLoss} · 血压 +${bGain}` + (ev.overflow === 1 ? ' · 顺延 Lv+1' : ev.overflow === 2 ? ' · 成员情绪 −15 · Lv+2' : ' · 家庭危机！'));
-  }
-
-  // 扣睡眠 / 透支
-  if (sleepPenalty > 0) {
-    if (N.S >= sleepPenalty) {
-      N.S -= sleepPenalty;
-    } else {
-      const D = sleepPenalty - N.S;
-      N.S = 0;
-      const stages = Math.ceil(D / 30);
-      N.B = clamp(N.B + stages * 4, 0, 100);
-      save.setup.members.forEach(m => { N.E[m.uid] = clamp(N.E[m.uid] - 2 * stages, 0, 100); });
-      lines.push(`强制起夜睡眠不足：透支 ${D} 分钟 → 血压 +${stages * 4}、全员情绪 −${2 * stages}`);
-      if (D >= 60) {
-        lines.push('透支 ≥ 60 分钟 → 家长宕机！');
-        return { lines, crash: true };
-      }
-    }
-  }
-
-  // 夜末未了（W4 结束仍活跃）
-  if (N.wave === 3) {
-    const left = N.events.filter(e => e.status === 'active' || e.status === 'crisis');
-    let cnt = 0;
-    for (const ev of left) {
-      N.H = clamp(N.H - 6, -100, 100);
-      N.B = clamp(N.B + 6, 0, 100);
-      if (ev.memberUid && !N.nextNightE.includes(ev.memberUid)) N.nextNightE.push(ev.memberUid);
-      ev.status = 'closed';
-      cnt++;
-    }
-    if (cnt) lines.push(`夜末未了 ${cnt} 件：额外和谐 −6 / 件、血压 +6 / 件，下夜相关成员初始情绪 −10`);
-  }
-
-  let crash = false;
-  if (N.H <= -50 || N.B >= 100) { crash = true; lines.push('和谐 / 血压触底 → 家长宕机！'); }
-  return { lines, crash };
-}
-
-function proceedEndWave() {
-  const N = night;
-  closeModal();
-  const res = applyWaveEnd();
-  N.lastSummary = res.lines;
-  if (res.crash) { finishNight(true); return; }
-  if (N.wave === 3) { finishNight(false); return; }
-  N.wave += 1;
-  startWave();
-  render();
-  showFlipOverlay(res.lines);
-}
-
-function showFlipOverlay(lines) {
-  const w = WAVES[night.wave];
-  const div = document.createElement('div');
-  div.className = 'flip-overlay';
-  div.innerHTML = `<div class="flip-card">
-    <div class="fc-wave">W${night.wave + 1} · ${w.name}</div>
-    <div class="fc-time">${w.time}</div>
-    <div class="fc-list">${lines.length ? lines.map(l => `<div class="bad">• ${esc(l)}</div>`).join('') : `<div class="good">• 上一波全部处理完毕，安稳翻页。</div>`}
-      <div class="good" style="margin-top:4px">• 新一波事件已出现（${activeEvents().length} 件活跃）</div></div>
-    <div class="fc-tip">点击任意处继续 · 局内时间已暂停</div>
-  </div>`;
-  document.body.appendChild(div);
-  const close = () => { if (div.parentNode) div.remove(); };
-  div.addEventListener('click', close);
-  setTimeout(close, 2600);
-}
-
-function crashAndFinish() {
-  closeModal();
-  finishNight(true);
-}
-
 /* ================= 结算 ================= */
-function nextNightNote(fatigue, S, hasNextE) {
+function nextNightNote(fatigue, hasNextE) {
   const parts = [];
   if (fatigue.bMod > 0) parts.push(`下夜初始血压 +${fatigue.bMod}`);
   if (fatigue.bMod < 0) parts.push(`下夜初始血压 ${fatigue.bMod}`);
   if (hasNextE) parts.push('下夜相关成员初始情绪 −10');
   return parts.length ? '下一夜：' + parts.join('；') : '下一夜：没有额外疲劳惩罚。';
 }
-
+function crashAndFinish() {
+  closeModal();
+  finishNight(true);
+}
 function finishNight(crash) {
+  stopClock();
   const N = night;
+  if (!N || N.done) return;
   N.done = true;
   const setup = save.setup, meta = save.meta;
+  const tier = houseTierOf(meta);
   let result;
   if (crash) {
     result = {
       crash: true, gradeKey: 'CRASH', stamp: '崩盘', gradeName: '家长宕机',
       raw: { H: N.H, B: N.B, S: Math.round(N.S), M: Math.max(0, Math.round(N.M)), Smax: N.Smax, Mmax: N.Mmax },
       scores: null, total: null, basePay: 40, income: 40,
-      breakdown: [], diary: [pick(DIARY.CRASH), `今晚撑到了第 ${N.wave + 1} 波（${WAVES[N.wave].name}）。工资：¥40 的「宕机补贴」。`],
+      breakdown: [], diary: [pick(DIARY.CRASH), `今晚倒在了 ${fmtClock(N.elapsed)}（还剩 ${fmtRemain(N.totalMin - N.elapsed)} 才到 06:00）。工资：¥40 的「宕机补贴」。`],
       nextNote: '下一夜：状态清零，重新开始。',
       nightNo: N.number
     };
@@ -1096,7 +1375,7 @@ function finishNight(crash) {
     let gradeKey = 'D';
     if (total >= 90) gradeKey = 'S'; else if (total >= 80) gradeKey = 'A'; else if (total >= 65) gradeKey = 'B'; else if (total >= 50) gradeKey = 'C';
     const base = GRADE_TABLE[gradeKey].pay;
-    const houseMult = meta.houseTier >= 2 ? 1.10 : 1.00;
+    const houseMult = HOUSE_INCOME[tier - 1];
     const carMult = meta.car ? 1.05 : 1.00;
     const sleepCoef = N.S >= 300 ? 1.00 : N.S >= 240 ? 0.85 : 0.70;
     const affixCoef = N.affixes.reduce((m, a) => m * (a.incomeMult || 1), 1);
@@ -1105,7 +1384,6 @@ function finishNight(crash) {
     income -= N.overdraft || 0;
     income = Math.max(0, Math.round(income / 10) * 10);
 
-    // 疲劳（下一夜）
     let bMod = N.S < 240 ? 20 : N.S < 300 ? 10 : N.S >= 420 ? -5 : 0;
     let eUid = N.nextNightE.length ? N.nextNightE[0] : null;
     if (N.S < 240 && !eUid && setup.members.length) eUid = pick(setup.members).uid;
@@ -1124,7 +1402,7 @@ function finishNight(crash) {
       total, basePay: base,
       breakdown: { houseMult, carMult, sleepCoef, affixCoef, partnerCoef, overdraft: N.overdraft || 0 },
       income, diary,
-      nextNote: nextNightNote(fatigue, N.S, !!eUid),
+      nextNote: nextNightNote(fatigue, !!eUid),
       nightNo: N.number
     };
   }
@@ -1145,8 +1423,6 @@ function finishNight(crash) {
 function settleHTML() {
   const r = night.result;
   const raw = r.raw;
-  const gradeKey = r.crash ? 'CRASH' : r.gradeKey;
-  const stampClass = r.crash ? 'crash' : '';
   let scoresHtml = '';
   if (r.scores) {
     const rows = [
@@ -1182,7 +1458,7 @@ function settleHTML() {
       <div class="row-between">
         <div><div class="small muted">第 ${r.nightNo} 夜 评级</div><div style="font-size:18px;font-weight:900">${r.gradeName}</div>
           ${r.total != null ? `<div class="muted small">总分 <b style="color:var(--gold);font-size:20px">${r.total}</b> / 100</div>` : `<div class="muted small">崩盘 · 提前收工</div>`}</div>
-        <div class="grade-stamp ${stampClass}"><div class="gs-letter">${r.stamp}</div><div class="gs-sub">${r.crash ? '家长宕机' : GRADE_TABLE[r.gradeKey].label}</div></div>
+        <div class="grade-stamp ${r.crash ? 'crash' : ''}"><div class="gs-letter">${r.stamp}</div><div class="gs-sub">${r.crash ? '家长宕机' : GRADE_TABLE[r.gradeKey].label}</div></div>
       </div>
       ${scoresHtml}
       ${formulaHtml}
@@ -1199,8 +1475,10 @@ function settleHTML() {
 }
 
 /* ================= 商店 ================= */
+function bigReqTier(id) { return BIG_REQ[id] || 0; }
 function shopHTML() {
   const meta = save.meta;
+  const tier = houseTierOf(meta);
   const slots = equippedSlots(meta);
   const itemsHtml = ITEMS.map(it => {
     const owned = meta.items.includes(it.id);
@@ -1226,31 +1504,32 @@ function shopHTML() {
   }).join('');
 
   const bigsHtml = BIGS.map(b => {
-    if (b.locked) {
-      return `<div class="shop-card locked"><div class="sc-top"><span class="sc-name">${b.emoji} ${b.name}</span><span class="sc-price">正式版</span></div>
-        <div class="sc-desc">${b.desc}</div><div class="sc-foot"><button class="btn" disabled>正式版开放</button></div></div>`;
-    }
-    let owned = false, label = '购买 ¥' + b.price;
-    if (b.id === 'twoRoom') { owned = meta.houseTier >= 2; label = owned ? '已入住两居' : '换房 ¥' + b.price; }
-    if (b.id === 'car') { owned = meta.car; label = owned ? '已有代步车' : '购买 ¥' + b.price; }
+    const req = bigReqTier(b.id); // 需要当前档位 = req，购买后升到 req+1
+    const nextTier = req + 1;
+    const owned = tier >= nextTier;
+    let btn;
+    if (owned) btn = `<span class="tiny" style="color:#9df5c4">✓ 已拥有</span>`;
+    else if (tier < req) btn = `<button class="btn" disabled>需先升到 ${HOUSE_LABELS[req - 1]}</button>`;
+    else btn = `<button class="btn btn-primary" data-act="buy-big" data-id="${b.id}" ${meta.money < b.price ? 'disabled' : ''}>${b.id === 'twoRoom' ? '换房' : '购买'} ¥${b.price}</button>`;
     return `<div class="shop-card ${owned ? 'owned' : ''}">
       <div class="sc-top"><span class="sc-name">${b.emoji} ${b.name}</span><span class="sc-price">${owned ? '已拥有' : '¥' + b.price}</span></div>
       <div class="sc-desc">${b.desc}</div>
-      <div class="sc-foot">${owned ? `<span class="tiny" style="color:#9df5c4">✓ 已拥有</span>` : `<button class="btn btn-primary" data-act="buy-big" data-id="${b.id}" ${meta.money < b.price ? 'disabled' : ''}>${label}</button>`}</div></div>`;
+      <div class="sc-foot">${btn}</div></div>`;
   }).join('');
 
-  const eqNames = meta.equipped.map(id => { const it = ITEMS.find(i => i.id === id); return it ? it.emoji + it.name : ''; }).join(' · ') || '（未携带，点道具卡「携带」）';
+  const eqNames = meta.equipped.map(id => { const it = ITEMS.find(i => i.id === id); return it ? it.emoji + it.name : ''; }).filter(Boolean).join(' · ') || '（未携带，点道具卡「携带」）';
 
   return `<div class="screen shop-screen">
     <div class="shop-head"><div><div class="small muted">第 ${meta.night} 夜前 · 家庭账本</div><h2 style="font-size:21px;font-weight:900">🛒 商店 · 改造这个家</h2></div><div class="wallet">¥${meta.money}</div></div>
-    <div class="equipped-bar">🎒 携带槽 ${meta.equipped.length}/${slots}：${eqNames}</div>
+    <div class="equipped-bar">🏠 ${HOUSE_LABELS[tier - 1]} · 预算 ${houseBudget(tier)} · 收益 ×${HOUSE_INCOME[tier - 1].toFixed(2)} · 携带槽 ${meta.equipped.length}/${slots}</div>
+    <div class="equipped-bar">🎒 已携带：${eqNames}</div>
     <div class="section-title">🧸 道具（永久，携带生效）</div>
     <div class="shop-grid">${itemsHtml}</div>
     <div class="section-title">🏠 家装改造（一次购买，永久生效）</div>
     <div class="shop-grid">${renosHtml}</div>
-    <div class="section-title">🏡 大件 / 房车（5→8 格）</div>
+    <div class="section-title">🏡 换房 · 大件（5→8 格，越大家越忙）</div>
     <div class="shop-grid">${bigsHtml}</div>
-    <div class="shop-note">Demo 体验加速数值：道具 / 改装 / 房车价格约为正式案的 1/5–1/6；正式版数值见可行性分析 v3.1。两居解锁第 6 格（${esc(save.setup.room6 || '新房间')}），两居·大 / 三居在正式版开放。</div>
+    <div class="shop-note">换房会同时提升预算 / 收益 / 携带槽，并让之后的事件阶段更多、Lv 更高（5 格基础 → 8 格最多 4 步）。Demo 体验加速数值：价格约为正式案 1/5–1/6。</div>
     <div class="shop-bottom"><button class="btn btn-primary" data-act="next-night">🌙 开始第 ${meta.night} 夜 →</button></div>
   </div>`;
 }
@@ -1265,9 +1544,12 @@ function closeModal() {
   const root = modalRoot();
   root.classList.remove('open');
   root.innerHTML = '';
+  clockHold = false;
+  uiEventIid = null;
 }
 function toast(msg, type, ms) {
   const root = toastRoot();
+  if (!root) return;
   const el = document.createElement('div');
   el.className = 'toast ' + (type || 'info');
   el.textContent = msg;
@@ -1276,39 +1558,53 @@ function toast(msg, type, ms) {
 }
 
 function openRules() {
+  if (screen === 'night') clockHold = true;
   openModal(`<div class="modal-header"><div class="modal-title">📖 玩法说明</div><button class="modal-close" data-act="close-modal">✕</button></div>
     <div class="rules">
       <h4>一句话</h4>
-      <div>白天挣钱养家，夜里值班守家。用 <span class="k">家长睡眠</span> 和 <span class="k">家庭预算</span> 处理各个房间的突发状况，天亮结算 <span class="k">四指标</span> 换工资。</div>
+      <div>你是今晚的<span class="k">一家主君 / 当家主母</span>。从 22:00 到 06:00，用时间与预算接住家里依次发生的突发状况，天亮结算四指标换工资。</div>
+      <h4>时钟与时间</h4>
+      <ul>
+        <li>右上角时钟显示当前时间：<span class="k">22:00 → 06:00</span>（高亮弧线 = 本局剩余时间，1 现实秒 = 1 夜晚分钟）。</li>
+        <li>处置动作会额外消耗时间（操作后时钟立即向前跳），并同步减少「睡眠时长」。</li>
+        <li>时钟走到 06:00 自动收工结算；还有没处理完的事按「夜末未了」扣分。</li>
+      </ul>
+      <h4>事件怎么发生</h4>
+      <ul>
+        <li>事件不再按波次同时出现：每夜的事件总数基本固定，但会在 22:00–06:00 之间<span class="k">随机间隔依次发生</span>，新事件弹出提示。</li>
+        <li>每个事件都有<span class="k">倒计时</span>。超时不处理：强制起夜 25min、和谐 −3、血压 +4、Lv +1 并刷新倒计时；二次超时更痛；三次超时触发「家庭危机」。</li>
+      </ul>
+      <h4>多步骤事件（核心）</h4>
+      <ul>
+        <li>事件按 Lv 与<span class="k">房屋格数</span>拆成 1–4 个阶段（例如 Lv 高的小孩事件：先倾听 → 再讲道理 → 买礼物收尾）。</li>
+        <li>每次处置必须选<span class="k">对应当前阶段的方法</span>才推进阶段；选错方法：效果 ×0.4、消耗照付、阶段不推进。</li>
+        <li>多步骤事件每一步的效果会按阶段系数（×0.65 / ×0.5 / ×0.42）分摊，别指望一步到位。</li>
+        <li>处置面板顶部固定悬浮四数值条；把鼠标悬停 / 焦点移到某个动作上，会<span class="k">闪烁预览</span>该动作对 H / B / 睡眠 / 预算的影响。</li>
+      </ul>
       <h4>四指标</h4>
       <ul>
         <li><span class="k">家庭和谐 H</span>（−100~+100，初 +10）：≤ −50 当夜崩盘。</li>
-        <li><span class="k">家长血压 B</span>（0–100，初 20）：≥ 100 当夜崩盘；≥ 85 每波次末 +2。</li>
-        <li><span class="k">睡眠 S</span>（每夜 480 min，单身 +30）：每个动作扣 15–120 min；未处理事件强制起夜 25 min / 件。</li>
-        <li><span class="k">家庭预算 M</span>（每夜 200 元起，单身 +20）：花钱动作扣预算；不结转。</li>
+        <li><span class="k">家长血压 B</span>（0–100，初 20）：≥ 100 当夜崩盘；≥ 85 危险。</li>
+        <li><span class="k">睡眠时长 S</span>（每夜 480 min，单身 +30）：动作耗时、超时都会扣减；&lt;300 收益 ×0.85，&lt;240 ×0.70。</li>
+        <li><span class="k">家庭预算 M</span>（一居 200 起，随换房提升）：花钱动作扣预算；不结转。</li>
       </ul>
-      <h4>一局流程</h4>
+      <h4>家庭结构与称呼</h4>
       <ul>
-        <li>一夜 = 4 波次（入夜 / 深夜 / 凌晨 / 黎明）。<span class="k">读牌、选动作时局内时间暂停</span>，没有实时倒计时。</li>
-        <li>点击有事件的房间 → 选处置动作（扣睡眠 / 预算，影响 H / B / 成员情绪）。</li>
-        <li>点「关灯 · 进入下一波」时，未处理事件<span class="k">溢出</span>：强制起夜 25min/件、和谐 −3、血压 +4、顺延 Lv+1；二次溢出更痛、三次触发「家庭危机」。</li>
+        <li>身份：<span class="k">一家主君</span>（亲自下场 −10min / +20%，主动技「先修再说」）或 <span class="k">当家主母</span>（预告下一张事件、共情 +20%，主动技「全家日程表」：2 次动作时间 −50%）。</li>
+        <li><span class="k">有伴侣</span>：可选老婆 / 老公 / 伴侣（不限性别）；每夜 1 次「顶班」：不耗时间，成功率按 Lv，成功完成当前阶段，当夜收益 ×0.90。</li>
+        <li><span class="k">单身家长</span>：睡眠上限 +30min、预算 +20；每夜 1 次「独当一面」：100% 完成当前阶段，血压 +6+Lv、情绪 −3。</li>
       </ul>
       <h4>评分 → 工资</h4>
       <div>总分 = 0.40×H分 + 0.30×S分 + 0.20×B分 + 0.10×M分；S≥90 / A 80–89 / B 65–79 / C 50–64 / D&lt;50。<br>
-      工资 = 基础（S 600 / A 450 / B 320 / C 180 / D 80）× 户型 × 车辆 × 睡眠系数（<300 为 0.85，<240 为 0.70）× 词缀 × 伴侣系数（用顶班 ×0.90）− 透支。</div>
-      <h4>家庭结构</h4>
-      <ul>
-        <li><span class="k">有伴侣</span>：每夜 1 次「伴侣顶班」：不耗睡眠预算，成功率按 Lv 100/85/70/55%，当夜收益 ×0.90。</li>
-        <li><span class="k">单身家长</span>：「一人户」睡眠 +30 min、预算 +20；每夜 1 次「独当一面」：100% 关闭，血压 +6+Lv、该成员情绪 −3。</li>
-      </ul>
-      <h4>元进程</h4>
-      <div>工资买道具（可携带，2→3 槽）、家装改造、换两居（5→6 格，预算 220、收益 ×1.10）、代步车（收益 ×1.05）。</div>
+      工资 = 基础（S 600 / A 450 / B 320 / C 180 / D 80）× 户型（1.00 / 1.10 / 1.15 / 1.20）× 车辆 × 睡眠系数 × 词缀 × 伴侣系数 − 透支。</div>
+      <h4>换房与难度</h4>
+      <div>5 格（一居）→ 6 格（两居）→ 7 格（两居·大）→ 8 格（三居）：预算 200→220→240→260（三居客房再 +10）、收益 1.00→1.10→1.15→1.20、携带槽 2→3→3→4；同时事件阶段数随房屋格数增加（最多 4 步）、高阶房屋事件 Lv +1。越大的家，事越多越复杂。</div>
       <h4>Demo 说明</h4>
-      <div class="muted">Demo 体验加速数值（道具 / 房车约正式案 1/5–1/6 价）；全套规则见《设计可行性分析 v3.1》。美术参考 B 站「扎啤医院」系列，全部自绘；剧情虚构，不构成医疗 / 育儿建议。</div>
+      <div class="muted">Demo 体验加速数值（道具 / 房车约正式案 1/5–1/6 价）；美术参考 B 站「扎啤医院」系列，全部自绘；剧情虚构，不构成医疗 / 育儿建议。</div>
     </div>`);
 }
 
-/* ================= 分享图（Canvas） ================= */
+/* ================= 分享图 ================= */
 function makeShareImage() {
   const r = night.result;
   const c = document.getElementById('share-canvas');
@@ -1318,17 +1614,15 @@ function makeShareImage() {
   const grd = ctx.createLinearGradient(0, 0, W, H);
   grd.addColorStop(0, '#101b37'); grd.addColorStop(1, '#0a0f1f');
   ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
-  // decorative border
   ctx.strokeStyle = 'rgba(255,209,102,.55)'; ctx.lineWidth = 4; ctx.strokeRect(24, 24, W - 48, H - 48);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffd166'; ctx.font = '900 56px "Microsoft YaHei", sans-serif';
   ctx.fillText('扎啤家庭', 54, 106);
   ctx.fillStyle = '#cfe0ff'; ctx.font = '700 24px "Microsoft YaHei", sans-serif';
-  ctx.fillText('假如你是今天的爸爸 / 妈妈', 56, 144);
+  ctx.fillText('今晚，你是这个家的一家主君 / 当家主母', 56, 144);
   ctx.fillStyle = '#93a4cc'; ctx.font = '20px "Microsoft YaHei", sans-serif';
   ctx.fillText(`第 ${r.nightNo} 夜 · 今日工资单`, 56, 196);
 
-  // grade circle
   ctx.beginPath(); ctx.arc(576, 118, 66, 0, Math.PI * 2);
   ctx.strokeStyle = r.crash ? '#ff5566' : '#ffd166'; ctx.lineWidth = 6; ctx.stroke();
   ctx.fillStyle = r.crash ? '#ff5566' : '#ffd166'; ctx.textAlign = 'center'; ctx.font = '900 70px "Microsoft YaHei", sans-serif';
@@ -1337,7 +1631,6 @@ function makeShareImage() {
   ctx.fillText(r.gradeName, 576, 164);
   ctx.textAlign = 'left';
 
-  // stats bars
   let y = 250;
   if (r.scores) {
     const rows = [['家庭和谐', r.scores.H, '#34e08a'], ['睡眠得分', r.scores.S, '#ffd43b'], ['血压得分', r.scores.B, '#5bb8ff'], ['预算得分', r.scores.M, '#a78bfa']];
@@ -1358,7 +1651,6 @@ function makeShareImage() {
   ctx.fillStyle = '#9df5c4'; ctx.font = '900 46px "Microsoft YaHei", sans-serif';
   ctx.fillText(`今日到账 ¥${r.income}`, 60, y + 20); y += 64;
 
-  // diary（按实际字宽换行，最多 6 行，超出加省略号）
   ctx.font = '21px "Microsoft YaHei", sans-serif';
   const diaryText = r.diary.slice(0, 3).join('  ');
   const dLines = wrapCanvasText(ctx, diaryText, W - 104 - 40);
@@ -1371,7 +1663,7 @@ function makeShareImage() {
   y += boxH + 36;
 
   ctx.fillStyle = '#93a4cc'; ctx.font = '20px "Microsoft YaHei", sans-serif';
-  ctx.fillText('用 8 小时睡眠和 200 块预算，接住每个房间的突发状况。', 56, Math.min(y + 6, H - 78));
+  ctx.fillText('从 22:00 到 06:00，接住每个房间依次发生的突发状况。', 56, Math.min(y + 6, H - 78));
   ctx.fillStyle = '#64739b'; ctx.font = '18px "Microsoft YaHei", sans-serif';
   ctx.fillText('扎啤家庭 Demo v0.1 · 美术参考「扎啤医院」系列 · 虚构剧情', 56, H - 46);
 
@@ -1427,21 +1719,21 @@ function buyReno(id) {
 }
 function buyBig(id) {
   const meta = save.meta;
-  if (id === 'twoRoom') {
-    if (meta.houseTier >= 2) return;
-    if (meta.money < 2500) { toast('余额不足（需要 ¥2500）', 'bad'); return; }
-    meta.money -= 2500; meta.houseTier = 2;
-    persist(); render();
-    toast(`换房成功！第 6 格解锁：${save.setup.room6}（预算 220 / 收益 ×1.10 / 携带槽 2→3）`, 'good', 2600);
-  } else if (id === 'car') {
-    if (meta.car) return;
-    if (meta.money < 1800) { toast('余额不足（需要 ¥1800）', 'bad'); return; }
-    meta.money -= 1800; meta.car = true;
-    persist(); render(); toast('喜提代步车：收益 ×1.05，学习 / 上学类动作睡眠 −30%', 'good', 2400);
-  }
+  const req = BIG_REQ[id];
+  if (!req) return;
+  const b = BIGS.find(x => x.id === id);
+  const tier = houseTierOf(meta);
+  const nextTier = req + 1;
+  if (tier >= nextTier) return;
+  if (tier < req) { toast(`需要先升到 ${HOUSE_LABELS[req - 1]}`, 'bad'); return; }
+  if (meta.money < b.price) { toast(`余额不足（需要 ¥${b.price}）`, 'bad'); return; }
+  meta.money -= b.price;
+  meta.houseTier = nextTier;
+  persist(); render();
+  toast(`换房成功：${BIG_NAMES[nextTier]}！预算 ${houseBudget(nextTier)} / 收益 ×${HOUSE_INCOME[nextTier - 1].toFixed(2)} / 携带槽 ${HOUSE_SLOTS[nextTier - 1]}；之后事件更复杂了`, 'good', 3000);
 }
 
-/* ================= 开局 / 主流程 ================= */
+/* ================= 主流程 ================= */
 function startNewGameFlow() {
   if (save && save.setup) {
     openModal(`<div class="modal-header"><div class="modal-title">开始新游戏？</div><button class="modal-close" data-act="close-modal">✕</button></div>
@@ -1452,6 +1744,8 @@ function startNewGameFlow() {
   goSetup();
 }
 function goSetup() {
+  stopClock();
+  closeModal();
   save = null;
   draft = freshDraft();
   screen = 'setup';
@@ -1485,12 +1779,13 @@ document.addEventListener('click', (e) => {
         <div class="ev-desc">会清空当前家庭、余额与全部道具。此操作不可撤回。</div>
         <div class="modal-footer"><button class="btn btn-ghost" data-act="close-modal">取消</button><button class="btn btn-danger" data-act="confirm-reset">确认重置</button></div>`);
       break;
-    case 'confirm-reset': localStorage.removeItem(SAVE_KEY); save = null; closeModal(); screen = 'title'; render(); toast('存档已重置', 'info'); break;
+    case 'confirm-reset': stopClock(); localStorage.removeItem(SAVE_KEY); save = null; closeModal(); screen = 'title'; render(); toast('存档已重置', 'info'); break;
     case 'show-rules': openRules(); break;
-    case 'back-title': screen = 'title'; render(); break;
-    // 设置
+    case 'back-title': stopClock(); closeModal(); screen = 'title'; render(); break;
+    // 设置（分页）
     case 'pick-identity': draft.identity = el.dataset.v; render(); break;
     case 'pick-structure': draft.structure = el.dataset.v; render(); break;
+    case 'pick-spouse': draft.spouse = el.dataset.v; render(); break;
     case 'pick-template': draft.templateId = el.dataset.v; render(); break;
     case 'custom-inc': {
       const t = el.dataset.type; const cap = MEMBER_TYPES[t].cap;
@@ -1499,6 +1794,13 @@ document.addEventListener('click', (e) => {
       draft.custom[t] = customCount(t) + 1; render(); break;
     }
     case 'custom-dec': { const t = el.dataset.type; draft.custom[t] = Math.max(0, customCount(t) - 1); render(); break; }
+    case 'setup-next': {
+      const steps = setupSteps();
+      const cur = steps[draft.step];
+      if (cur && cur.key === 'family' && draft.templateId === 'custom' && !customSetupValid().ok) { toast(customSetupValid().msg, 'bad'); break; }
+      draft.step = Math.min(steps.length - 1, draft.step + 1); render(); break;
+    }
+    case 'setup-prev': draft.step = Math.max(0, draft.step - 1); render(); break;
     case 'start-run': beginRun(); break;
     // 夜晚
     case 'open-room': openRoom(Number(el.dataset.room)); break;
@@ -1512,8 +1814,6 @@ document.addEventListener('click', (e) => {
     case 'utility-overtime': doUtility('overtime'); break;
     case 'mom-schedule': doUtility('mom-schedule'); break;
     case 'community-help': useCommunity(); break;
-    case 'end-wave': confirmEndWave(); break;
-    case 'confirm-endwave': closeModal(); proceedEndWave(); break;
     // 结算 / 商店
     case 'share-image': makeShareImage(); break;
     case 'to-shop': screen = 'shop'; render(); break;
