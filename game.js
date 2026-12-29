@@ -231,7 +231,7 @@ const MIN_PER_TICK = MIN_PER_SEC * TICK_MS / 1000;
 const TUT_IDS = ['tut_emotion', 'tut_missing', 'tut_wild'];
 const TUT_SKIP = [40, 110, 220];
 const HOUSE_LABELS = ['一居 · 5 格', '两居 · 6 格', '两居·大 · 7 格', '三居 · 8 格'];
-const HOUSE_BUDGET = [200, 220, 240, 260];
+const HOUSE_BUDGET = [160, 180, 200, 220];
 const HOUSE_INCOME = [1.00, 1.10, 1.15, 1.20];
 const HOUSE_SLOTS = [2, 3, 3, 4];
 const BIG_REQ = { twoRoom: 1, twoRoomBig: 2, threeRoom: 3 };
@@ -343,7 +343,7 @@ function titleHTML() {
   const hasSave = !!(save && save.setup);
   const meta = save ? save.meta : null;
   return `<div class="screen title-screen">
-    <div class="title-kicker">DEMO v2.6 · 血压 150 爆炸重开 · 离谱事件 × 高压诡异曲</div>
+    <div class="title-kicker">DEMO v2.7 · 消耗实感加重 + 主页返回 · 离谱事件 × 高压诡异曲</div>
     <div class="title-hero">
       <div class="title-face">${faceSVG('demon')}<span class="face-pill demon">DEMON</span></div>
       <div class="logo-title">扎啤家庭</div>
@@ -466,7 +466,8 @@ function setupHTML() {
         ⏰ 夜晚 22:00 → 06:00（一局约 2.5 分钟）：时钟快速走动，事件依次发生，点击房间处理。<br>
         🧩 事件按 Lv 与房屋格数需要 1–4 个动作解决：任意方法都能推进 1 步，不同处置的效果与代价不一样，需要自己摸索。<br>
         🩺 <b style="color:#ff9daa">血压每夜从 90 起（正常 80–120）：一档 90–110 / 二档 110–130 / 三档 130–150；到 150 直接血压爆炸、住院半个月、结束游戏，只能重开</b>——它是唯一会触发重开的数值。<br>
-        📈 换房（5→6→7→8 格）会让事件需要的动作更多、Lv 更高，同时预算与收益也会提升。
+        💰 家庭预算每夜 160 起：亲自下场 / 提前备书包要材料费，花钱摆平 / 请外援 / 送医更贵；每步真的会扣预算，进度条下方会累计「已花 ¥xx」。<br>
+        📈 换房（5→6→7→8 格）会让事件需要的动作更多、Lv 更高，同时预算与收益也会提升（预算 160→180→200→220）。
       </div>
       <div class="demo-note">Demo 体验加速数值 · 第 1 夜为教学夜：时间快进引导 3 件不同难度的事件，手把手学会上手</div>`;
   }
@@ -669,6 +670,11 @@ function nightHTML() {
   const act = activeEvents();
   const tier = houseTierOf(save.meta);
   const bpT = bpTierOf(N.B);
+  const usedS = Math.max(0, Math.round(N.Smax - N.S));
+  const usedM = Math.max(0, Math.round(N.Mmax - N.M));
+  const ls = N.lastSpend || { sleep: 0, budget: 0 };
+  const sLow = N.S < SLEEP_COEF_CONFIG.mid ? 'crit' : N.S < SLEEP_COEF_CONFIG.full ? 'low' : '';
+  const mLow = N.M < N.Mmax * 0.15 ? 'crit' : N.M < N.Mmax * 0.4 ? 'low' : '';
   const affixChips = [
     `<span class="chip gold">${N.seasonal.emoji} ${N.seasonal.name}：${esc(N.seasonal.desc)}</span>`,
     ...N.affixes.map(a => `<span class="chip ${a.type === '负面' ? 'red' : a.type === '正面' ? 'green' : 'purple'}">${a.emoji} ${a.name}：${esc(a.desc)}</span>`)
@@ -695,6 +701,7 @@ function nightHTML() {
     <div class="topbar">
       <div class="topbar-left"><span class="night-no">第 ${N.number} 夜</span><span class="house-chip">🏠 ${HOUSE_LABELS[tier - 1]}</span></div>
       <div class="topbar-right">
+        <button class="btn btn-ghost btn-small home-btn" data-act="ask-home" title="返回主页（当前夜从头开始，已结算进度保留）">🏠<span class="home-btn-txt"> 主页</span></button>
         <button class="btn btn-ghost btn-small" data-act="show-rules" title="玩法说明">?</button>
         ${clockWidgetHTML()}
       </div>
@@ -710,10 +717,12 @@ function nightHTML() {
         <div class="st-bar bp-bar"><i style="width:${bpBarPct(N.B)}%"></i></div>
         <div class="bp-note">${bpT.idx === 1 ? '正常 80–120 · 150 爆炸重开' : bpT.idx === 2 ? '二档偏高 · 150 爆炸重开' : '三档危险！150 爆炸重开'}</div>
       </div>
-      <div class="stat s"><div class="st-label">睡眠时长</div><div class="st-val">${Math.round(N.S)}<small>/${N.Smax}</small></div>
-        <div class="st-bar"><i style="width:${clamp(N.S / N.Smax * 100, 0, 100)}%"></i></div></div>
-      <div class="stat m"><div class="st-label">家庭预算</div><div class="st-val">¥${Math.round(N.M)}</div>
-        <div class="st-bar"><i style="width:${clamp(N.M / N.Mmax * 100, 0, 100)}%"></i></div></div>
+      <div class="stat s ${sLow} ${ls.sleep > 0 ? 'burn' : ''}"><div class="st-label">睡眠时长</div><div class="st-val">${Math.round(N.S)}<small>/${N.Smax}</small></div>
+        <div class="st-bar"><i style="width:${clamp(N.S / N.Smax * 100, 0, 100)}%"></i></div>
+        <div class="res-note">已消耗 ${usedS}min${ls.sleep > 0 ? ` · 本次 −${ls.sleep}min` : ''}</div></div>
+      <div class="stat m ${mLow} ${ls.budget > 0 ? 'burn' : ''}"><div class="st-label">家庭预算</div><div class="st-val">¥${Math.round(N.M)}<small>/${Math.round(N.Mmax)}</small></div>
+        <div class="st-bar"><i style="width:${clamp(N.M / N.Mmax * 100, 0, 100)}%"></i></div>
+        <div class="res-note">已花 ¥${usedM}${ls.budget > 0 ? ` · 本次 −¥${ls.budget}` : ''}</div></div>
     </div>
 
     <div class="status-row">${statusChips()}<span class="diff-chip diff-${ovKey}" title="家庭难度脸：${faceLabel(ovKey)}（${ovMeta.desc}）"><span class="dc-face">${faceSVG(ovKey)}</span><b style="color:${ovMeta.color}">${ovMeta.en}</b><span>${ovMeta.cn}</span></span><span class="paused-hint ${N.tutorial ? 'tut-paused' : ''}">${N.tutorial ? '⏸ 教学夜 · 时间快进' : '⏰ 时间正在流逝'}</span></div>
@@ -988,6 +997,7 @@ function timeoutEvent(ev) {
   N.B = bpClamp(N.B + bGain);
   N.S = Math.max(0, N.S - 25);
   N.elapsed = Math.min(N.totalMin, N.elapsed + 25);
+  N.lastSpend = { sleep: 25, budget: 0 };
   if (ev.memberUid) {
     if (ev.timeouts === 2) N.E[ev.memberUid] = clamp(N.E[ev.memberUid] - 15, 0, 100);
     if (ev.timeouts >= 3) N.E[ev.memberUid] = Math.min(N.E[ev.memberUid], 10);
@@ -1065,7 +1075,7 @@ function tutorialCoachHTML() {
       <div class="tut-coach-title">🎓 教学夜 · 先认识界面</div>
       <div class="tut-coach-lead">不用干等：时间由你按「快进」跳过。用 <b>3 件不同难度、不同类型的事件</b>带你学会全部操作。</div>
       <div class="tut-legend">
-        <div class="tut-legend-row"><b>📊 四数值条</b><span>和谐 H（40%）、睡眠 S（30%）、血压 B（20%）、预算 M（10%）——按权重算总分与工资；血压每夜 90 起、到 150 爆炸重开（唯一重开红线）。</span></div>
+        <div class="tut-legend-row"><b>📊 四数值条</b><span>和谐 H（40%）、睡眠 S（30%）、血压 B（20%）、预算 M（10%）——按权重算总分与工资；血压每夜 90 起、到 150 爆炸重开（唯一重开红线）。每步都会扣睡眠与预算，进度条下方累计显示「已消耗 / 本次消耗」。</span></div>
         <div class="tut-legend-row"><b>⏰ 右上角时钟</b><span>22:00 → 06:00。每次处置都会消耗时间（= 睡眠），到 06:00 自动结算。</span></div>
         <div class="tut-legend-row"><b>🏠 房间格</b><span>亮起的房间有事：显示 Lv、当前阶段和 ⏳ 耐心；超时会扣数值并升级。</span></div>
         <div class="tut-legend-row"><b>🧰 动作消耗</b><span>动作标着 ⏱ 时间/睡眠 与 ¥预算；悬停时只有数值条上「会变化的那一段」闪烁。</span></div>
@@ -1193,6 +1203,7 @@ function startNight(nightNum) {
     flags: { partnerUsed: false, soloUsed: false, skillUsed: false, scheduleCharges: 0,
              breatheNextAt: 0, overtimeUsed: 0, helpUsed: 0, communityUsed: false, overdraftUsed: false },
     actionCounts: {}, overdraft: 0, logs: [], nextNightE: [], momForecast: null,
+    lastSpend: { sleep: 0, budget: 0 },
     done: false, result: null
   };
   if (night.tutorial) {
@@ -1399,7 +1410,7 @@ function openEventPanel(iid) {
       <div><div class="ab-name">${a.name}</div>
         <div class="ab-tip">${tipTxt}</div>
         ${delta ? `<div class="ab-delta">${delta}</div>` : ''}</div>
-      <div class="ab-cost"><b>${cost}</b></div>
+      <div class="ab-cost"><span class="ab-cost-label">消耗</span><b>${cost}</b></div>
     </button>`;
   }).join('');
 
@@ -1548,6 +1559,7 @@ function doEventAction(iid, actionId) {
 
   const c = computeAction(ev, action);
   if (c.disabled) { toast(c.reason || '现在不能这样做', 'bad'); return; }
+  night.lastSpend = { sleep: c.sleep, budget: c.overdraft ? 50 : c.budget };
   const fsnap = captureFaces();
 
   spendTime(c.sleep);
@@ -1605,6 +1617,7 @@ function usePartnerTop(iid) {
   const sc = stageScale(info.total);
   const fsnap = captureFaces();
   night.flags.partnerUsed = true;
+  night.lastSpend = { sleep: 0, budget: 0 };
   let dH, dE;
   if (ok) {
     dH = moonH(Math.round(ev.def.stdH * 0.8 * sc));
@@ -1632,6 +1645,7 @@ function useSoloTop(iid) {
   const sc = stageScale(info.total);
   const fsnap = captureFaces();
   night.flags.soloUsed = true;
+  night.lastSpend = { sleep: 0, budget: 0 };
   const bCost = 6 + ev.lv;
   const dH = moonH(Math.round(ev.def.stdH * 0.8 * sc));
   const dE = Math.round(ev.def.stdE * 0.8 * sc) - 3;
@@ -1652,6 +1666,7 @@ function useDadSkill(iid) {
   if (!(ev.def.house || ev.def.tags.includes('物理'))) { toast('只能用于物理 / 房屋类事件', 'bad'); return; }
   const fsnap = captureFaces();
   night.flags.skillUsed = true;
+  night.lastSpend = { sleep: 0, budget: 0 };
   if (ev.memberUid) night.E[ev.memberUid] = clamp(night.E[ev.memberUid] - 5, 0, 100);
   ev.status = 'closed';
   logLine(`先修再说（一家主君主动技）关闭「${ev.def.title}」`);
@@ -1668,6 +1683,7 @@ function doUtility(kind) {
     if (cd > 0) { toast(`深呼吸冷却中（还需 ${cd} 分钟）`, 'bad'); return; }
     if (night.S < 15) { toast('睡眠不足', 'bad'); return; }
     spendTime(15);
+    night.lastSpend = { sleep: 15, budget: 0 };
     night.flags.breatheNextAt = night.elapsed + 90;
     const prevB = night.B;
     night.B = bpClamp(night.B - 10);
@@ -1683,6 +1699,7 @@ function doUtility(kind) {
     if (night.S < 60) { toast('睡眠不足', 'bad'); return; }
     night.flags.overtimeUsed = 1;
     spendTime(60);
+    night.lastSpend = { sleep: 60, budget: 0 };
     night.M += 60;
     night.H = clamp(night.H + moonH(-2), -100, 100);
     const prevB = night.B;
@@ -1759,6 +1776,7 @@ function hospitalHTML() {
       <div class="hospital-tiers">${tierRows}</div>
       ${info.meta ? `<div class="hospital-meta">本局进度：已守 ${info.meta.totalNights || 0} 夜 · 余额 ¥${info.meta.money || 0} · ${HOUSE_LABELS[(info.meta.houseTier || 1) - 1] || ''} · 最佳 ${info.meta.bestGrade || '-'} → 全部清空</div>` : ''}
       <button class="btn btn-danger hospital-restart" data-act="hospital-restart">🔄 重新开始（从头再来）</button>
+      <button class="btn btn-ghost btn-small" data-act="go-home" style="margin-top:8px;width:100%">🏠 返回主页</button>
       <div class="tiny muted">没有「继续」与读档：血压爆炸后必须重开新游戏。</div>
     </div>
   </div>`;
@@ -1780,16 +1798,16 @@ function finishNight() {
   const base = GRADE_TABLE[gradeKey].pay;
   const houseMult = HOUSE_INCOME[tier - 1];
   const carMult = meta.car ? 1.05 : 1.00;
-  const sleepCoef = N.S >= 300 ? 1.00 : N.S >= 240 ? 0.85 : 0.70;
+  const sleepCoef = N.S >= SLEEP_COEF_CONFIG.full ? SLEEP_COEF_CONFIG.fullMul : N.S >= SLEEP_COEF_CONFIG.mid ? SLEEP_COEF_CONFIG.midMul : SLEEP_COEF_CONFIG.lowMul;
   const affixCoef = N.affixes.reduce((m, a) => m * (a.incomeMult || 1), 1);
   const partnerCoef = N.flags.partnerUsed ? 0.90 : 1.00;
   let income = base * houseMult * carMult * sleepCoef * affixCoef * partnerCoef;
   income -= N.overdraft || 0;
   income = Math.max(0, Math.round(income / 10) * 10);
 
-  let bMod = N.S < 240 ? 20 : N.S < 300 ? 10 : N.S >= 420 ? -5 : 0;
+  let bMod = N.S < SLEEP_COEF_CONFIG.mid ? 20 : N.S < SLEEP_COEF_CONFIG.full ? 10 : N.S >= 420 ? -5 : 0;
   let eUid = N.nextNightE.length ? N.nextNightE[0] : null;
-  if (N.S < 240 && !eUid && setup.members.length) eUid = pick(setup.members).uid;
+  if (N.S < SLEEP_COEF_CONFIG.mid && !eUid && setup.members.length) eUid = pick(setup.members).uid;
   const fatigue = { bMod, eUid, eMod: eUid ? -10 : 0 };
   meta.fatigue = fatigue;
   const bpT = bpTierOf(N.B);
@@ -1878,8 +1896,8 @@ function settleHTML() {
       上班工资算法：<b>¥${r.basePay}</b>（昨夜 ${r.gradeKey} 档日薪）× 住得舒服 <b>${b.houseMult.toFixed(2)}</b>（户型）× 有车 <b>${b.carMult.toFixed(2)}</b> × 没睡好扣钱 <b>${b.sleepCoef.toFixed(2)}</b> × 今日特殊 <b>${b.affixCoef.toFixed(2)}</b> × 伴侣帮忙 <b>${b.partnerCoef.toFixed(2)}</b>${b.overdraft ? ` − 透支 <b>¥${b.overdraft}</b>` : ''} = 今日到账 <b>¥${r.income}</b>
     </div>`;
   return `<div class="screen settle-screen">
-    <div class="settle-head"><div><div class="small muted">第 ${r.nightNo} 夜 · 清晨 06:00</div><h2 style="font-size:22px;font-weight:900">☀️ 天亮了，该去上班了</h2><div class="small muted" style="margin-top:3px">昨晚的值班成绩，决定了你今天在公司的样子。</div></div>
-      <button class="btn btn-ghost btn-small" data-act="show-rules">?</button></div>
+    <div class="settle-head"><div><div class="small muted">第 ${r.nightNo} 夜 · 清晨 06:00</div><h2 style="font-size:22px;font-weight:900">☀️ 天亮了，该去上班了</h2><div class="small muted" style="margin-top:3px">昨晚的值班成绩，决定了你今天在公司里的样子。</div></div>
+      <div class="head-btns"><button class="btn btn-ghost btn-small" data-act="go-home">🏠 主页</button><button class="btn btn-ghost btn-small" data-act="show-rules">?</button></div></div>
     <div class="pay-card">
       <div class="row-between">
         <div><div class="small muted">昨夜综合表现（第 ${r.nightNo} 夜）</div><div style="font-size:18px;font-weight:900">${r.gradeName}</div>
@@ -1946,7 +1964,7 @@ function shopHTML() {
   const eqNames = meta.equipped.map(id => { const it = ITEMS.find(i => i.id === id); return it ? it.emoji + it.name : ''; }).filter(Boolean).join(' · ') || '（未携带，点道具卡「携带」）';
 
   return `<div class="screen shop-screen">
-    <div class="shop-head"><div><div class="small muted">第 ${meta.night} 夜前 · 家庭账本</div><h2 style="font-size:21px;font-weight:900">🛒 商店 · 改造这个家</h2></div><div class="wallet">¥${meta.money}</div></div>
+    <div class="shop-head"><div><div class="small muted">第 ${meta.night} 夜前 · 家庭账本</div><h2 style="font-size:21px;font-weight:900">🛒 商店 · 改造这个家</h2></div><div class="head-btns"><button class="btn btn-ghost btn-small" data-act="go-home">🏠 主页</button><div class="wallet">¥${meta.money}</div></div></div>
     <div class="equipped-bar">🏠 ${HOUSE_LABELS[tier - 1]} · 预算 ${houseBudget(tier)} · 收益 ×${HOUSE_INCOME[tier - 1].toFixed(2)} · 携带槽 ${meta.equipped.length}/${slots}</div>
     <div class="equipped-bar">🎒 已携带：${eqNames}</div>
     <div class="section-title">🧸 道具（永久，携带生效）</div>
@@ -2014,8 +2032,8 @@ function openRules() {
       <ul>
         <li><span class="k">家庭和谐 H</span>（−100~+100，初 +10）：再低也不会结束游戏，只会拉低和谐得分与工资（≤ −30 还会切高压诡异曲）。</li>
         <li><span class="k" style="color:#ff7c8e">⚠️ 家长血压 B（80–150，每夜起始 90）—— 唯一会触发重开的数值</span>：正常 80–120；<b>一档 90–110</b>；<b>二档 110–130</b>（偏高，血压分开始下降）；<b>三档 130–150</b>（危险，配乐切高压诡异曲）；<b>≥ 150 直接血压爆炸 → 住院半个月 → 结束游戏</b>，余额、道具、换房与进度全部清空，只能从头重开。它在工资结算里只占 20%，但决定你能不能继续玩下去。</li>
-        <li><span class="k">睡眠时长 S</span>（每夜 480 min，单身 +30）：动作耗时、超时都会扣减；&lt;300 收益 ×0.85，&lt;240 ×0.70。</li>
-        <li><span class="k">家庭预算 M</span>（一居 200 起，随换房提升）：花钱动作扣预算；不结转。</li>
+        <li><span class="k">睡眠时长 S</span>（每夜 480 min，单身 +30）：动作耗时、超时都会扣减；夜末剩余 &lt;300 收益 ×0.85，&lt;240 ×0.70。进度条下方会累计显示「已消耗多少 min / 本次消耗」。</li>
+        <li><span class="k">家庭预算 M</span>（一居 160 起：两居 180 / 两居·大 200 / 三居 220）：花钱动作与材料费都扣预算（亲自下场 ¥12、提前备书包 ¥8、花钱摆平 ¥55、请外援 ¥40、送医 ¥120）；不结转。进度条显示剩余 / 上限与「已花多少」。</li>
       </ul>
       ${bpRulesHTML()}
       <h4>家庭结构与称呼</h4>
@@ -2030,7 +2048,7 @@ function openRules() {
       天亮后这些分数会变成你今天上班的状态：睡得好精神好、血压低头脑清醒、家里和谐心态稳、预算有余中午加鸡腿——状态越好，老板开的今日工资越高。<br>
       工资 = 基础（S 600 / A 450 / B 320 / C 180 / D 80）× 户型（1.00 / 1.10 / 1.15 / 1.20）× 车辆 × 睡眠系数 × 词缀 × 伴侣系数 − 透支。</div>
       <h4>换房与难度</h4>
-      <div>5 格（一居）→ 6 格（两居）→ 7 格（两居·大）→ 8 格（三居）：预算 200→220→240→260（三居客房再 +10）、收益 1.00→1.10→1.15→1.20、携带槽 2→3→3→4；同时事件阶段数随房屋格数增加（最多 4 步）、高阶房屋事件 Lv +1。越大的家，事越多越复杂。</div>
+      <div>5 格（一居）→ 6 格（两居）→ 7 格（两居·大）→ 8 格（三居）：预算 160→180→200→220（三居客房再 +10）、收益 1.00→1.10→1.15→1.20、携带槽 2→3→3→4；同时事件阶段数随房屋格数增加（最多 4 步）、高阶房屋事件 Lv +1。越大的家，事越多越复杂。</div>
       <h4>难度脸表情与音乐</h4>
       ${faceChartHTML()}
       <div class="small" style="margin-top:8px;line-height:1.7">
@@ -2101,7 +2119,7 @@ function makeShareImage() {
   ctx.fillStyle = '#93a4cc'; ctx.font = '20px "Microsoft YaHei", sans-serif';
   ctx.fillText('昨晚的值班成绩，决定了今天上班的状态与工资。', 56, Math.min(y + 6, H - 78));
   ctx.fillStyle = '#64739b'; ctx.font = '18px "Microsoft YaHei", sans-serif';
-  ctx.fillText('扎啤家庭 Demo v2.6 · 血压 150 爆炸重开 · 虚构剧情', 56, H - 46);
+  ctx.fillText('扎啤家庭 Demo v2.7 · 消耗实感加重 · 虚构剧情', 56, H - 46);
 
   const url = c.toDataURL('image/png');
   openModal(`<div class="modal-header"><div class="modal-title">🖼 今日工资单分享图</div><button class="modal-close" data-act="close-modal">✕</button></div>
@@ -2211,6 +2229,16 @@ document.addEventListener('click', (e) => {
     case 'new-game': startNewGameFlow(); break;
     case 'confirm-new-game': closeModal(); goSetup(); break;
     case 'hospital-restart': stopClock(); closeModal(); goSetup(); break;
+    case 'ask-home': {
+      if (screen === 'night') clockHold = true;
+      const curN = (save && save.meta) ? save.meta.night : (night ? night.number : 1);
+      openModal(`<div class="modal-header"><div class="modal-title">🏠 返回主页？</div><button class="modal-close" data-act="close-modal">✕</button></div>
+        <div class="ev-desc">当前是第 ${curN} 夜。返回主页后可以点「继续值班」重开这一夜：<b>本夜未结算的进度会从头开始</b>；已结算的余额、道具、换房与夜数不受影响。</div>
+        <div class="modal-footer"><button class="btn btn-ghost" data-act="close-modal">取消</button><button class="btn btn-primary" data-act="confirm-home">🏠 返回主页</button></div>`);
+      break;
+    }
+    case 'confirm-home': closeModal(); stopClock(); clockHold = false; screen = 'title'; render(); toast('已返回主页：点「继续值班」可重开当前夜', 'info', 2400); break;
+    case 'go-home': closeModal(); stopClock(); clockHold = false; screen = 'title'; render(); break;
     case 'continue': continueRun(); break;
     case 'reset-save':
       openModal(`<div class="modal-header"><div class="modal-title">重置存档？</div><button class="modal-close" data-act="close-modal">✕</button></div>

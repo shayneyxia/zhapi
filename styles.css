@@ -647,3 +647,35 @@ h1, h2, h3, h4, p { margin: 0; }
 .hospital-tier.bp-t4 em { color: #ff9daa; font-weight: 800; }
 .hospital-meta { margin-top: 10px; font-size: 11px; color: #9fb0d8; line-height: 1.6; }
 .hospital-restart { width: 100%; margin-top: 12px; font-size: 15px; font-weight: 900; padding: 11px 12px; }
+
+/* ---------- v2.7 资源消耗实感 + 返回主页 ---------- */
+.stat .st-bar { height: 6px; }
+.shud-bar { height: 6px; }
+.stat .res-note { font-size: 9px; line-height: 1.25; margin-top: 3px; color: #9fb0d8; white-space: normal; }
+.stat.s.burn .res-note, .stat.m.burn .res-note { color: #ffd166; font-weight: 800; }
+.stat.s.burn .st-bar i, .stat.m.burn .st-bar i { animation: burnFlash .55s ease-out; }
+.stat.burn .st-val { animation: resPop .32s ease-out; }
+@keyframes burnFlash {
+  0% { filter: brightness(2.6); box-shadow: 0 0 10px rgba(255, 85, 102, .95); }
+  100% { filter: none; box-shadow: none; }
+}
+@keyframes resPop {
+  0% { transform: scale(1.16); color: #ff9daa; }
+  100% { transform: scale(1); }
+}
+.stat.s.low .st-bar i { background: #ff9f1c; }
+.stat.s.crit .st-bar i { background: var(--red); }
+.stat.s.crit .res-note { color: #ff9daa; font-weight: 800; }
+.stat.m.low .st-val { color: #ffd166; }
+.stat.m.crit .st-val { color: #ff8d9a; }
+.stat.m.crit .res-note { color: #ff9daa; font-weight: 800; }
+.stat .st-val small { font-size: 9px; }
+.act-btn .ab-cost .ab-cost-label { display: block; font-size: 9px; font-weight: 600; color: var(--muted); margin-bottom: 1px; }
+.act-btn .ab-cost b { font-size: 13px; color: #ffd166; }
+.home-btn { padding: 5px 8px; font-size: 11px; white-space: nowrap; }
+.head-btns { display: flex; align-items: center; gap: 6px; flex: none; }
+.shop-head .head-btns { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 480px) {
+  .home-btn-txt { display: none; }
+  .topbar-right { gap: 5px; }
+}

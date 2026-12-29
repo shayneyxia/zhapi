@@ -215,15 +215,15 @@ const TUTORIAL_EVENTS = [
 /* 处置动作（budget > 0 为花费；budget < 0 为收入；sleep 为分钟） */
 const ACTIONS = [
   { id: 'empathy', role: 'listen', name: '共情倾听', emoji: '👂', sleep: 20, budget: 0, dH: 8, dB: -3, dE: 15, kind: 'event', tip: '多花点时间听对方说；当家主母使用时效果 +20%' },
-  { id: 'diy', role: 'solve', name: '亲自下场', emoji: '🛠️', sleep: 30, budget: 0, dH: 12, dB: 8, dE: 8, kind: 'event', tip: '卷起袖子亲自上手；一家主君睡眠 −10 min、效果 +20%' },
+  { id: 'diy', role: 'solve', name: '亲自下场', emoji: '🛠️', sleep: 30, budget: 12, dH: 12, dB: 8, dE: 8, kind: 'event', tip: '卷起袖子亲自上手（材料费 ¥12）；一家主君睡眠 −10 min、效果 +20%' },
   { id: 'humor', role: 'humor', name: '幽默化解', emoji: '😄', sleep: 15, budget: 0, dH: 5, dB: -2, dE: 5, kind: 'event', tip: '用玩笑缓和一下气氛' },
   { id: 'reason', role: 'reason', name: '共情 + 讲道理', emoji: '💬', sleep: 20, budget: 0, dH: 8, dB: 3, dE: 8, kind: 'event', tip: '把事情摊开来讲道理' },
   { id: 'scold', role: 'scold', name: '直接批评', emoji: '💢', sleep: 15, budget: 0, dH: -6, dB: 5, dE: -12, kind: 'event', tip: '语气很重，可能会伤到对方' },
-  { id: 'money', role: 'gift', name: '花钱摆平', emoji: '💸', sleep: 15, budget: 40, dH: 6, dB: -2, dE: 5, kind: 'event', tip: '花钱解决；同夜第 2 次起收益减半' },
-  { id: 'help', role: 'help', name: '请外援', emoji: '🤝', sleep: 25, budget: 30, dH: 8, dB: -5, dE: 5, kind: 'event', perNight: 1, tip: '请人搭把手；每夜限 1 次' },
+  { id: 'money', role: 'gift', name: '花钱摆平', emoji: '💸', sleep: 15, budget: 55, dH: 6, dB: -2, dE: 5, kind: 'event', tip: '花 ¥55 解决；同夜第 2 次起收益减半' },
+  { id: 'help', role: 'help', name: '请外援', emoji: '🤝', sleep: 25, budget: 40, dH: 8, dB: -5, dE: 5, kind: 'event', perNight: 1, tip: '花 ¥40 请人搭把手；每夜限 1 次' },
   { id: 'ignore', role: 'ignore', name: '冷处理', emoji: '🙈', sleep: 0, budget: 0, dH: -4, dB: 3, dE: -8, kind: 'event', tip: '先放着不管；有一定概率自己消失' },
-  { id: 'er', role: 'er', name: '送医 / 夜间急诊', emoji: '🚑', sleep: 90, budget: 100, dH: 15, dB: 8, dE: 10, kind: 'event', healthOnly: true, tip: '送医院 / 夜间急诊；很花时间与预算，可透支 50 元一次' },
-  { id: 'prep', role: 'prep', name: '提前备书包', emoji: '🎒', sleep: 20, budget: 0, dH: 4, dB: 0, dE: 4, kind: 'event', tip: '提前把东西准备齐全' },
+  { id: 'er', role: 'er', name: '送医 / 夜间急诊', emoji: '🚑', sleep: 90, budget: 120, dH: 15, dB: 8, dE: 10, kind: 'event', healthOnly: true, tip: '送医院 / 夜间急诊 ¥120；很花时间与预算，可透支 50 元一次' },
+  { id: 'prep', role: 'prep', name: '提前备书包', emoji: '🎒', sleep: 20, budget: 8, dH: 4, dB: 0, dE: 4, kind: 'event', tip: '提前把东西准备齐全（¥8）' },
   { id: 'chores', role: 'chores', name: '一起做家务', emoji: '🧹', sleep: 20, budget: 0, dH: 8, dB: 2, dE: 4, kind: 'event', tip: '动手把残局收拾干净' },
   { id: 'allnight', role: 'allnight', name: '通宵陪护', emoji: '🕯️', sleep: 120, budget: 0, dH: 20, dB: 5, dE: 20, kind: 'event', allnightOnly: true, tip: '通宵守着对方；非常消耗睡眠' },
   { id: 'breathe', name: '深呼吸', emoji: '😮‍💨', sleep: 15, budget: 0, dH: 0, dB: -10, dE: 0, kind: 'utility', perWave: 1, noClose: true, tip: '不关闭事件，每 90 分钟可用 1 次' },
@@ -273,10 +273,13 @@ const RENOS = [
 
 /* 大件（Demo 体验加速价） */
 const BIGS = [
-  { id: 'twoRoom', name: '换两居', emoji: '🏠', price: 2500, desc: '5→6 格：解锁第 6 个房间；预算 200→220、收益 ×1.10、携带槽 2→3；之后事件复杂度继续上升。' },
-  { id: 'twoRoomBig', name: '两居 · 大', emoji: '🏡', price: 3200, desc: '6→7 格：解锁书房（学习 / 情绪事件 Lv −1）；预算 240、收益 ×1.15；事件额外多 1 步。' },
-  { id: 'threeRoom', name: '三居室', emoji: '🏘️', price: 4200, desc: '7→8 格：解锁客房（每夜预算 +10）；预算 260、收益 ×1.20、携带槽 4；事件最多 4 步。' }
+  { id: 'twoRoom', name: '换两居', emoji: '🏠', price: 2500, desc: '5→6 格：解锁第 6 个房间；预算 160→180、收益 ×1.10、携带槽 2→3；之后事件复杂度继续上升。' },
+  { id: 'twoRoomBig', name: '两居 · 大', emoji: '🏡', price: 3200, desc: '6→7 格：解锁书房（学习 / 情绪事件 Lv −1）；预算 200、收益 ×1.15；事件额外多 1 步。' },
+  { id: 'threeRoom', name: '三居室', emoji: '🏘️', price: 4200, desc: '7→8 格：解锁客房（每夜预算 +10）；预算 220、收益 ×1.20、携带槽 4；事件最多 4 步。' }
 ];
+
+/* 睡眠评分系数阈值配表（夜末剩余睡眠 S 分钟）：S ≥ 300 → ×1.00；240 ≤ S < 300 → ×0.85；S < 240 → ×0.70 */
+const SLEEP_COEF_CONFIG = { full: 300, mid: 240, fullMul: 1.00, midMul: 0.85, lowMul: 0.70 };
 
 /* 评分 / 收益常量 */
 const GRADE_TABLE = {
