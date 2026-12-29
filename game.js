@@ -74,7 +74,12 @@ const OVERALL_STATES = ['平静', '疑惑', '焦虑', '生气', '爆发', '崩�
 /* ================= 常量 ================= */
 const SAVE_KEY = 'zhapi_family_demo_v1';
 const NIGHT_TOTAL = 480;      // 22:00 → 06:00
-const MIN_PER_SEC = 1;        // 1 现实秒 = 1 夜晚分钟
+const MIN_PER_SEC = 2.4;      // 时钟流速：2.4 夜晚分钟 / 现实秒（整夜不操作 ≈ 200 秒，计入动作耗时后一局约 140–150 秒）
+const TICK_MS = 200;
+const MIN_PER_TICK = MIN_PER_SEC * TICK_MS / 1000;
+/* 教学夜：3 件不同难度 / 不同类型事件 + 时间快进节点（22:40 / 23:50 / 01:40） */
+const TUT_IDS = ['tut_emotion', 'tut_missing', 'tut_sick'];
+const TUT_SKIP = [40, 110, 220];
 const HOUSE_LABELS = ['一居 · 5 格', '两居 · 6 格', '两居·大 · 7 格', '三居 · 8 格'];
 const HOUSE_BUDGET = [200, 220, 240, 260];
 const HOUSE_INCOME = [1.00, 1.10, 1.15, 1.20];
@@ -305,11 +310,11 @@ function setupHTML() {
         <div class="rc-row"><span>开局房间</span><b>一居 5 格（客厅 / 厨房 / 主卧 / 次卧 / 阳台·卫浴）</b></div>
       </div>
       <div class="setup-summary" style="margin-top:8px">
-        ⏰ 夜晚 22:00 → 06:00（约 6–8 分钟）：时钟持续走动，事件按随机间隔依次发生，点击房间处理。<br>
+        ⏰ 夜晚 22:00 → 06:00（一局约 2.5 分钟）：时钟快速走动，事件依次发生，点击房间处理。<br>
         🧩 事件按 Lv 与房屋格数变成 1–4 个阶段（先倾听 → 再讲道理 → 买礼物收尾…），选对方法才推进阶段。<br>
         📈 换房（5→6→7→8 格）会让事件阶段更多、Lv 更高，同时预算与收益也会提升。
       </div>
-      <div class="demo-note">Demo 体验加速数值 · 第 1 夜为教学夜（4 件事，等级偏低）</div>`;
+      <div class="demo-note">Demo 体验加速数值 · 第 1 夜为教学夜：时间快进引导 3 件不同难度的事件，手把手学会上手</div>`;
   }
 
   const last = draft.step === steps.length - 1;
@@ -445,6 +450,7 @@ function roomCellHTML(idx) {
   const mems = roomMembers(idx);
   const evs = eventsInRoom(idx);
   const ev = evs[0];
+  const isTutTarget = !!(ev && night.tutorial && night.tut && night.tut.currentId === ev.iid);
   const more = evs.length > 1 ? evs.length - 1 : 0;
   if (mems.length === 0 && !ev) {
     return `<div class="room-cell empty-room">
@@ -469,7 +475,7 @@ function roomCellHTML(idx) {
     evBlock = `<div class="room-event"><span class="ev-ico">${eventEmoji(ev)}</span>${esc(ev.def.title)}${more ? ' +' + more : ''}</div>
       <div class="room-sub">${stepTxt} · ${countdownSpan(ev.iid)}</div>`;
   }
-  return `<button class="room-cell ${ev ? 'has-event' : ''} ${ev && ev.lv >= 6 ? 'high' : ''}" data-act="open-room" data-room="${idx}">
+  return `<button class="room-cell ${ev ? 'has-event' : ''} ${ev && ev.lv >= 6 ? 'high' : ''} ${isTutTarget ? 'tut-target' : ''}" data-act="open-room" data-room="${idx}">
     <div class="room-head"><span class="room-name">${roomName}</span>${ev ? `<span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span>` : ''}</div>
     <div class="room-main">${faceBox}
       <div class="room-who">
@@ -531,7 +537,7 @@ function nightHTML() {
         ${clockWidgetHTML()}
       </div>
     </div>
-    <div class="affix-bar">${affixChips}</div>
+    ${N.tutorial ? `${tutBannerHTML()}${tutorialCoachHTML()}` : `<div class="affix-bar">${affixChips}</div>`}
 
     <div class="hud">
       <div class="stat h"><div class="st-label">家庭和谐</div><div class="st-val">${N.H > 0 ? '+' : ''}${N.H}</div>
@@ -544,7 +550,7 @@ function nightHTML() {
         <div class="st-bar"><i style="width:${clamp(N.M / N.Mmax * 100, 0, 100)}%"></i></div></div>
     </div>
 
-    <div class="status-row">${statusChips()}<span class="paused-hint">⏰ 时间正在流逝</span></div>
+    <div class="status-row">${statusChips()}<span class="paused-hint ${N.tutorial ? 'tut-paused' : ''}">${N.tutorial ? '⏸ 教学夜 · 时间快进' : '⏰ 时间正在流逝'}</span></div>
 
     <div class="grid">${cells}</div>
 
@@ -560,17 +566,17 @@ function nightHTML() {
       ${logRows || `<div class="muted small" style="padding:6px 2px">现在没有事件。时钟正在走，下一件事可能随时发生……</div>`}
     </div>
 
-    <div class="night-foot">🌅 时钟走到 06:00 自动结算 · 点击房间处理事件</div>
+    <div class="night-foot">${N.tutorial ? '🎓 教学夜已暂停计时：跟着上方引导，点「时间快进」推进' : '🌅 时钟走到 06:00 自动结算 · 点击房间处理事件'}</div>
   </div>`;
 }
 
 /* ================= 时钟推进 ================= */
-function startClock() { stopClock(); clockTimer = setInterval(() => { tickClock(); }, 1000); }
+function startClock() { stopClock(); clockTimer = setInterval(() => { tickClock(MIN_PER_TICK); }, TICK_MS); }
 function stopClock() { if (clockTimer) { clearInterval(clockTimer); clockTimer = null; } }
 
 function tickClock(dt) {
-  if (!night || night.done || screen !== 'night' || clockHold) return;
-  const step = (dt == null) ? MIN_PER_SEC : dt;
+  if (!night || night.done || screen !== 'night' || clockHold || night.tutorial) return; // 教学夜：时间由「快进」跳过，不自然流逝
+  const step = (dt == null) ? MIN_PER_TICK : dt;
   night.elapsed = Math.min(night.totalMin, night.elapsed + step);
 
   let needRender = false;
@@ -762,7 +768,7 @@ function computeLv(def, memberUid, phase) {
 }
 function addEvent(defId, opts) {
   opts = opts || {};
-  const def = EVENTS.find(x => x.id === defId);
+  const def = EVENTS.find(x => x.id === defId) || TUTORIAL_EVENTS.find(x => x.id === defId);
   if (!def) return null;
   let memberUid = opts.memberUid || null;
   if (!memberUid && def.memberType) {
@@ -830,6 +836,134 @@ function dawnEnd() {
   finishNight(false);
 }
 
+/* ================= 教学夜（时间快进引导 · 3 件不同难度/类型事件） ================= */
+function tutActiveEvent() {
+  const t = night && night.tut;
+  if (!t || !t.currentId) return null;
+  return night.events.find(e => e.iid === t.currentId && e.status === 'active') || null;
+}
+function tutBannerHTML() {
+  const t = night.tut;
+  const done = t ? t.done : 0;
+  const active = tutActiveEvent();
+  let sub;
+  if (active) sub = `进行中 · 第 ${done + 1} / 3 件`;
+  else if (done === 0) sub = '准备开始 · 共 3 件';
+  else if (done < 3) sub = `已完成 ${done} / 3 件`;
+  else sub = '全部完成 · 去结算';
+  return `<div class="tut-banner"><span class="tb-em">🎓</span><span>教学夜 · 时间快进引导</span><span class="tb-sub">${sub}</span></div>`;
+}
+function tutorialCoachHTML() {
+  const t = night.tut;
+  if (!t) return '';
+  const active = tutActiveEvent();
+  const done = t.done;
+  if (active) {
+    const info = stepInfoOf(active);
+    const roomName = ROOM5[active.roomIdx] || '房间';
+    return `<div class="tut-coach">
+      <div class="tut-coach-title">🎓 教学 · 第 ${active.def.tutStep}/3 件事进行中</div>
+      <div class="tut-coach-lead">「${esc(active.def.title)}」出现在 <b style="color:#ffd166">${roomName}</b> 房间（金色描边闪烁）。<b>点击那个房间</b>打开处置面板。</div>
+      <div class="tut-wait">面板顶部是四数值条；每个动作都标着 ⏱ 时间/睡眠 与 ¥预算 消耗。当前阶段：<b>${info.label}</b>（还剩 ${Math.max(1, info.total - info.idx)} 步）</div>
+    </div>`;
+  }
+  if (done === 0) {
+    return `<div class="tut-coach">
+      <div class="tut-coach-title">🎓 教学夜 · 先认识界面</div>
+      <div class="tut-coach-lead">不用干等：时间由你按「快进」跳过。用 <b>3 件不同难度、不同类型的事件</b>带你学会全部操作。</div>
+      <div class="tut-legend">
+        <div class="tut-legend-row"><b>📊 四数值条</b><span>和谐 H（40%）、睡眠 S（30%）、血压 B（20%）、预算 M（10%）——按权重算总分与工资。</span></div>
+        <div class="tut-legend-row"><b>⏰ 右上角时钟</b><span>22:00 → 06:00。每次处置都会消耗时间（= 睡眠），到 06:00 自动结算。</span></div>
+        <div class="tut-legend-row"><b>🏠 房间格</b><span>亮起的房间有事：显示 Lv、当前阶段和 ⏳ 耐心；超时会扣数值并升级。</span></div>
+        <div class="tut-legend-row"><b>🧰 动作消耗</b><span>动作标着 ⏱ 时间/睡眠 与 ¥预算；悬停时只有数值条上「会变化的那一段」闪烁。</span></div>
+        <div class="tut-legend-row"><b>🛠 工具栏 / 特殊处置</b><span>深呼吸、熬夜加班、主动技与顶班 / 独当一面每夜有次数限制，关键时刻救场。</span></div>
+      </div>
+      <button class="btn btn-primary tut-next-btn" data-act="tutorial-next">⏩ 跳过等待 · 快进到 22:40<span class="tn-sub">第 1 件事：简单 · 情绪类 · 1 阶段</span></button>
+    </div>`;
+  }
+  const sum = t.summary || { sleep: 0, budget: 0, dH: 0, dB: 0 };
+  const dh = (sum.dH > 0 ? '+' : '') + sum.dH;
+  const db = (sum.dB > 0 ? '+' : '') + sum.dB;
+  let lesson = '', nextLabel = '', nextSub = '';
+  if (done === 1) {
+    lesson = '① 界面与操作：点房间 → 打开面板 → 选「✓ 当前阶段」的动作。记住：时间就是睡眠，每一步都要算消耗。';
+    nextLabel = '⏩ 时间快进到 23:50（跳过等待）';
+    nextSub = '第 2 件事：中等 · 学习/物理类 · 2 阶段 · 含花钱动作';
+  } else if (done === 2) {
+    lesson = '② 多阶段与预算：每一步都要选对方法（选错 ×0.4 不推进）；效果和消耗按阶段系数（×0.65 等）折算；花钱动作扣预算。';
+    nextLabel = '⏩ 时间快进到 01:40（跳过等待）';
+    nextSub = '第 3 件事：较难 · 健康类 · 3 阶段 · 高消耗 + 倒计时';
+  } else {
+    lesson = '③ 高难与容错：盯住 ⏳ 倒计时和每步消耗（送医、通宵很贵）。顶班 / 独当一面 / 主动技可省时间；工具栏还有深呼吸与熬夜加班。';
+    nextLabel = '🌅 时间快进到 06:00 · 看工资单结算';
+    nextSub = '天亮后：四指标 → 总分 → 评级 → 工资 → 商店';
+  }
+  return `<div class="tut-coach">
+    <div class="tut-coach-title">✅ 教学 · 第 ${done}/3 件事完成！</div>
+    <div class="tut-summary-box">
+      <div><b>⏱ 睡眠 / 时间</b>：<span class="loss">−${sum.sleep} min</span> <span class="tsum-note">动作花掉多少夜晚分钟，睡眠就少多少</span></div>
+      <div><b>¥ 家庭预算</b>：${sum.budget > 0 ? `<span class="loss">−¥${sum.budget}</span>` : '<span class="gain">未花钱</span>'} <span class="tsum-note">花钱动作（花钱摆平 / 送医）扣预算，不结转</span></div>
+      <div><b>📊 数值变化</b>：和谐 <span class="${sum.dH >= 0 ? 'gain' : 'loss'}">${dh}</span> · 血压 <span class="${sum.dB <= 0 ? 'gain' : 'loss'}">${db}</span> <span class="tsum-note">选对阶段才推进，效果按阶段系数结算</span></div>
+    </div>
+    <div class="tut-lesson">${lesson}</div>
+    <button class="btn btn-primary tut-next-btn" data-act="tutorial-next">${nextLabel}<span class="tn-sub">${nextSub}</span></button>
+  </div>`;
+}
+function tutorialPanelTip(ev) {
+  const def = ev.def;
+  if (!def || !def.tutStep) return '';
+  const info = stepInfoOf(ev);
+  if (def.tutStep === 1) {
+    return `<div class="tut-tip">🎓 <b>教学 1/3 · 简单</b>（1 阶段）：把鼠标悬停 / 手指按住下面的动作，看顶部四个数值条——<b>只有会变化的那一段会闪烁</b>；然后点带「✓ 当前阶段」的动作。</div>`;
+  }
+  if (def.tutStep === 2) {
+    if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 2/3 · 中等</b>（2 阶段）：每步都要选「✓ 当前阶段」的方法才推进；选错只 ×0.4 且阶段不推进。第 1 步：先动手把东西找出来。</div>`;
+    return `<div class="tut-tip">🎓 <b>教学 2/3 · 第 2 步</b>：这一步需要「花钱收尾」。留意动作右侧的 <b>⏱ 时间</b> 与 <b>¥预算</b> 消耗，看顶部预算格的<b>变化段闪烁</b>；预算不足时动作会置灰。</div>`;
+  }
+  if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 3/3 · 较难</b>（3 阶段 + 高消耗）：先安抚情绪 → 再送医 → 最后通宵陪护。留意 ⏳ 倒计时与每步消耗（现实值班中时钟会走，超时扣数值并升级；教学夜已暂停计时）。</div>`;
+  if (info.idx === 1) return `<div class="tut-tip">🎓 <b>教学 3/3 · 第 2 步</b>：送医很花时间（约 47min）也很花钱（约 ¥52）。也可以试试下方「特殊处置」：顶班 / 独当一面 / 身份主动技，能省下时间与睡眠。</div>`;
+  return `<div class="tut-tip">🎓 <b>教学 3/3 · 最后一步</b>：通宵陪护会占掉大量睡眠。完成后点「快进到 06:00」，看四指标如何折算成绩与工资。</div>`;
+}
+function tutorialNext() {
+  if (!night || !night.tutorial || screen !== 'night') return;
+  const t = night.tut;
+  if (!t || tutActiveEvent()) return;
+  if (t.done >= 3) {
+    closeModal();
+    night.elapsed = night.totalMin;
+    render();
+    dawnEnd();
+    return;
+  }
+  const idx = t.done; // 0 → 第 1 件（简单），1 → 第 2 件（中等），2 → 第 3 件（较难）
+  const defId = TUT_IDS[idx];
+  const def = TUTORIAL_EVENTS.find(d => d.id === defId);
+  if (!def) return;
+  night.elapsed = Math.max(night.elapsed, TUT_SKIP[idx]);
+  const first = save.setup.members[0];
+  const ev = addEvent(defId, { memberUid: first ? first.uid : null, lv: def.lv[0] });
+  if (!ev) return;
+  t.currentId = ev.iid;
+  t.snapshot = { H: night.H, B: night.B, S: night.S, M: night.M };
+  t.summary = null;
+  render();
+  toast(`⏩ 时间快进到 ${fmtClock(night.elapsed)}：${def.title}！`, 'info', 2200);
+}
+function tutorialAfterEvent(ev) {
+  const t = night && night.tut;
+  if (!t || t.currentId !== ev.iid) return;
+  const snap = t.snapshot || { H: night.H, B: night.B, S: night.S, M: night.M };
+  t.summary = {
+    sleep: Math.max(0, Math.round(snap.S - night.S)),
+    budget: Math.max(0, Math.round(snap.M - night.M)),
+    dH: Math.round(night.H - snap.H),
+    dB: Math.round(night.B - snap.B)
+  };
+  t.done = Math.max(t.done, ev.def.tutStep || (t.done + 1));
+  t.currentId = null;
+  t.snapshot = null;
+}
+
 /* ================= 开始一夜 ================= */
 function startNight(nightNum) {
   stopClock();
@@ -866,10 +1000,14 @@ function startNight(nightNum) {
     actionCounts: {}, overdraft: 0, logs: [], nextNightE: [], momForecast: null,
     done: false, result: null
   };
-  buildPending();
+  if (night.tutorial) {
+    night.tut = { done: 0, currentId: null, snapshot: null, summary: null };
+  } else {
+    buildPending();
+  }
   screen = 'night';
   render();
-  startClock();
+  if (!night.tutorial) startClock();
   persist();
 }
 
@@ -952,7 +1090,7 @@ function sheetHudHTML() {
   return `<div class="sheet-hud" id="sheet-hud">${rows.map(r => `<div class="shud" data-shud="${r.k}">
       <div class="shud-top"><span class="shud-label">${r.label}</span><span class="shud-preview">—</span></div>
       <div class="shud-val">${r.val}</div>
-      <div class="shud-bar"><i class="shud-cur" style="width:${r.pct}%;background:${r.color}"></i><i class="shud-prev" style="width:0%;background:${r.color}"></i></div>
+      <div class="shud-bar"><i class="shud-cur" style="width:${r.pct}%;background:${r.color}"></i><i class="shud-delta" style="left:0%;width:0%"></i></div>
     </div>`).join('')}</div>`;
 }
 function previewStats(btn) {
@@ -974,28 +1112,36 @@ function previewStats(btn) {
   ['h', 'b', 's', 'm'].forEach(k => {
     const box = document.querySelector(`.shud[data-shud="${k}"]`);
     if (!box) return;
-    box.classList.remove('previewing', 'flash', 'good', 'bad');
-    void box.offsetWidth;
+    box.classList.remove('previewing', 'good', 'bad');
+    const pv = box.querySelector('.shud-preview');
+    const seg = box.querySelector('.shud-delta');
     const d = delta[k];
     if (!d) {
-      const pv = box.querySelector('.shud-preview'); if (pv) pv.textContent = '—';
-      const prev = box.querySelector('.shud-prev'); if (prev) prev.style.width = '0%';
+      if (pv) pv.textContent = '—';
+      if (seg) { seg.className = 'shud-delta'; seg.style.left = '0%'; seg.style.width = '0%'; }
       return;
     }
     const nv = clamp(cur[k] + d, min[k], max[k]);
-    box.classList.add('previewing', 'flash', d * goodDir[k] > 0 ? 'good' : 'bad');
-    const pv = box.querySelector('.shud-preview');
+    const curPct = pctOf[k](cur[k]), newPct = pctOf[k](nv);
+    const left = Math.min(curPct, newPct), width = Math.abs(newPct - curPct);
+    const good = d * goodDir[k] > 0;
+    box.classList.add('previewing', good ? 'good' : 'bad');
+    // 只让「会变化的那一段」闪烁（当前值、文字与其余量条保持静止）
+    if (seg && width > 0.05) {
+      seg.className = 'shud-delta on ' + (good ? 'good' : 'bad');
+      seg.style.left = left.toFixed(2) + '%';
+      seg.style.width = width.toFixed(2) + '%';
+    }
     const prefix = k === 'h' ? 'H ' : k === 'b' ? 'B ' : k === 's' ? 'S ' : '¥';
     const ds = (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d);
-    pv.textContent = prefix + ds + ' → ' + (k === 'm' ? '¥' + nv : nv);
-    const prev = box.querySelector('.shud-prev'); if (prev) prev.style.width = pctOf[k](nv) + '%';
+    if (pv) pv.textContent = prefix + ds + ' → ' + (k === 'm' ? '¥' + nv : nv);
   });
 }
 function clearPreview() {
   document.querySelectorAll('.shud.previewing').forEach(box => {
-    box.classList.remove('previewing', 'flash', 'good', 'bad');
+    box.classList.remove('previewing', 'good', 'bad');
     const pv = box.querySelector('.shud-preview'); if (pv) pv.textContent = '—';
-    const prev = box.querySelector('.shud-prev'); if (prev) prev.style.width = '0%';
+    const seg = box.querySelector('.shud-delta'); if (seg) { seg.className = 'shud-delta'; seg.style.left = '0%'; seg.style.width = '0%'; }
   });
 }
 function bindPreviewHandlers() {
@@ -1097,6 +1243,7 @@ function openEventPanel(iid) {
       <button class="modal-close" data-act="close-modal">✕</button>
     </div>
     <div class="ev-desc">${esc(ev.def.desc)}</div>
+    ${night.tutorial ? tutorialPanelTip(ev) : ''}
     ${stepsHtml}
     <div class="act-list">${rows}</div>
     <div class="act-sep">特殊处置（不耗睡眠 / 时间）</div>
@@ -1162,6 +1309,7 @@ function spendTime(min) {
 function afterEventChange(ev) {
   if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
   if (night.elapsed >= night.totalMin) { closeModal(); render(); dawnEnd(); return; }
+  if (night.tutorial && ev && ev.status === 'closed' && ev.def.tutStep) tutorialAfterEvent(ev);
   render();
   if (ev && ev.status === 'active') openEventPanel(ev.iid);
   else closeModal();
@@ -1565,7 +1713,8 @@ function openRules() {
       <div>你是今晚的<span class="k">一家主君 / 当家主母</span>。从 22:00 到 06:00，用时间与预算接住家里依次发生的突发状况，天亮结算四指标换工资。</div>
       <h4>时钟与时间</h4>
       <ul>
-        <li>右上角时钟显示当前时间：<span class="k">22:00 → 06:00</span>（高亮弧线 = 本局剩余时间，1 现实秒 = 1 夜晚分钟）。</li>
+        <li>右上角时钟显示当前时间：<span class="k">22:00 → 06:00</span>（高亮弧线 = 本局剩余时间；时钟约 <span class="k">2.4 夜晚分钟 / 现实秒</span>，一局约 2.5 分钟）。</li>
+        <li><span class="k">第 1 夜为教学夜</span>：暂停计时、用「时间快进」跳过等待；3 件不同难度的事件（简单情绪 → 中等学习/物理 → 较难健康）依次介绍界面、操作、数值条与任务消耗。第 2 夜起正式计时。</li>
         <li>处置动作会额外消耗时间（操作后时钟立即向前跳），并同步减少「睡眠时长」。</li>
         <li>时钟走到 06:00 自动收工结算；还有没处理完的事按「夜末未了」扣分。</li>
       </ul>
@@ -1802,6 +1951,7 @@ document.addEventListener('click', (e) => {
     }
     case 'setup-prev': draft.step = Math.max(0, draft.step - 1); render(); break;
     case 'start-run': beginRun(); break;
+    case 'tutorial-next': tutorialNext(); break;
     // 夜晚
     case 'open-room': openRoom(Number(el.dataset.room)); break;
     case 'open-event': closeModal(); openEventPanel(el.dataset.iid); break;

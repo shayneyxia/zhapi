@@ -187,6 +187,17 @@ const EVENTS = [
     boost: { empathy: 1.2 }, chainOnly: true, desc: '所有人同时爆发了。今晚，这个家需要你撑住。' }
 ];
 
+/* 教学夜专用：3 个不同难度 / 不同类型的事件（不进入随机事件池）
+   tutStep: 1 = 简单情绪类（1 阶段）；2 = 中等学习/物理类（2 阶段，含花钱）；3 = 较难健康类（3 阶段，高消耗） */
+const TUTORIAL_EVENTS = [
+  { id: 'tut_emotion', tutStep: 1, plan: ['listen'], title: '睡前小情绪', tags: ['情绪'], lv: [2, 2], stdH: 8, stdE: 15,
+    boost: { empathy: 1.2 }, desc: '夜深了，家里有人翻来覆去睡不着，小声叹着气——不是身体不舒服，是心里憋着点事。' },
+  { id: 'tut_missing', tutStep: 2, plan: ['solve', 'gift'], title: '明早要用的东西不见了', tags: ['学习', '物理'], lv: [4, 4], stdH: 10, stdE: 8,
+    boost: { diy: 1.2 }, desc: '明早出门要用的东西突然找不到了——柜子翻遍也没有，现买还来得及吗？' },
+  { id: 'tut_sick', tutStep: 3, plan: ['listen', 'er', 'allnight'], title: '半夜突发不适', tags: ['健康'], lv: [5, 5], stdH: 12, stdE: 10,
+    boost: { er: 1.3, empathy: 1.2 }, desc: '深夜，突然有人捂着肚子脸色发白、额头滚烫——看起来不是睡一觉就能好的那种不舒服。' }
+];
+
 /* 处置动作（budget > 0 为花费；budget < 0 为收入；sleep 为分钟） */
 const ACTIONS = [
   { id: 'empathy', role: 'listen', name: '共情倾听', emoji: '👂', sleep: 20, budget: 0, dH: 8, dB: -3, dE: 15, kind: 'event', tip: '情绪 / 倾诉类 ×1.3；当家主母 +20%' },
@@ -207,7 +218,7 @@ const ACTIONS = [
 
 /* 时令词缀（Demo 简化：10 夜循环） */
 const SEASONAL_CYCLE = [
-  { nights: [1, 2],  id: 'none',   name: '教学夜', emoji: '🌱', desc: '没有时令词缀，先熟悉值班节奏。' },
+  { nights: [1, 2],  id: 'none',   name: '平常夜', emoji: '🌱', desc: '没有时令词缀，平稳的一夜。' },
   { nights: [3, 4],  id: 'cnyd',   name: '过年',   emoji: '🧨', desc: '小孩 / 青少年不肯睡，儿童 / 青少年事件 Lv +1。' },
   { nights: [5],     id: 'school', name: '开学季', emoji: '📚', desc: '作业 / 校服 / 早起事件扎堆，学习类事件 Lv +1。' },
   { nights: [6],     id: 'season', name: '换季',   emoji: '🍂', desc: '老人 / 婴儿容易不舒服，健康类事件 Lv +1。' },
