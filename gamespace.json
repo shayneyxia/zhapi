@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "title": "扎啤家庭 · Demo",
+  "description": "《扎啤家庭》P0 Demo：白天挣钱养家，夜里值班守家。4 波次暂停制 Roguelike 家庭经营：2×3 房间格、情绪脸谱、睡眠/预算双资源、和谐/血压四指标、评分工资单、道具/改装/换房 5→6 格。美术参考「扎啤医院」系列，全部自绘。",
+  "tags": ["家庭经营", "Roguelike", "策略", "休闲", "Demo"],
+  "gameName": "new-game",
+  "engine": "html",
+  "engineType": "html",
+  "entryHtml": "index.html",
+  "files": ["index.html", "styles.css", "data.js", "game.js"],
+  "buildOutputDir": "",
+  "rootDir": "",
+  "controls": "鼠标 / 触屏点击：开局选择身份、家庭结构、家庭模板或自定义家庭；夜晚点击有事件的房间打开处置面板选择动作；点击「关灯 · 进入下一波」推进波次；结算后进入商店购买道具 / 改装 / 两居 / 代步车，并开始下一夜。",
+  "coverPath": "",
+  "changelog": "完成 P0 Demo：开局（身份×家庭结构×6 套模板+自定义 10 类成员）、4 波次暂停制夜晚、40 张事件卡、14+2 动作与溢出/崩盘、4 时令与事件词缀、伴侣顶班/独当一面、评分工资单与家庭日记、Canvas 分享图、商店（6 道具+4 改装+两居 5→6 格+代步车）、localStorage 存档。",
+  "published": false,
+  "workId": "",
+  "suggest": []
+}
