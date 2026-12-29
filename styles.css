@@ -453,6 +453,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .ab-absurd { font-size: 9px; padding: 1px 5px; border-radius: 999px; background: rgba(255, 85, 102, .16); border: 1px solid rgba(255, 85, 102, .6); color: #ff9daa; margin-left: 4px; white-space: nowrap; }
 .act-btn.absurd { border-color: rgba(255, 85, 102, .42); background: linear-gradient(135deg, rgba(255, 85, 102, .09), rgba(255, 85, 102, .015)); }
 .stage-free { font-size: 9px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, .07); border: 1px dashed rgba(255, 255, 255, .25); color: #a7b8df; margin-left: 4px; vertical-align: middle; }
+.stage-prog { font-size: 10px; color: #9fb0d8; margin-left: 6px; }
+.stage-steps .step-chip { min-width: 22px; text-align: center; padding: 2px 6px; }
 .act-btn.matching { border-color: rgba(255, 209, 102, .55); background: linear-gradient(135deg, rgba(255, 209, 102, .1), rgba(255, 159, 28, .03)); }
 @media (max-width: 400px) {
   .shud { padding: 3px 4px 4px; }

@@ -311,8 +311,8 @@ function setupHTML() {
       </div>
       <div class="setup-summary" style="margin-top:8px">
         ⏰ 夜晚 22:00 → 06:00（一局约 2.5 分钟）：时钟快速走动，事件依次发生，点击房间处理。<br>
-        🧩 事件按 Lv 与房屋格数变成 1–4 个阶段（先倾听 → 再讲道理 → 买礼物收尾…），选对方法才推进阶段。<br>
-        📈 换房（5→6→7→8 格）会让事件阶段更多、Lv 更高，同时预算与收益也会提升。
+        🧩 事件按 Lv 与房屋格数需要 1–4 个动作解决：任意方法都能推进，对症有 ×1.3 奖励，太离谱 ×0.5 并受罚。<br>
+        📈 换房（5→6→7→8 格）会让事件需要的动作更多、Lv 更高，同时预算与收益也会提升。
       </div>
       <div class="demo-note">Demo 体验加速数值 · 第 1 夜为教学夜：时间快进引导 3 件不同难度的事件，手把手学会上手</div>`;
   }
@@ -471,7 +471,7 @@ function roomCellHTML(idx) {
   let evBlock = `<div class="room-calm">平静 · 没有动静</div>`;
   if (ev) {
     const info = stepInfoOf(ev);
-    const stepTxt = ev.steps.length > 1 ? `阶段 ${Math.min(ev.stepIdx + 1, ev.steps.length)}/${ev.steps.length} · ${info.label}` : info.label;
+    const stepTxt = `还需 ${Math.max(1, info.total - info.idx)}/${info.total} 个动作`;
     evBlock = `<div class="room-event"><span class="ev-ico">${eventEmoji(ev)}</span>${esc(ev.def.title)}${more ? ' +' + more : ''}</div>
       <div class="room-sub">${stepTxt} · ${countdownSpan(ev.iid)}</div>`;
   }
@@ -515,7 +515,7 @@ function nightHTML() {
 
   const logRows = act.map(ev => {
     const info = stepInfoOf(ev);
-    const stepTxt = ev.steps.length > 1 ? `阶段 ${info.idx + 1}/${info.total} · ${info.label}` : info.label;
+    const stepTxt = `还需 ${Math.max(1, info.total - info.idx)}/${info.total} 个动作`;
     return `<button class="active-row" data-act="open-event" data-iid="${ev.iid}">
       <span class="ar-emoji">${eventEmoji(ev)}</span>
       <span class="ar-main"><span class="ar-title">${esc(ev.def.title)}</span><span class="ar-sub">${stepTxt} · Lv ${ev.lv}</span></span>
@@ -864,7 +864,7 @@ function tutorialCoachHTML() {
     return `<div class="tut-coach">
       <div class="tut-coach-title">🎓 教学 · 第 ${active.def.tutStep}/3 件事进行中</div>
       <div class="tut-coach-lead">「${esc(active.def.title)}」出现在 <b style="color:#ffd166">${roomName}</b> 房间（金色描边闪烁）。<b>点击那个房间</b>打开处置面板。</div>
-      <div class="tut-wait">面板顶部是四数值条；每个动作都标着 ⏱ 时间/睡眠 与 ¥预算 消耗。当前阶段：<b>${info.label}</b>（还剩 ${Math.max(1, info.total - info.idx)} 步）</div>
+      <div class="tut-wait">面板顶部是四数值条；每个动作都标着 ⏱ 时间/睡眠 与 ¥预算 消耗。这个事件还需要 <b>${Math.max(1, info.total - info.idx)} 个动作</b>（共 ${info.total} 步，已完成 ${info.idx} 步）</div>
     </div>`;
   }
   if (done === 0) {
@@ -917,12 +917,13 @@ function tutorialPanelTip(ev) {
     return `<div class="tut-tip">🎓 <b>教学 1/3 · 简单</b>（1 阶段）：把鼠标悬停 / 手指按住下面的动作，看顶部四个数值条——<b>只有会变化的那一段会闪烁</b>。任意动作都能过关，但「✓ 对症」类动作有 ×1.3 奖励，试试点它。</div>`;
   }
   if (def.tutStep === 2) {
-    if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 2/3 · 中等</b>（2 阶段）：任意方法都能推进 1 步；选对当前阶段类型 <b>×1.3 奖励</b>，太离谱 ×0.5 并额外受罚。第 1 步推荐「动手解决」。</div>`;
-    return `<div class="tut-tip">🎓 <b>教学 2/3 · 第 2 步</b>：这一步推荐「花钱收尾」（对症 ×1.3）；随便选也能过，但不对症只 ×1.0，太离谱还会罚。留意 <b>⏱ 时间</b> 与 <b>¥预算</b> 消耗，看顶部预算格的<b>变化段闪烁</b>。</div>`;
+    if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 2/3 · 中等</b>（需要 2 个动作）：任意方法都能推进 1 步；看看动作卡上的判定标识，标着「✓ 对症」的有 ×1.3 奖励，太离谱 ×0.5 并额外受罚。</div>`;
+    return `<div class="tut-tip">🎓 <b>教学 2/3 · 还差 1 个动作</b>：选哪种都行——对症有 ×1.3 奖励，不对症 ×1.0，太离谱会罚。留意动作右侧的 <b>⏱ 时间</b> 与 <b>¥预算</b> 消耗，看顶部预算格的<b>变化段闪烁</b>。</div>`;
   }
-  if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 3/3 · 较难</b>（3 阶段 + 高消耗）：先安抚情绪 → 再送医 → 最后通宵陪护。留意 ⏳ 倒计时与每步消耗（现实值班中时钟会走，超时扣数值并升级；教学夜已暂停计时）。</div>`;
-  if (info.idx === 1) return `<div class="tut-tip">🎓 <b>教学 3/3 · 第 2 步</b>：送医很花时间（约 47min）也很花钱（约 ¥52）。也可以试试下方「特殊处置」：顶班 / 独当一面 / 身份主动技，能省下时间与睡眠。</div>`;
-  return `<div class="tut-tip">🎓 <b>教学 3/3 · 最后一步</b>：通宵陪护会占掉大量睡眠。完成后点「快进到 06:00」，看四指标如何折算成绩与工资。</div>`;
+  if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 3/3 · 较难</b>（需要 3 个动作 + 高消耗）：选哪种方法都能推进，但每一步的 ⏳ 倒计时与 ⏱/¥ 消耗都要算清楚；选「✓ 对症」更划算（现实值班中时钟会走，超时扣数值并升级；教学夜已暂停计时）。</div>`;
+  if (info.idx === 1) return `<div class="tut-tip">🎓 <b>教学 3/3 · 还差 2 个动作</b>：每一步的消耗差别很大，留意 <b>⏱ 时间</b> 与 <b>¥预算</b>。也可以试试下方「特殊处置」：顶班 / 独当一面 / 身份主动技，能省下时间与睡眠。</div>`;
+  if (info.idx === 2) return `<div class="tut-tip">🎓 <b>教学 3/3 · 最后 1 个动作</b>：注意这一步的睡眠消耗。完成后点「快进到 06:00」，看四指标如何折算成绩与工资。</div>`;
+  return '';
 }
 function tutorialNext() {
   if (!night || !night.tutorial || screen !== 'night') return;
@@ -1240,10 +1241,12 @@ function openEventPanel(iid) {
     </button>`;
   }
 
+  const remainingSteps = Math.max(0, info.total - info.idx);
+  const stepPips = ev.steps.map((r, i) => `<span class="step-chip ${i < ev.stepIdx ? 'done' : i === ev.stepIdx ? 'now' : ''}">${i < ev.stepIdx ? '✓' : i === ev.stepIdx ? '●' : '○'}</span>`).join('');
   const stepsHtml = `<div class="stage-box">
-    <div class="stage-title">第 ${info.idx + 1} / ${info.total} 步 · 推荐：${info.label} <span class="stage-free">任意方法都能过</span></div>
-    <div class="stage-steps">${ev.steps.map((r, i) => `<span class="step-chip ${i < ev.stepIdx ? 'done' : i === ev.stepIdx ? 'now' : ''}">${i < ev.stepIdx ? '✓ ' : ''}${i + 1}. ${ROLE_LABELS[r] || r}</span>`).join('<span class="step-arrow">→</span>')}</div>
-    <div class="stage-hint">💡 随便选哪种方法都能推进 1 步（共 ${info.total} 步，每步效果 ×${stageScale(info.total)}）；选对「${info.label}」类动作 <b style="color:#9df5c4">×1.3 奖励</b>，太离谱 <b style="color:#ff9daa">×0.5 且额外受罚</b>。</div>
+    <div class="stage-title">还需要 <span style="color:var(--gold)">${remainingSteps}</span> 个动作解决 <span class="stage-free">任意方法都能过</span></div>
+    <div class="stage-steps">${stepPips}<span class="stage-prog">已推进 ${info.idx} / ${info.total} 步</span></div>
+    <div class="stage-hint">💡 随便选哪种方法都能推进 1 步（每步效果 ×${stageScale(info.total)}）；<b style="color:#9df5c4">对症</b>有 ×1.3 奖励，<b style="color:#ff9daa">太离谱</b> ×0.5 并额外受罚——动作卡上有 ✓ / ✗ 判定提示。</div>
   </div>`;
 
   const metaChips = [
@@ -1278,7 +1281,7 @@ function openRoom(idx) {
       const info = stepInfoOf(ev);
       return `<button class="act-btn" data-act="open-event" data-iid="${ev.iid}">
       <span class="ab-emoji">${eventEmoji(ev)}</span>
-      <div><div class="ab-name">${esc(ev.def.title)}</div><div class="ab-tip">阶段 ${info.idx + 1}/${info.total} · ${info.label}${ev.timeouts ? ' · 已超时×' + ev.timeouts : ''}</div></div>
+      <div><div class="ab-name">${esc(ev.def.title)}</div><div class="ab-tip">还需 ${Math.max(1, info.total - info.idx)}/${info.total} 个动作${ev.timeouts ? ' · 已超时×' + ev.timeouts : ''}</div></div>
       <span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span></button>`;
     }).join('');
     openModal(`<div class="modal-header"><div class="modal-title">${ROOM5[idx]} · ${evs.length} 件待处理</div><button class="modal-close" data-act="close-modal">✕</button></div><div class="act-list">${rows}</div>`);
@@ -1378,10 +1381,9 @@ function doEventAction(iid, actionId) {
     toast(c.kind === 'match' ? `✅ 对症解决「${ev.def.title}」！` : c.kind === 'absurd' ? `💥 太离谱，但也算把「${ev.def.title}」糊弄过去了` : `✅ 搞定「${ev.def.title}」！`, c.kind === 'absurd' ? 'bad' : 'good', 2100);
   } else {
     logLine(`「${ev.def.title}」→ ${action.name}（阶段 ${ev.stepIdx}/${ev.steps.length} 完成 · ${kindTag}）`);
-    const nextLab = ROLE_LABELS[ev.steps[ev.stepIdx]] || '';
-    if (c.kind === 'match') toast(`✅ 对症！推进到 ${ev.stepIdx}/${ev.steps.length}（×1.3 奖励）→ 下一步参考：${nextLab}`, 'good', 2200);
+    if (c.kind === 'match') toast(`✅ 对症！推进 ${ev.stepIdx}/${ev.steps.length}（×1.3 奖励）`, 'good', 2200);
     else if (c.kind === 'absurd') toast(`💥 太离谱（${c.absurdWhy}）：也能推进一步，但效果 ×0.5 且额外 H−3 / B+2 / 情绪−4`, 'bad', 2600);
-    else toast(`✅ ${action.name} 推进到 ${ev.stepIdx}/${ev.steps.length} → 下一步参考：${nextLab}`, 'info', 2200);
+    else toast(`✅ ${action.name} 推进 ${ev.stepIdx}/${ev.steps.length}（还差 ${ev.steps.length - ev.stepIdx} 个动作）`, 'info', 2200);
   }
   afterEventChange(ev);
 }
@@ -1770,7 +1772,7 @@ function openRules() {
       <ul>
         <li>事件按 Lv 与<span class="k">房屋格数</span>拆成 1–4 个阶段（例如 Lv 高的小孩事件：先倾听 → 再讲道理 → 买礼物收尾）。</li>
         <li><span class="k">不限制处置办法，只限制步数</span>：任意动作都能推进 1 步（做满阶段数就算解决）；预算 / 睡眠不足或次数用完时才会置灰。</li>
-        <li><span class="k">对症有奖励</span>：选对当前阶段推荐类型（如「先倾听」配共情倾听）→ 效果 <span class="k">×1.3</span>。</li>
+        <li><span class="k">对症有奖励</span>：选对当前阶段类型（如「先倾听」配共情倾听）→ 效果 <span class="k">×1.3</span>。事件面板只显示「还需要几个动作」，不提前列出推荐步骤；动作卡上有 ✓ 对症 / ○ 也能过 / ✗ 太离谱 的判定提示。</li>
         <li><span class="k">太离谱有惩罚</span>：直接批评；健康事件用冷处理；非健康事件送急诊 / 通宵陪护 → 效果 <span class="k">×0.5</span>，并额外 H−3 / B+2 / 情绪−4（仍算推进 1 步）。其余动作 ×1.0 正常结算。</li>
         <li>多步骤事件每一步的效果会按阶段系数（×0.65 / ×0.5 / ×0.42）分摊，别指望一步到位。</li>
         <li>处置面板顶部固定悬浮四数值条；悬停 / 聚焦动作时，<span class="k">只有量条上「会变化的那一段」闪烁</span>（利好绿 / 变差红），文字与数值静态显示。</li>
