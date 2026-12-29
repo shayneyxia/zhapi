@@ -190,7 +190,7 @@ function titleHTML() {
   const hasSave = !!(save && save.setup);
   const meta = save ? save.meta : null;
   return `<div class="screen title-screen">
-    <div class="title-kicker">DEMO v0.1 · 美术参考「扎啤医院」系列</div>
+    <div class="title-kicker">DEMO v2.2 · 美术参考「扎啤医院」系列</div>
     <div class="title-hero">
       <div class="title-face">${faceSVG(4)}</div>
       <div class="logo-title">扎啤家庭</div>
@@ -886,11 +886,11 @@ function tutorialCoachHTML() {
   const db = (sum.dB > 0 ? '+' : '') + sum.dB;
   let lesson = '', nextLabel = '', nextSub = '';
   if (done === 1) {
-    lesson = '① 界面与操作：点房间 → 打开面板 → 选「✓ 当前阶段」的动作。记住：时间就是睡眠，每一步都要算消耗。';
+    lesson = '① 界面与操作：点房间 → 打开面板 → 选动作（任意方法都能推进一步；选「✓ 对症」×1.3 奖励）。记住：时间就是睡眠，每一步都要算消耗。';
     nextLabel = '⏩ 时间快进到 23:50（跳过等待）';
     nextSub = '第 2 件事：中等 · 学习/物理类 · 2 阶段 · 含花钱动作';
   } else if (done === 2) {
-    lesson = '② 多阶段与预算：每一步都要选对方法（选错 ×0.4 不推进）；效果和消耗按阶段系数（×0.65 等）折算；花钱动作扣预算。';
+    lesson = '② 多阶段与预算：任意方法都能推进 1 步；对症 ×1.3 奖励、太离谱 ×0.5 并额外受罚；效果和消耗按阶段系数（×0.65 等）折算；花钱动作扣预算。';
     nextLabel = '⏩ 时间快进到 01:40（跳过等待）';
     nextSub = '第 3 件事：较难 · 健康类 · 3 阶段 · 高消耗 + 倒计时';
   } else {
@@ -903,7 +903,7 @@ function tutorialCoachHTML() {
     <div class="tut-summary-box">
       <div><b>⏱ 睡眠 / 时间</b>：<span class="loss">−${sum.sleep} min</span> <span class="tsum-note">动作花掉多少夜晚分钟，睡眠就少多少</span></div>
       <div><b>¥ 家庭预算</b>：${sum.budget > 0 ? `<span class="loss">−¥${sum.budget}</span>` : '<span class="gain">未花钱</span>'} <span class="tsum-note">花钱动作（花钱摆平 / 送医）扣预算，不结转</span></div>
-      <div><b>📊 数值变化</b>：和谐 <span class="${sum.dH >= 0 ? 'gain' : 'loss'}">${dh}</span> · 血压 <span class="${sum.dB <= 0 ? 'gain' : 'loss'}">${db}</span> <span class="tsum-note">选对阶段才推进，效果按阶段系数结算</span></div>
+      <div><b>📊 数值变化</b>：和谐 <span class="${sum.dH >= 0 ? 'gain' : 'loss'}">${dh}</span> · 血压 <span class="${sum.dB <= 0 ? 'gain' : 'loss'}">${db}</span> <span class="tsum-note">任意方法都能推进 1 步；对症 ×1.3 奖励，太离谱 ×0.5 并受罚</span></div>
     </div>
     <div class="tut-lesson">${lesson}</div>
     <button class="btn btn-primary tut-next-btn" data-act="tutorial-next">${nextLabel}<span class="tn-sub">${nextSub}</span></button>
@@ -914,11 +914,11 @@ function tutorialPanelTip(ev) {
   if (!def || !def.tutStep) return '';
   const info = stepInfoOf(ev);
   if (def.tutStep === 1) {
-    return `<div class="tut-tip">🎓 <b>教学 1/3 · 简单</b>（1 阶段）：把鼠标悬停 / 手指按住下面的动作，看顶部四个数值条——<b>只有会变化的那一段会闪烁</b>；然后点带「✓ 当前阶段」的动作。</div>`;
+    return `<div class="tut-tip">🎓 <b>教学 1/3 · 简单</b>（1 阶段）：把鼠标悬停 / 手指按住下面的动作，看顶部四个数值条——<b>只有会变化的那一段会闪烁</b>。任意动作都能过关，但「✓ 对症」类动作有 ×1.3 奖励，试试点它。</div>`;
   }
   if (def.tutStep === 2) {
-    if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 2/3 · 中等</b>（2 阶段）：每步都要选「✓ 当前阶段」的方法才推进；选错只 ×0.4 且阶段不推进。第 1 步：先动手把东西找出来。</div>`;
-    return `<div class="tut-tip">🎓 <b>教学 2/3 · 第 2 步</b>：这一步需要「花钱收尾」。留意动作右侧的 <b>⏱ 时间</b> 与 <b>¥预算</b> 消耗，看顶部预算格的<b>变化段闪烁</b>；预算不足时动作会置灰。</div>`;
+    if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 2/3 · 中等</b>（2 阶段）：任意方法都能推进 1 步；选对当前阶段类型 <b>×1.3 奖励</b>，太离谱 ×0.5 并额外受罚。第 1 步推荐「动手解决」。</div>`;
+    return `<div class="tut-tip">🎓 <b>教学 2/3 · 第 2 步</b>：这一步推荐「花钱收尾」（对症 ×1.3）；随便选也能过，但不对症只 ×1.0，太离谱还会罚。留意 <b>⏱ 时间</b> 与 <b>¥预算</b> 消耗，看顶部预算格的<b>变化段闪烁</b>。</div>`;
   }
   if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 3/3 · 较难</b>（3 阶段 + 高消耗）：先安抚情绪 → 再送医 → 最后通宵陪护。留意 ⏳ 倒计时与每步消耗（现实值班中时钟会走，超时扣数值并升级；教学夜已暂停计时）。</div>`;
   if (info.idx === 1) return `<div class="tut-tip">🎓 <b>教学 3/3 · 第 2 步</b>：送医很花时间（约 47min）也很花钱（约 ¥52）。也可以试试下方「特殊处置」：顶班 / 独当一面 / 身份主动技，能省下时间与睡眠。</div>`;
@@ -1012,6 +1012,23 @@ function startNight(nightNum) {
 }
 
 /* ================= 处置动作计算 ================= */
+/* 阶段判定：不再限制处置办法（任意动作都能推进 1 步，只限制步数）
+   - 对症（action.role === 当前阶段角色）：奖励 ×1.3
+   - 可行：×1.0
+   - 太离谱：×0.5 + 额外惩罚（H−3 / B+2 / 情绪−4）
+     太离谱 = 直接批评；健康事件冷处理；非健康事件送医 / 通宵陪护 */
+function judgeAction(ev, action, info) {
+  const tags = ev.def.tags || [];
+  if (action.role === info.role) return { kind: 'match', mul: 1.3, label: '✓ 对症 ×1.3 奖励', cls: 'ab-match' };
+  let absurd = false, why = '';
+  if (action.id === 'scold') { absurd = true; why = '直接批评'; }
+  else if (action.id === 'ignore' && tags.includes('健康')) { absurd = true; why = '健康事件冷处理'; }
+  else if (action.id === 'er' && !tags.includes('健康')) { absurd = true; why = '没病送急诊'; }
+  else if (action.id === 'allnight' && !tags.includes('健康')) { absurd = true; why = '没病通宵陪护'; }
+  if (absurd) return { kind: 'absurd', mul: 0.5, label: '✗ 太离谱 ×0.5', cls: 'ab-absurd', why };
+  return { kind: 'ok', mul: 1.0, label: '○ 也能过 ×1.0', cls: 'ab-ok' };
+}
+
 function computeAction(ev, action) {
   const tags = ev.def.tags;
   const mo = night.affixes.some(a => a.id === 'moon');
@@ -1032,27 +1049,27 @@ function computeAction(ev, action) {
   if (action.id === 'money' && (night.actionCounts.money || 0) >= 1) mult *= 0.5;
 
   const info = stepInfoOf(ev);
-  const match = action.role === info.role;
-  const sc = stageScale(info.total) * (match ? 1 : 0.4);
+  const jd = judgeAction(ev, action, info);
+  const match = jd.kind === 'match';
+  const baseSc = stageScale(info.total);
+  const goodMul = jd.mul; // 对症 1.3 / 可行 1.0 / 太离谱 0.5（只作用于正向收益）
   if (action.kind === 'event') {
     const cs = timeCostScale(info.total);
     sleep = sleep > 0 ? Math.max(4, Math.ceil(sleep * cs)) : 0;
     budget = budget > 0 ? Math.round(budget * cs) : budget;
   }
 
-  let dH = Math.round(action.dH * mult * (action.dH > 0 ? sc : 1));
+  let dH = Math.round(action.dH * mult * baseSc * (action.dH > 0 ? goodMul : 1));
   if (mo) dH = Math.round(dH * 1.2);
   let dB = action.dB;
-  dB = dB > 0 ? Math.max(1, Math.round(dB * sc)) : Math.round(dB * sc);
-  let dE = Math.round(action.dE * mult * (action.dE > 0 ? sc : 1));
+  if (dB < 0) dB = Math.round(dB * baseSc * goodMul);       // 降血压是好事：吃奖励
+  else if (dB > 0) dB = Math.max(1, Math.round(dB * baseSc)); // 升血压是坏事：不吃奖励、也不因离谱减半
+  let dE = Math.round(action.dE * mult * baseSc * (action.dE > 0 ? goodMul : 1));
   if (action.id === 'scold' && ev.memberUid && night.E[ev.memberUid] <= 38) dE -= 6;
+  if (jd.kind === 'absurd') { dH -= 3; dB += 2; dE -= 4; } // 太离谱：额外惩罚 H−3 / B+2 / 情绪−4
 
   let disabled = false, reason = '';
-  if (action.healthOnly && !tags.includes('健康')) { disabled = true; reason = '仅健康类事件适用'; }
-  if (action.allnightOnly) {
-    const mt = ev.memberUid ? memberByUid(ev.memberUid).type : '';
-    if (!(tags.includes('健康') && (mt === 'ELD-O' || mt === 'KID-B'))) { disabled = true; reason = '仅老人70后 / 婴儿的健康事件'; }
-  }
+  // 处置办法不再设适用性限制（任意动作都能选、都能推进）；只保留数量 / 资源限制
   if (!disabled && action.id === 'help' && (night.flags.helpUsed || 0) >= 1) { disabled = true; reason = '每夜限 1 次（已用）'; }
   if (!disabled && sleep > night.S) { disabled = true; reason = '睡眠不足'; }
   let overdraft = false;
@@ -1060,7 +1077,7 @@ function computeAction(ev, action) {
     if (action.id === 'er' && !night.flags.overdraftUsed) { overdraft = true; }
     else { disabled = true; reason = action.id === 'er' ? '预算不足（本夜透支已用）' : '预算不足'; }
   }
-  return { sleep, budget, dH, dB, dE, disabled, reason, overdraft, mult, match, sc, role: info.role };
+  return { sleep, budget, dH, dB, dE, disabled, reason, overdraft, mult, match, kind: jd.kind, judgeLabel: jd.label, judgeCls: jd.cls, absurdWhy: jd.why || '', sc: baseSc * goodMul, role: info.role };
 }
 function costText(sleep, budget) {
   const parts = [];
@@ -1172,12 +1189,13 @@ function openEventPanel(iid) {
     const c = computeAction(ev, a);
     const cost = c.overdraft ? `⏱ ${c.sleep}min · 透支` : costText(c.sleep, c.budget);
     const delta = deltaText(c.dH, c.dB, c.dE);
-    const badge = c.match ? `<span class="ab-match">✓ 当前阶段</span>` : `<span class="ab-miss">✗ 不对路 ×0.4</span>`;
+    const badge = `<span class="${c.judgeCls}">${c.judgeLabel}</span>`;
     const pvAttr = c.disabled ? '' : `data-preview-on="1" data-dh="${c.dH}" data-db="${c.dB}" data-ds="${-c.sleep}" data-dm="${-c.budget}"`;
-    return `<button class="act-btn ${c.match ? 'matching' : ''}" data-act="do-action" data-iid="${iid}" data-action="${a.id}" ${pvAttr} ${c.disabled ? 'disabled' : ''}>
+    const tipTxt = c.disabled ? '✖ ' + c.reason : (c.kind === 'absurd' ? `⚠ 太离谱（${esc(c.absurdWhy)}）：效果 ×0.5 + 额外 H−3 / B+2 / 情绪−4。` : a.tip);
+    return `<button class="act-btn ${c.kind === 'match' ? 'matching' : c.kind === 'absurd' ? 'absurd' : ''}" data-act="do-action" data-iid="${iid}" data-action="${a.id}" ${pvAttr} ${c.disabled ? 'disabled' : ''}>
       <span class="ab-emoji">${a.emoji}</span>
       <div><div class="ab-name">${a.name}${c.mult > 1.001 ? ` <span class="tiny" style="color:var(--gold)">×${Math.round(c.mult * 100) / 100}</span>` : ''} ${badge}</div>
-        <div class="ab-tip">${c.disabled ? '✖ ' + c.reason : a.tip}</div>
+        <div class="ab-tip">${tipTxt}</div>
         ${delta ? `<div class="ab-delta">${delta}</div>` : ''}</div>
       <div class="ab-cost"><b>${cost}</b></div>
     </button>`;
@@ -1223,9 +1241,9 @@ function openEventPanel(iid) {
   }
 
   const stepsHtml = `<div class="stage-box">
-    <div class="stage-title">当前阶段 ${info.idx + 1} / ${info.total}：${info.label}</div>
+    <div class="stage-title">第 ${info.idx + 1} / ${info.total} 步 · 推荐：${info.label} <span class="stage-free">任意方法都能过</span></div>
     <div class="stage-steps">${ev.steps.map((r, i) => `<span class="step-chip ${i < ev.stepIdx ? 'done' : i === ev.stepIdx ? 'now' : ''}">${i < ev.stepIdx ? '✓ ' : ''}${i + 1}. ${ROLE_LABELS[r] || r}</span>`).join('<span class="step-arrow">→</span>')}</div>
-    <div class="stage-hint">${info.hint}${info.total > 1 ? `　·　共 ${info.total} 步，每步效果 ×${stageScale(info.total)}` : ''}</div>
+    <div class="stage-hint">💡 随便选哪种方法都能推进 1 步（共 ${info.total} 步，每步效果 ×${stageScale(info.total)}）；选对「${info.label}」类动作 <b style="color:#9df5c4">×1.3 奖励</b>，太离谱 <b style="color:#ff9daa">×0.5 且额外受罚</b>。</div>
   </div>`;
 
   const metaChips = [
@@ -1320,23 +1338,6 @@ function doEventAction(iid, actionId) {
   const action = ACTIONS.find(a => a.id === actionId);
   if (!ev || !action) return;
 
-  if (action.id === 'ignore') {
-    night.actionCounts.ignore = (night.actionCounts.ignore || 0) + 1;
-    applyDeltas(ev, moonH(-4), 3, -8);
-    if (Math.random() < 0.3) {
-      ev.status = 'closed';
-      logLine(`冷处理「${ev.def.title}」：它自己消失了`);
-      toast('冷处理成功：这件事自己消失了', 'info');
-    } else {
-      ev.lv = Math.min(8, ev.lv + 1);
-      ev.expireAt = night.elapsed + Math.round(patienceOf(ev) * 0.7);
-      logLine(`冷处理「${ev.def.title}」：事情还在，Lv +1`);
-      toast('没躲过去：事情还在，Lv +1、时限刷新', 'bad');
-    }
-    afterEventChange(ev);
-    return;
-  }
-
   const c = computeAction(ev, action);
   if (c.disabled) { toast(c.reason || '现在不能这样做', 'bad'); return; }
 
@@ -1360,19 +1361,27 @@ function doEventAction(iid, actionId) {
   applyDeltas(ev, c.dH, c.dB, c.dE);
 
   const info = stepInfoOf(ev);
-  if (c.match) {
-    ev.stepIdx += 1;
-    if (ev.stepIdx >= ev.steps.length) {
-      ev.status = 'closed';
-      logLine(`处理「${ev.def.title}」→ ${action.name}（${info.total}/${info.total} 步完成，时间 −${c.sleep}min${c.budget > 0 ? `，预算 −¥${c.budget}` : ''}）`);
-      toast(`✅ 搞定「${ev.def.title}」！`, 'good', 2000);
-    } else {
-      logLine(`「${ev.def.title}」→ ${action.name}（阶段 ${ev.stepIdx}/${ev.steps.length} 完成）`);
-      toast(`✅ 阶段 ${ev.stepIdx}/${ev.steps.length} 完成 → 下一步：${ROLE_LABELS[ev.steps[ev.stepIdx]] || ''}`, 'info', 2200);
-    }
+  const kindTag = c.kind === 'match' ? '对症 ×1.3' : c.kind === 'absurd' ? '太离谱 ×0.5 + 惩罚' : '可行 ×1.0';
+  // 任意处置办法都能推进 1 步（只限制步数）；冷处理额外有 30% 概率让事件直接消失
+  const vanish = action.id === 'ignore' && Math.random() < 0.3;
+  if (vanish) {
+    ev.status = 'closed';
   } else {
-    logLine(`「${ev.def.title}」→ ${action.name}（不对路：效果 ×0.4，阶段未推进）`);
-    toast(`✗ 不对路：当前需要「${ROLE_LABELS[info.role]}」，效果 ×0.4 且阶段不推进`, 'bad', 2400);
+    ev.stepIdx += 1;
+    if (ev.stepIdx >= ev.steps.length) ev.status = 'closed';
+  }
+  if (vanish) {
+    logLine(`冷处理「${ev.def.title}」（${kindTag}）：它自己消失了`);
+    toast('🙈 冷处理成功：这件事自己消失了', c.kind === 'absurd' ? 'bad' : 'info', 2200);
+  } else if (ev.status === 'closed') {
+    logLine(`处理「${ev.def.title}」→ ${action.name}（${info.total}/${info.total} 步完成 · ${kindTag}，时间 −${c.sleep}min${c.budget > 0 ? `，预算 −¥${c.budget}` : ''}）`);
+    toast(c.kind === 'match' ? `✅ 对症解决「${ev.def.title}」！` : c.kind === 'absurd' ? `💥 太离谱，但也算把「${ev.def.title}」糊弄过去了` : `✅ 搞定「${ev.def.title}」！`, c.kind === 'absurd' ? 'bad' : 'good', 2100);
+  } else {
+    logLine(`「${ev.def.title}」→ ${action.name}（阶段 ${ev.stepIdx}/${ev.steps.length} 完成 · ${kindTag}）`);
+    const nextLab = ROLE_LABELS[ev.steps[ev.stepIdx]] || '';
+    if (c.kind === 'match') toast(`✅ 对症！推进到 ${ev.stepIdx}/${ev.steps.length}（×1.3 奖励）→ 下一步参考：${nextLab}`, 'good', 2200);
+    else if (c.kind === 'absurd') toast(`💥 太离谱（${c.absurdWhy}）：也能推进一步，但效果 ×0.5 且额外 H−3 / B+2 / 情绪−4`, 'bad', 2600);
+    else toast(`✅ ${action.name} 推进到 ${ev.stepIdx}/${ev.steps.length} → 下一步参考：${nextLab}`, 'info', 2200);
   }
   afterEventChange(ev);
 }
@@ -1568,56 +1577,90 @@ function finishNight(crash) {
   render();
 }
 
+/* 晚上成就 → 白天上班表现：让玩家看懂「昨晚怎么过 → 今天在公司什么样 → 工资怎么来」 */
+function dayStorySleep(raw) {
+  const s = Math.round(raw.S), txt = fmtSleep(s);
+  if (s >= 420) return { ico: '😄', mood: '神采奕奕', story: `昨晚睡了 ${txt}，一觉到天亮。早上自然醒、准点到工位，思路清爽，老板路过还夸你今天气色真好。` };
+  if (s >= 300) return { ico: '🙂', mood: '还算精神', story: `昨晚睡了 ${txt}，早上灌了杯美式勉强续命，开会时还能跟上节奏，没被点名。` };
+  if (s >= 240) return { ico: '😪', mood: '昏昏欲睡', story: `昨晚睡了 ${txt}。早上在工位打瞌睡，被老板撞见骂了两句。` };
+  return { ico: '🥱', mood: '严重缺觉', story: `昨晚只睡了 ${txt}。上午开会直接睡着，被老板当众点名批评，全组都看着你。` };
+}
+function dayStoryBP(raw) {
+  const b = raw.B;
+  if (b < 40) return { ico: '😌', mood: '心平气和', story: `昨晚血压到 ${b}，稳得很。今天开会全程和颜悦色，还主动表扬了下属。` };
+  if (b < 60) return { ico: '😤', mood: '忍住了', story: `昨晚血压到 ${b}，还可以——上午下属交了个烂方案，你忍住了，没有骂下属。` };
+  if (b < 75) return { ico: '😠', mood: '有点上火', story: `昨晚血压到 ${b}，有点上火——下属多解释了两句，你没忍住敲了桌子。` };
+  if (b < 85) return { ico: '🤬', mood: '一点就炸', story: `昨晚血压到 ${b}，脾气一点就着——在群里连发三条消息怼了合作方。` };
+  return { ico: '🤯', mood: '随时爆雷', story: `昨晚血压飙到 ${b}，头还是晕的——上午差点在工位摔杯子，被 HR 约去喝茶。` };
+}
+function dayStoryH(raw) {
+  const h = raw.H, hs = h >= 0 ? '+' + h : '' + h;
+  if (h >= 50) return { ico: '😆', mood: '心情大好', story: `昨晚家里其乐融融（和谐 ${hs}）。你带着好心情出门，客户都夸你今天特别好说话。` };
+  if (h >= 25) return { ico: '😊', mood: '心里踏实', story: `昨晚家里和和气气（和谐 ${hs}）。想到晚上回家有人等，干活都轻快了。` };
+  if (h >= 5) return { ico: '😐', mood: '还算平稳', story: `昨晚家里小磕小碰（和谐 ${hs}）。白天上班偶尔走神，想着家里那点事。` };
+  if (h >= -15) return { ico: '😔', mood: '心事重重', story: `昨晚家里闹了点不愉快（和谐 ${hs}）。你把心事带去了工位，同事都不敢大声说话。` };
+  return { ico: '😡', mood: '火气未消', story: `昨晚家里还压着火（和谐 ${hs}）。你满脑子都是家里的事，开会时差点接错了话。` };
+}
+function dayStoryBudget(raw) {
+  const m = Math.round(raw.M), max = raw.Mmax, ratio = max > 0 ? m / max : 0;
+  if (ratio >= 0.7) return { ico: '😋', mood: '手头宽裕', story: `昨晚预算还剩 ¥${m}（共 ¥${max}）。中午给自己加了个鸡腿，顺手请同事喝了杯咖啡。` };
+  if (ratio >= 0.4) return { ico: '🍜', mood: '精打细算', story: `昨晚预算花了不少，还剩 ¥${m}（共 ¥${max}）。今天午饭点个素面加卤蛋。` };
+  if (ratio >= 0.15) return { ico: '🥲', mood: '钱包吃紧', story: `昨晚预算只剩 ¥${m}（共 ¥${max}）。今天中午只能去食堂啃馒头。` };
+  return { ico: '🫠', mood: '身无分文', story: `昨晚预算见底了（¥${m} / ¥${max}）。今早连咖啡都没舍得买，靠公司免费速溶续命。` };
+}
+function dayStoryCards(r) {
+  if (!r.scores) return [];
+  const s = dayStorySleep(r.raw), bp = dayStoryBP(r.raw), hm = dayStoryH(r.raw), bd = dayStoryBudget(r.raw);
+  return [
+    { key: 'S', icon: '🛏', name: '精神（睡眠）', weight: '30%', score: Math.round(r.scores.S), bar: r.scores.S, color: 'var(--yellow)', title: `昨晚睡了 ${fmtSleep(Math.round(r.raw.S))}`, d: s },
+    { key: 'B', icon: '🩺', name: '脾气（血压）', weight: '20%', score: Math.round(r.scores.B), bar: r.scores.B, color: 'var(--blue)', title: `昨晚血压 ${r.raw.B}`, d: bp },
+    { key: 'H', icon: '🏠', name: '心态（和谐）', weight: '40%', score: Math.round(r.scores.H), bar: r.scores.H, color: 'var(--green)', title: `昨晚家庭和谐 ${r.raw.H >= 0 ? '+' : ''}${r.raw.H}`, d: hm },
+    { key: 'M', icon: '👛', name: '钱包（预算）', weight: '10%', score: Math.round(r.scores.M), bar: r.scores.M, color: 'var(--purple)', title: `昨晚预算剩 ¥${Math.round(r.raw.M)} / ¥${r.raw.Mmax}`, d: bd }
+  ];
+}
+
 function settleHTML() {
   const r = night.result;
   const raw = r.raw;
-  let scoresHtml = '';
-  if (r.scores) {
-    const rows = [
-      { n: '家庭和谐', v: r.scores.H, color: 'var(--green)', extra: 'H ' + (raw.H > 0 ? '+' : '') + raw.H },
-      { n: '睡眠得分', v: r.scores.S, color: 'var(--yellow)', extra: Math.round(raw.S) + ' min' },
-      { n: '血压得分', v: r.scores.B, color: 'var(--blue)', extra: 'B ' + raw.B },
-      { n: '预算得分', v: r.scores.M, color: 'var(--purple)', extra: '¥' + raw.M + '/' + raw.Mmax }
-    ];
-    scoresHtml = `<div class="score-rows">${rows.map(x => `<div class="score-row">
-        <span class="sr-name">${x.n}</span><span class="sr-val">${x.extra}</span>
-        <span class="sr-bar"><i style="width:${clamp(x.v, 0, 100)}%;background:${x.color}"></i></span>
-        <span class="sr-val" style="width:42px">${Math.round(x.v)} 分</span></div>`).join('')}</div>`;
-  } else {
-    scoresHtml = `<div class="score-rows">
-      <div class="score-row"><span class="sr-name">家庭和谐</span><span class="sr-val">H ${raw.H > 0 ? '+' : ''}${raw.H}</span></div>
-      <div class="score-row"><span class="sr-name">家长血压</span><span class="sr-val">B ${raw.B}</span></div>
-      <div class="score-row"><span class="sr-name">睡眠时长</span><span class="sr-val">${raw.S} min</span></div>
-      <div class="score-row"><span class="sr-name">家庭预算</span><span class="sr-val">¥${raw.M}</span></div></div>`;
-  }
+  const cards = dayStoryCards(r);
+  const storyHtml = cards.length ? `<div class="day-section-title">🕗 早上 8:30 · 你坐在工位上……</div>
+    <div class="day-cards">${cards.map(c => `<div class="day-card">
+      <div class="dc-head"><span class="dc-name">${c.icon} ${c.name} <span class="dc-mood">${c.d.ico} ${c.d.mood}</span></span><span class="dc-score">${c.score} 分 · 占工资 ${c.weight}</span></div>
+      <div class="dc-night">${esc(c.title)}</div>
+      <div class="dc-bar"><i style="width:${clamp(c.bar, 0, 100)}%;background:${c.color}"></i></div>
+      <div class="dc-story">${esc(c.d.story)}</div>
+    </div>`).join('')}</div>
+    <div class="day-link">↑ 昨晚的四个表现 → 今天上班的四个状态 → 按权重（和谐 40% / 睡眠 30% / 血压 20% / 预算 10%）换算成上方的「今日上班工资」。</div>` : '';
   let formulaHtml = '';
   if (!r.crash) {
     const b = r.breakdown;
     formulaHtml = `<div class="pay-formula">
-      基础收益 <b>¥${r.basePay}</b>（${r.gradeKey} 档） × 户型 <b>${b.houseMult.toFixed(2)}</b> × 车辆 <b>${b.carMult.toFixed(2)}</b> × 睡眠 <b>${b.sleepCoef.toFixed(2)}</b> × 词缀 <b>${b.affixCoef.toFixed(2)}</b> × 伴侣 <b>${b.partnerCoef.toFixed(2)}</b>${b.overdraft ? ` − 透支 <b>¥${b.overdraft}</b>` : ''} = <b>¥${r.income}</b>
+      上班工资算法：<b>¥${r.basePay}</b>（昨夜 ${r.gradeKey} 档日薪）× 住得舒服 <b>${b.houseMult.toFixed(2)}</b>（户型）× 有车 <b>${b.carMult.toFixed(2)}</b> × 没睡好扣钱 <b>${b.sleepCoef.toFixed(2)}</b> × 今日特殊 <b>${b.affixCoef.toFixed(2)}</b> × 伴侣帮忙 <b>${b.partnerCoef.toFixed(2)}</b>${b.overdraft ? ` − 透支 <b>¥${b.overdraft}</b>` : ''} = 今日到账 <b>¥${r.income}</b>
     </div>`;
   } else {
-    formulaHtml = `<div class="pay-formula">家长宕机：本夜固定补贴 <b>¥40</b>（不叠加睡眠 / 伴侣惩罚）。</div>`;
+    formulaHtml = `<div class="pay-formula">家长宕机：今天请病假，固定发 <b>¥40</b>「宕机补贴」（不叠加任何系数）。</div>`;
   }
+  const crashNote = r.crash ? `<div class="day-crash">💤 家长宕机！早上根本爬不起来，请了半天病假，被扣到只剩 ¥40 的「宕机补贴」。今天没什么上班状态可讲——今晚好好休息。</div>` : '';
   return `<div class="screen settle-screen">
-    <div class="settle-head"><div><div class="small muted">第 ${r.nightNo} 夜 · 清晨 06:00</div><h2 style="font-size:21px;font-weight:900">🧾 今日工资单</h2></div>
+    <div class="settle-head"><div><div class="small muted">第 ${r.nightNo} 夜 · 清晨 06:00</div><h2 style="font-size:22px;font-weight:900">☀️ 天亮了，该去上班了</h2><div class="small muted" style="margin-top:3px">昨晚的值班成绩，决定了你今天在公司的样子。</div></div>
       <button class="btn btn-ghost btn-small" data-act="show-rules">?</button></div>
     <div class="pay-card">
       <div class="row-between">
-        <div><div class="small muted">第 ${r.nightNo} 夜 评级</div><div style="font-size:18px;font-weight:900">${r.gradeName}</div>
-          ${r.total != null ? `<div class="muted small">总分 <b style="color:var(--gold);font-size:20px">${r.total}</b> / 100</div>` : `<div class="muted small">崩盘 · 提前收工</div>`}</div>
+        <div><div class="small muted">昨夜综合表现（第 ${r.nightNo} 夜）</div><div style="font-size:18px;font-weight:900">${r.gradeName}</div>
+          ${r.total != null ? `<div class="muted small">总分 <b style="color:var(--gold);font-size:20px">${r.total}</b> / 100</div>` : `<div class="muted small">崩盘 · 没撑到天亮</div>`}</div>
         <div class="grade-stamp ${r.crash ? 'crash' : ''}"><div class="gs-letter">${r.stamp}</div><div class="gs-sub">${r.crash ? '家长宕机' : GRADE_TABLE[r.gradeKey].label}</div></div>
       </div>
-      ${scoresHtml}
-      ${formulaHtml}
-      <div class="total-line"><span class="tl-label">本夜白天收益到账（累加到余额）</span><span class="tl-val">¥${r.income}</span></div>
+      <div class="total-line"><span class="tl-label">💼 今日上班工资到账</span><span class="tl-val">¥${r.income}</span></div>
       <div class="row-between" style="margin-top:6px"><span class="small muted">当前余额</span><span class="small" style="font-weight:800;color:var(--gold)">¥${save.meta.money}</span></div>
+      ${crashNote}
+      ${storyHtml}
+      ${formulaHtml}
       <div class="diary-box">${r.diary.map(l => '📔 ' + esc(l)).join('\n')}</div>
       <div class="next-night-note">${esc(r.nextNote)}</div>
     </div>
     <div class="settle-actions">
-      <button class="btn" data-act="share-image">🖼 保存工资单图片</button>
-      <button class="btn btn-primary" data-act="to-shop">🛒 去商店 →</button>
+      <button class="btn" data-act="share-image">🖼 保存今日工资单</button>
+      <button class="btn btn-primary" data-act="to-shop">🛒 下班顺路买点东西 →</button>
     </div>
   </div>`;
 }
@@ -1726,9 +1769,11 @@ function openRules() {
       <h4>多步骤事件（核心）</h4>
       <ul>
         <li>事件按 Lv 与<span class="k">房屋格数</span>拆成 1–4 个阶段（例如 Lv 高的小孩事件：先倾听 → 再讲道理 → 买礼物收尾）。</li>
-        <li>每次处置必须选<span class="k">对应当前阶段的方法</span>才推进阶段；选错方法：效果 ×0.4、消耗照付、阶段不推进。</li>
+        <li><span class="k">不限制处置办法，只限制步数</span>：任意动作都能推进 1 步（做满阶段数就算解决）；预算 / 睡眠不足或次数用完时才会置灰。</li>
+        <li><span class="k">对症有奖励</span>：选对当前阶段推荐类型（如「先倾听」配共情倾听）→ 效果 <span class="k">×1.3</span>。</li>
+        <li><span class="k">太离谱有惩罚</span>：直接批评；健康事件用冷处理；非健康事件送急诊 / 通宵陪护 → 效果 <span class="k">×0.5</span>，并额外 H−3 / B+2 / 情绪−4（仍算推进 1 步）。其余动作 ×1.0 正常结算。</li>
         <li>多步骤事件每一步的效果会按阶段系数（×0.65 / ×0.5 / ×0.42）分摊，别指望一步到位。</li>
-        <li>处置面板顶部固定悬浮四数值条；把鼠标悬停 / 焦点移到某个动作上，会<span class="k">闪烁预览</span>该动作对 H / B / 睡眠 / 预算的影响。</li>
+        <li>处置面板顶部固定悬浮四数值条；悬停 / 聚焦动作时，<span class="k">只有量条上「会变化的那一段」闪烁</span>（利好绿 / 变差红），文字与数值静态显示。</li>
       </ul>
       <h4>四指标</h4>
       <ul>
@@ -1743,8 +1788,9 @@ function openRules() {
         <li><span class="k">有伴侣</span>：可选老婆 / 老公 / 伴侣（不限性别）；每夜 1 次「顶班」：不耗时间，成功率按 Lv，成功完成当前阶段，当夜收益 ×0.90。</li>
         <li><span class="k">单身家长</span>：睡眠上限 +30min、预算 +20；每夜 1 次「独当一面」：100% 完成当前阶段，血压 +6+Lv、情绪 −3。</li>
       </ul>
-      <h4>评分 → 工资</h4>
+      <h4>评分 → 上班工资</h4>
       <div>总分 = 0.40×H分 + 0.30×S分 + 0.20×B分 + 0.10×M分；S≥90 / A 80–89 / B 65–79 / C 50–64 / D&lt;50。<br>
+      天亮后这些分数会变成你今天上班的状态：睡得好精神好、血压低头脑清醒、家里和谐心态稳、预算有余中午加鸡腿——状态越好，老板开的今日工资越高。<br>
       工资 = 基础（S 600 / A 450 / B 320 / C 180 / D 80）× 户型（1.00 / 1.10 / 1.15 / 1.20）× 车辆 × 睡眠系数 × 词缀 × 伴侣系数 − 透支。</div>
       <h4>换房与难度</h4>
       <div>5 格（一居）→ 6 格（两居）→ 7 格（两居·大）→ 8 格（三居）：预算 200→220→240→260（三居客房再 +10）、收益 1.00→1.10→1.15→1.20、携带槽 2→3→3→4；同时事件阶段数随房屋格数增加（最多 4 步）、高阶房屋事件 Lv +1。越大的家，事越多越复杂。</div>
@@ -1768,9 +1814,9 @@ function makeShareImage() {
   ctx.fillStyle = '#ffd166'; ctx.font = '900 56px "Microsoft YaHei", sans-serif';
   ctx.fillText('扎啤家庭', 54, 106);
   ctx.fillStyle = '#cfe0ff'; ctx.font = '700 24px "Microsoft YaHei", sans-serif';
-  ctx.fillText('今晚，你是这个家的一家主君 / 当家主母', 56, 144);
+  ctx.fillText('天亮了，该去上班了', 56, 144);
   ctx.fillStyle = '#93a4cc'; ctx.font = '20px "Microsoft YaHei", sans-serif';
-  ctx.fillText(`第 ${r.nightNo} 夜 · 今日工资单`, 56, 196);
+  ctx.fillText(`第 ${r.nightNo} 夜 · 昨夜值班 → 今日上班`, 56, 196);
 
   ctx.beginPath(); ctx.arc(576, 118, 66, 0, Math.PI * 2);
   ctx.strokeStyle = r.crash ? '#ff5566' : '#ffd166'; ctx.lineWidth = 6; ctx.stroke();
@@ -1798,10 +1844,11 @@ function makeShareImage() {
     ctx.fillText('家长宕机 · 提前收工', 60, y + 10); y += 80;
   }
   ctx.fillStyle = '#9df5c4'; ctx.font = '900 46px "Microsoft YaHei", sans-serif';
-  ctx.fillText(`今日到账 ¥${r.income}`, 60, y + 20); y += 64;
+  ctx.fillText(`今日上班工资 ¥${r.income}`, 60, y + 20); y += 64;
 
   ctx.font = '21px "Microsoft YaHei", sans-serif';
-  const diaryText = r.diary.slice(0, 3).join('  ');
+  const shareCards = dayStoryCards(r);
+  const diaryText = shareCards.length ? shareCards.map(c => c.d.story).join(' ') : r.diary.slice(0, 3).join('  ');
   const dLines = wrapCanvasText(ctx, diaryText, W - 104 - 40);
   const shown = dLines.slice(0, 6);
   if (dLines.length > 6 && shown.length) shown[shown.length - 1] = shown[shown.length - 1].slice(0, -1) + '…';
@@ -1812,13 +1859,13 @@ function makeShareImage() {
   y += boxH + 36;
 
   ctx.fillStyle = '#93a4cc'; ctx.font = '20px "Microsoft YaHei", sans-serif';
-  ctx.fillText('从 22:00 到 06:00，接住每个房间依次发生的突发状况。', 56, Math.min(y + 6, H - 78));
+  ctx.fillText('昨晚的值班成绩，决定了今天上班的状态与工资。', 56, Math.min(y + 6, H - 78));
   ctx.fillStyle = '#64739b'; ctx.font = '18px "Microsoft YaHei", sans-serif';
-  ctx.fillText('扎啤家庭 Demo v0.1 · 美术参考「扎啤医院」系列 · 虚构剧情', 56, H - 46);
+  ctx.fillText('扎啤家庭 Demo v2.2 · 美术参考「扎啤医院」系列 · 虚构剧情', 56, H - 46);
 
   const url = c.toDataURL('image/png');
-  openModal(`<div class="modal-header"><div class="modal-title">🖼 工资单分享图</div><button class="modal-close" data-act="close-modal">✕</button></div>
-    <div style="text-align:center"><img src="${url}" alt="工资单分享图" style="width:100%;border-radius:12px;border:1px solid var(--line)"/>
+  openModal(`<div class="modal-header"><div class="modal-title">🖼 今日工资单分享图</div><button class="modal-close" data-act="close-modal">✕</button></div>
+    <div style="text-align:center"><img src="${url}" alt="今日工资单分享图" style="width:100%;border-radius:12px;border:1px solid var(--line)"/>
     <div style="margin-top:10px"><a class="btn btn-primary" download="zhapi-family-night-${r.nightNo}.png" href="${url}">下载 PNG</a></div>
     <div class="muted tiny" style="margin-top:6px">也可以长按图片保存</div></div>`);
 }
