@@ -20,56 +20,152 @@ function fmtClock(elapsed) {
 }
 function fmtRemain(min) { const m = Math.max(0, Math.ceil(min)); return Math.floor(m / 60) + 'h' + pad2(Math.round(m % 60)) + 'm'; }
 
-/* ================= 脸谱 SVG ================= */
-const FACE_PAL = [
-  { bg: '#38e08a', br: '#11965a', ink: '#083a20' },
-  { bg: '#ffd43b', br: '#c49000', ink: '#4a3400' },
-  { bg: '#ff9f1c', br: '#b85f00', ink: '#4a2600' },
-  { bg: '#9b8cf5', br: '#5843c4', ink: '#221a52' },
-  { bg: '#ff5566', br: '#b22436', ink: '#480b14' },
-  { bg: '#8f7bd8', br: '#4b3b8c', ink: '#1f1645' }
+/* ================= 扎啤医院 · 几何冲刺难度脸（自绘 SVG） ================= */
+const DIFFICULTY_FACES = [
+  { key: 'auto',   en: 'AUTO',   cn: '自动', color: '#ffcf33', desc: '自动档 · 稳如机器人' },
+  { key: 'easy',   en: 'EASY',   cn: '轻松', color: '#38c8ff', desc: '轻松 · 笑出声' },
+  { key: 'normal', en: 'NORMAL', cn: '普通', color: '#4be25c', desc: '普通 · 还算平稳' },
+  { key: 'hard',   en: 'HARD',   cn: '困难', color: '#ffd23f', desc: '困难 · 愁眉苦脸' },
+  { key: 'harder', en: 'HARDER', cn: '更难', color: '#ff7a2f', desc: '更难 · 火气上来了' },
+  { key: 'insane', en: 'INSANE', cn: '疯狂', color: '#ff5be0', desc: '疯狂 · 快压不住了' },
+  { key: 'demon',  en: 'DEMON',  cn: '恶魔', color: '#ff3b4d', desc: '恶魔 · 全家炸锅' }
 ];
+/* 整体和谐度 6 档 → EASY → DEMON；成员情绪 5 档 → EASY / HARD / HARDER / INSANE / DEMON */
+const OVERALL_FACE_KEYS = ['easy', 'normal', 'hard', 'harder', 'insane', 'demon'];
+const MEMBER_FACE_KEYS = ['easy', 'hard', 'harder', 'insane', 'demon'];
+let faceGradSeq = 0;
+function faceKeyOf(stage) {
+  if (typeof stage === 'string') return DIFFICULTY_FACES.some(f => f.key === stage) ? stage : 'easy';
+  return OVERALL_FACE_KEYS[clamp(Math.round(stage) || 0, 0, 5)];
+}
+function faceMeta(stage) {
+  const key = faceKeyOf(stage);
+  return DIFFICULTY_FACES.find(f => f.key === key) || DIFFICULTY_FACES[1];
+}
+function faceEn(stage) { return faceMeta(stage).en; }
+function faceLabel(stage) { const m = faceMeta(stage); return m.en + ' · ' + m.cn; }
+function faceStarSVG() {
+  return `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.6l2.5 5.4 5.9.7-4.4 4 1.2 5.8L10 14.7l-5.2 2.8 1.2-5.8-4.4-4 5.9-.7z" fill="#ffd43b" stroke="#111418" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
 function faceSVG(stage) {
-  const p = FACE_PAL[clamp(stage, 0, 5)];
-  let features = '';
-  if (stage === 0) {
-    features = `<circle cx="23" cy="27" r="3.4" fill="${p.ink}"/><circle cx="41" cy="27" r="3.4" fill="${p.ink}"/>
-      <path d="M20 37 Q32 48 44 37" fill="none" stroke="${p.ink}" stroke-width="3.4" stroke-linecap="round"/>`;
-  } else if (stage === 1) {
-    features = `<path d="M16 21 L26 25" stroke="${p.ink}" stroke-width="3" stroke-linecap="round"/><path d="M48 21 L38 25" stroke="${p.ink}" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="23" cy="29" r="3.2" fill="${p.ink}"/><circle cx="41" cy="29" r="3.2" fill="${p.ink}"/>
-      <path d="M24 44 Q32 38 40 44" fill="none" stroke="${p.ink}" stroke-width="3.2" stroke-linecap="round"/>
-      <path d="M47 34 q3 5 0 7 q-3 -2 0 -7z" fill="#8fe0ff"/>`;
-  } else if (stage === 2) {
-    features = `<path d="M15 22 L27 28" stroke="${p.ink}" stroke-width="3.2" stroke-linecap="round"/><path d="M49 22 L37 28" stroke="${p.ink}" stroke-width="3.2" stroke-linecap="round"/>
-      <circle cx="23" cy="30" r="3.2" fill="${p.ink}"/><circle cx="41" cy="30" r="3.2" fill="${p.ink}"/>
-      <path d="M22 43 L27 39 L32 43 L37 39 L42 43" fill="none" stroke="${p.ink}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M8 12 L12 6 L15 12" fill="none" stroke="${p.ink}" stroke-width="2.5" stroke-linecap="round"/><path d="M56 12 L52 6 L49 12" fill="none" stroke="${p.ink}" stroke-width="2.5" stroke-linecap="round"/>`;
-  } else if (stage === 3) {
-    features = `<path d="M17 26 L28 26" stroke="${p.ink}" stroke-width="3.4" stroke-linecap="round"/><path d="M36 26 L47 26" stroke="${p.ink}" stroke-width="3.4" stroke-linecap="round"/>
-      <circle cx="26" cy="30" r="2.4" fill="${p.ink}"/><circle cx="42" cy="30" r="2.4" fill="${p.ink}"/>
-      <path d="M24 42 L40 42" stroke="${p.ink}" stroke-width="3.2" stroke-linecap="round"/>`;
-  } else if (stage === 4) {
-    features = `<path d="M14 20 L27 27" stroke="${p.ink}" stroke-width="3.6" stroke-linecap="round"/><path d="M50 20 L37 27" stroke="${p.ink}" stroke-width="3.6" stroke-linecap="round"/>
-      <circle cx="23" cy="31" r="5.4" fill="#fff"/><circle cx="41" cy="31" r="5.4" fill="#fff"/>
-      <circle cx="24" cy="32" r="2.6" fill="${p.ink}"/><circle cx="40" cy="32" r="2.6" fill="${p.ink}"/>
-      <ellipse cx="32" cy="44" rx="9" ry="6" fill="#3a0a10"/>
-      <path d="M8 10 q4 2 3 7" fill="none" stroke="${p.ink}" stroke-width="2.4" stroke-linecap="round"/><path d="M56 10 q-4 2 -3 7" fill="none" stroke="${p.ink}" stroke-width="2.4" stroke-linecap="round"/>`;
+  const meta = faceMeta(stage);
+  const key = meta.key;
+  const gid = 'fg' + (++faceGradSeq);
+  const grad = {
+    auto:   ['#fff06a', '#ffb62c', '#ff7d1c'],
+    easy:   ['#5ce4ff', '#1aa2ff', '#0a64e0'],
+    normal: ['#72f562', '#22c63f', '#0b8c24'],
+    hard:   ['#fff168', '#ffc12e', '#ff851a'],
+    harder: ['#ffb23a', '#ff6a28', '#ff2537'],
+    insane: ['#ff9bf1', '#ff42d8', '#d900b5'],
+    demon:  ['#ff5964', '#e0162c', '#9d0014']
+  }[key];
+  const O = '#111418';
+  const defs = `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0" stop-color="${grad[0]}"/><stop offset=".55" stop-color="${grad[1]}"/><stop offset="1" stop-color="${grad[2]}"/>` +
+    `</linearGradient></defs>`;
+  let back = '', front = '';
+  if (key === 'auto') {
+    front = `<line x1="32" y1="5.5" x2="32" y2="58.5" stroke="${O}" stroke-width="2.2"/>
+      <circle cx="23" cy="14.8" r="1.7" fill="${O}"/><circle cx="41" cy="14.8" r="1.7" fill="${O}"/>
+      <circle cx="23" cy="49.2" r="1.7" fill="${O}"/><circle cx="41" cy="49.2" r="1.7" fill="${O}"/>
+      <circle cx="21.5" cy="31" r="8.2" fill="#063d86"/><circle cx="21.5" cy="31" r="5.5" fill="#27c9ff"/><circle cx="19.4" cy="28.8" r="1.7" fill="#d7f8ff"/>
+      <circle cx="42.5" cy="31" r="8.2" fill="#063d86"/><circle cx="42.5" cy="31" r="5.5" fill="#27c9ff"/><circle cx="40.4" cy="28.8" r="1.7" fill="#d7f8ff"/>`;
+  } else if (key === 'easy') {
+    front = `<path d="M17.5 17.8 Q22.5 14 28 16.8" fill="none" stroke="${O}" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M46.5 17.8 Q41.5 14 36 16.8" fill="none" stroke="${O}" stroke-width="2.6" stroke-linecap="round"/>
+      <ellipse cx="23.6" cy="25.8" rx="4.5" ry="5.3" fill="${O}"/><circle cx="22" cy="23.8" r="1.6" fill="#fff"/>
+      <ellipse cx="40.4" cy="25.8" rx="4.5" ry="5.3" fill="${O}"/><circle cx="38.8" cy="23.8" r="1.6" fill="#fff"/>
+      <path d="M10.5 32.5 Q32 27 53.5 32.5 Q52.5 54 32 55.2 Q11.5 54 10.5 32.5 Z" fill="#520a21" stroke="${O}" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M21.5 50.5 Q32 42.5 42.5 50.5 Q38 54.6 32 55.2 Q26 54.6 21.5 50.5 Z" fill="#ff4f9e"/>`;
+  } else if (key === 'normal') {
+    front = `<path d="M16.8 16.2 Q22 12.8 27.8 15.6" fill="none" stroke="${O}" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M47.2 16.2 Q42 12.8 36.2 15.6" fill="none" stroke="${O}" stroke-width="2.6" stroke-linecap="round"/>
+      <circle cx="23.5" cy="24" r="4.2" fill="${O}"/><circle cx="21.8" cy="22.2" r="1.5" fill="#fff"/>
+      <circle cx="40.5" cy="24" r="4.2" fill="${O}"/><circle cx="38.8" cy="22.2" r="1.5" fill="#fff"/>
+      <path d="M9.8 31 Q32 53.5 54.2 31" fill="none" stroke="${O}" stroke-width="3.8" stroke-linecap="round"/>`;
+  } else if (key === 'hard') {
+    front = `<path d="M16.5 19.6 Q22 15.4 29 16.6" fill="none" stroke="${O}" stroke-width="2.9" stroke-linecap="round"/>
+      <path d="M47.5 19.6 Q42 15.4 35 16.6" fill="none" stroke="${O}" stroke-width="2.9" stroke-linecap="round"/>
+      <circle cx="23.8" cy="28.2" r="3.8" fill="${O}"/><circle cx="22.2" cy="26.6" r="1.4" fill="#fff"/>
+      <circle cx="40.2" cy="28.2" r="3.8" fill="${O}"/><circle cx="38.6" cy="26.6" r="1.4" fill="#fff"/>
+      <line x1="26.4" y1="44.5" x2="37.6" y2="44.5" stroke="${O}" stroke-width="3.6" stroke-linecap="round"/>`;
+  } else if (key === 'harder') {
+    front = `<path d="M14 17.5 L29.5 24.2" stroke="${O}" stroke-width="3.6" stroke-linecap="round"/>
+      <path d="M50 17.5 L34.5 24.2" stroke="${O}" stroke-width="3.6" stroke-linecap="round"/>
+      <circle cx="23.8" cy="29.2" r="3.7" fill="${O}"/><circle cx="22.2" cy="27.6" r="1.4" fill="#fff"/>
+      <circle cx="40.2" cy="29.2" r="3.7" fill="${O}"/><circle cx="38.6" cy="27.6" r="1.4" fill="#fff"/>
+      <path d="M19.5 46 Q32 35.8 44.5 46" fill="none" stroke="${O}" stroke-width="3.8" stroke-linecap="round"/>`;
+  } else if (key === 'insane') {
+    front = `<path d="M11 8 L28 18.5" stroke="${O}" stroke-width="3.8" stroke-linecap="round"/>
+      <path d="M53 8 L36 18.5" stroke="${O}" stroke-width="3.8" stroke-linecap="round"/>
+      <circle cx="24" cy="28.2" r="3.4" fill="${O}"/><circle cx="22.5" cy="26.8" r="1.3" fill="#fff"/>
+      <circle cx="40" cy="28.2" r="3.4" fill="${O}"/><circle cx="38.5" cy="26.8" r="1.3" fill="#fff"/>
+      <path d="M12 36.5 Q32 30.2 52 36.5 Q49.5 56.5 32 57.4 Q14.5 56.5 12 36.5 Z" fill="#47081d" stroke="${O}" stroke-width="3" stroke-linejoin="round"/>
+      <ellipse cx="32" cy="52.6" rx="8.4" ry="3.5" fill="#ff4f9e"/>`;
   } else {
-    features = `<path d="M18 23 L27 32 M27 23 L18 32" stroke="${p.ink}" stroke-width="3.4" stroke-linecap="round"/>
-      <path d="M37 23 L46 32 M46 23 L37 32" stroke="${p.ink}" stroke-width="3.4" stroke-linecap="round"/>
-      <path d="M22 43 Q27 38 32 43 Q37 48 42 43" fill="none" stroke="${p.ink}" stroke-width="3.2" stroke-linecap="round"/>
-      <path d="M52 20 q3 5 0 8 q-3 -3 0 -8z" fill="#8fe0ff"/>`;
+    back = `<path d="M21.5 11.5 Q12.5 9.5 8.8 2 Q18 2.8 26.5 8 Z" fill="#f2f5fb" stroke="${O}" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M42.5 11.5 Q51.5 9.5 55.2 2 Q46 2.8 37.5 8 Z" fill="#f2f5fb" stroke="${O}" stroke-width="3" stroke-linejoin="round"/>`;
+    front = `<path d="M13 21.2 Q22 20.5 30.5 26.2" fill="none" stroke="${O}" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M51 21.2 Q42 20.5 33.5 26.2" fill="none" stroke="${O}" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M16.5 23.8 L30 27.6 Q29.2 34.2 21.5 34 Q17 33.4 15.8 28.4 Z" fill="#2bff3e" stroke="${O}" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M47.5 23.8 L34 27.6 Q34.8 34.2 42.5 34 Q47 33.4 48.2 28.4 Z" fill="#2bff3e" stroke="${O}" stroke-width="2.4" stroke-linejoin="round"/>
+      <circle cx="21.5" cy="29" r="1.4" fill="#eaffd9"/><circle cx="42.5" cy="29" r="1.4" fill="#eaffd9"/>
+      <rect x="16.5" y="39.5" width="31" height="12.5" rx="4.5" fill="#ffffff" stroke="${O}" stroke-width="3"/>
+      <line x1="18" y1="46" x2="46" y2="46" stroke="${O}" stroke-width="2"/>
+      <line x1="24" y1="41" x2="24" y2="51" stroke="${O}" stroke-width="2"/><line x1="31" y1="41" x2="31" y2="51" stroke="${O}" stroke-width="2"/><line x1="38" y1="41" x2="38" y2="51" stroke="${O}" stroke-width="2"/>
+      <path d="M19 52.5 Q32 56.5 45 52.5" fill="none" stroke="#7f0012" stroke-width="3" stroke-linecap="round"/>`;
   }
-  return `<svg class="face-svg" viewBox="0 0 64 64" aria-hidden="true">
-    <circle cx="32" cy="32" r="29" fill="${p.bg}" stroke="${p.br}" stroke-width="3.5"/>
-    ${features}
-  </svg>`;
+  return `<svg class="face-svg face-${key}" viewBox="0 0 64 64" aria-hidden="true">${defs}${back}<circle cx="32" cy="32" r="28.5" fill="url(#${gid})" stroke="${O}" stroke-width="3.2"/>${front}</svg>`;
+}
+function faceChartHTML() {
+  return `<div class="face-chart">${DIFFICULTY_FACES.map(f => `<div class="fc-item">
+    <div class="fc-face">${faceSVG(f.key)}</div>
+    <div class="fc-en" style="color:${f.color}">${f.en}</div>
+    <div class="fc-cn">${f.cn}</div>
+  </div>`).join('')}</div>`;
 }
 function memberFaceStage(e) { if (e >= 50) return 0; if (e >= 39) return 1; if (e >= 25) return 2; if (e >= 10) return 3; return 4; }
 function overallFaceStage(h) { if (h >= 30) return 0; if (h >= 10) return 1; if (h >= -9) return 2; if (h >= -29) return 3; if (h >= -49) return 4; return 5; }
 const MEMBER_STATES = ['平静', '委屈', '炸毛', '冷战', '暴走'];
 const OVERALL_STATES = ['平静', '疑惑', '焦虑', '生气', '爆发', '崩溃'];
+
+/* ---------- 音频桥接：难度脸 ↔ 音乐 / 音效 ---------- */
+function audioDir() { return (typeof window !== 'undefined' && window.AudioDirector) ? window.AudioDirector : null; }
+function sfx(name) { const a = audioDir(); if (a) a.playSfx(name); }
+function nightMusicScene() {
+  if (!night) return 'night';
+  if (overallFaceStage(night.H) >= 4) return 'hot'; // 整体到达 INSANE / DEMON
+  if (save && save.setup && save.setup.members.some(m => memberFaceStage(night.E[m.uid] == null ? 50 : night.E[m.uid]) === 4)) return 'hot'; // 有成员进入 DEMON（暴走）
+  return 'night';
+}
+function syncAudioScene() {
+  const a = audioDir();
+  if (!a) return;
+  a.setScene(screen === 'night' ? nightMusicScene() : ((screen === 'settle' || screen === 'shop') ? 'morning' : 'night'));
+}
+function captureFaces() {
+  const mem = {};
+  if (night && night.E) Object.keys(night.E).forEach(uid => { mem[uid] = memberFaceStage(night.E[uid]); });
+  return { ov: night ? overallFaceStage(night.H) : 0, mem };
+}
+/* 比较操作前后的难度脸：升级播「不妙」、降级播「松口气」，返回 up/down/null */
+function notifyFaceChange(before) {
+  if (!night || !before) return null;
+  const ovNow = overallFaceStage(night.H);
+  let up = ovNow > before.ov, down = ovNow < before.ov;
+  Object.keys(night.E).forEach(uid => {
+    const old = before.mem[uid];
+    if (old == null) return;
+    const cur = memberFaceStage(night.E[uid]);
+    if (cur > old) up = true;
+    if (cur < old) down = true;
+  });
+  if (!up && !down) return null;
+  const dir = up ? 'up' : 'down';
+  sfx(up ? 'faceUp' : 'faceDown');
+  return dir;
+}
 
 /* ================= 常量 ================= */
 const SAVE_KEY = 'zhapi_family_demo_v1';
@@ -183,6 +279,7 @@ function render() {
   else if (screen === 'night') { root.innerHTML = nightHTML(); updateClockUI(); }
   else if (screen === 'settle') root.innerHTML = settleHTML();
   else if (screen === 'shop') root.innerHTML = shopHTML();
+  syncAudioScene();
 }
 
 /* ================= 标题页 ================= */
@@ -190,9 +287,9 @@ function titleHTML() {
   const hasSave = !!(save && save.setup);
   const meta = save ? save.meta : null;
   return `<div class="screen title-screen">
-    <div class="title-kicker">DEMO v2.2 · 美术参考「扎啤医院」系列</div>
+    <div class="title-kicker">DEMO v2.4 · 美术参考「扎啤医院」系列 · 难度脸 × 极简自作曲</div>
     <div class="title-hero">
-      <div class="title-face">${faceSVG(4)}</div>
+      <div class="title-face">${faceSVG('demon')}<span class="face-pill demon">DEMON</span></div>
       <div class="logo-title">扎啤家庭</div>
       <div class="logo-sub">今晚，你是这个家的<span>一家主君 / 当家主母</span></div>
     </div>
@@ -204,7 +301,7 @@ function titleHTML() {
       ${hasSave ? `<button class="btn btn-ghost btn-small" data-act="reset-save">重置存档</button>` : ''}
     </div>
     ${hasSave ? `<div class="save-brief">存档：${esc(save.setup.templateName)} · ${structureLabel(save.setup)} · ${HOUSE_LABELS[houseTierOf(meta) - 1]} · 余额 ¥${meta.money} · 已过 ${meta.totalNights} 夜</div>` : ''}
-    <div class="title-foot">Demo 体验加速数值 · 视觉自绘 · 虚构家庭剧情，不构成医疗 / 育儿建议</div>
+    <div class="title-foot">Demo 体验加速数值 · 难度脸自绘 × 极简自作曲 · 虚构家庭剧情，不构成医疗 / 育儿建议</div>
   </div>`;
 }
 
@@ -462,12 +559,13 @@ function roomCellHTML(idx) {
   const main = mems[0];
   const e0 = main ? night.E[main.uid] : 50;
   const stg = memberFaceStage(e0);
+  const fkey = MEMBER_FACE_KEYS[stg];
   const emojis = mems.map(m => MEMBER_TYPES[m.type].emoji).join('');
   const names = mems.map(m => m.name).join('、');
   const faceBox = main
-    ? `<div class="room-face">${faceSVG(stg)}</div>`
+    ? `<div class="room-face" title="情绪难度脸：${faceLabel(fkey)}">${faceSVG(fkey)}</div>`
     : `<div class="room-face" style="display:flex;align-items:center;justify-content:center;font-size:26px">🏠</div>`;
-  const stateLine = main ? `${MEMBER_STATES[stg]}${ev && ev.timeouts ? ' · 已超时×' + ev.timeouts : ''}` : '房屋事件';
+  const stateLine = main ? `${MEMBER_STATES[stg]} · ${faceEn(fkey)}${ev && ev.timeouts ? ' · 超时×' + ev.timeouts : ''}` : '房屋事件';
   let evBlock = `<div class="room-calm">平静 · 没有动静</div>`;
   if (ev) {
     const info = stepInfoOf(ev);
@@ -505,6 +603,8 @@ function extraRoomCellHTML(idx) {
 function nightHTML() {
   const N = night;
   const ovStg = overallFaceStage(N.H);
+  const ovKey = OVERALL_FACE_KEYS[ovStg];
+  const ovMeta = faceMeta(ovKey);
   const act = activeEvents();
   const tier = houseTierOf(save.meta);
   const affixChips = [
@@ -541,7 +641,7 @@ function nightHTML() {
 
     <div class="hud">
       <div class="stat h"><div class="st-label">家庭和谐</div><div class="st-val">${N.H > 0 ? '+' : ''}${N.H}</div>
-        <div class="st-bar"><i style="width:${clamp((N.H + 100) / 2, 0, 100)}%"></i></div><div class="hud-face">${faceSVG(ovStg)}</div></div>
+        <div class="st-bar"><i style="width:${clamp((N.H + 100) / 2, 0, 100)}%"></i></div><div class="hud-face" title="家庭难度脸：${faceLabel(ovKey)}（${ovMeta.desc}）">${faceSVG(ovKey)}</div></div>
       <div class="stat b ${N.B >= 85 ? 'danger' : ''}"><div class="st-label">家长血压</div><div class="st-val">${N.B}</div>
         <div class="st-bar"><i style="width:${clamp(N.B, 0, 100)}%"></i></div></div>
       <div class="stat s"><div class="st-label">睡眠时长</div><div class="st-val">${Math.round(N.S)}<small>/${N.Smax}</small></div>
@@ -550,7 +650,7 @@ function nightHTML() {
         <div class="st-bar"><i style="width:${clamp(N.M / N.Mmax * 100, 0, 100)}%"></i></div></div>
     </div>
 
-    <div class="status-row">${statusChips()}<span class="paused-hint ${N.tutorial ? 'tut-paused' : ''}">${N.tutorial ? '⏸ 教学夜 · 时间快进' : '⏰ 时间正在流逝'}</span></div>
+    <div class="status-row">${statusChips()}<span class="diff-chip diff-${ovKey}" title="家庭难度脸：${faceLabel(ovKey)}（${ovMeta.desc}）"><span class="dc-face">${faceSVG(ovKey)}</span><b style="color:${ovMeta.color}">${ovMeta.en}</b><span>${ovMeta.cn}</span></span><span class="paused-hint ${N.tutorial ? 'tut-paused' : ''}">${N.tutorial ? '⏸ 教学夜 · 时间快进' : '⏰ 时间正在流逝'}</span></div>
 
     <div class="grid">${cells}</div>
 
@@ -729,6 +829,7 @@ function spawnDue() {
   }
   if (names.length) {
     toast('🔔 新事件：' + names.join('、'), 'info', 2400);
+    sfx('spawn');
     updateMomForecast();
   }
   return names.length > 0;
@@ -791,6 +892,7 @@ function addEvent(defId, opts) {
 }
 function timeoutEvent(ev) {
   const N = night;
+  const fsnap = captureFaces();
   ev.timeouts = (ev.timeouts || 0) + 1;
   const idx = Math.min(ev.timeouts, 3);
   const hLoss = [3, 5, 8][idx - 1], bGain = [4, 6, 10][idx - 1];
@@ -817,6 +919,8 @@ function timeoutEvent(ev) {
     logLine(`「${ev.def.title}」第 3 次超时 → 家庭危机！和谐 −${hLoss}、血压 +${bGain}、睡眠 −25min、情绪触底`);
   }
   toast(`⏰ 超时：${esc(ev.def.title)} → 和谐 −${hLoss}、血压 +${bGain}、睡眠 −25min${ev.timeouts === 3 ? '，全家炸锅！' : '，Lv +' + (ev.timeouts === 1 ? 1 : 2)}`, 'bad', 2400);
+  const fc = notifyFaceChange(fsnap);
+  if (!fc) sfx('absurd');
 }
 function dawnEnd() {
   if (!night || night.done) return;
@@ -851,7 +955,7 @@ function tutBannerHTML() {
   else if (done === 0) sub = '准备开始 · 共 3 件';
   else if (done < 3) sub = `已完成 ${done} / 3 件`;
   else sub = '全部完成 · 去结算';
-  return `<div class="tut-banner"><span class="tb-em">🎓</span><span>教学夜 · 时间快进引导</span><span class="tb-sub">${sub}</span></div>`;
+  return `<div class="tut-banner"><span class="tb-face" title="AUTO · 自动档（教学夜时间快进）">${faceSVG('auto')}</span><span>教学夜 · 时间快进引导</span><span class="tb-sub">${sub}</span></div>`;
 }
 function tutorialCoachHTML() {
   const t = night.tut;
@@ -873,6 +977,7 @@ function tutorialCoachHTML() {
       <div class="tut-coach-lead">不用干等：时间由你按「快进」跳过。用 <b>3 件不同难度、不同类型的事件</b>带你学会全部操作。</div>
       <div class="tut-legend">
         <div class="tut-legend-row"><b>📊 四数值条</b><span>和谐 H（40%）、睡眠 S（30%）、血压 B（20%）、预算 M（10%）——按权重算总分与工资。</span></div>
+        <div class="tut-legend-row"><b>😈 难度脸与音乐</b><span>房间与右上角都有扎啤医院同款难度脸（EASY→HARD→INSANE→DEMON），情绪越糟脸越凶；平时配乐只是很轻的简单小循环，家庭到 INSANE 或有人 DEMON 暴走时切成扎啤特色的高压诡异曲。右下角 🎵 可静音。</span></div>
         <div class="tut-legend-row"><b>⏰ 右上角时钟</b><span>22:00 → 06:00。每次处置都会消耗时间（= 睡眠），到 06:00 自动结算。</span></div>
         <div class="tut-legend-row"><b>🏠 房间格</b><span>亮起的房间有事：显示 Lv、当前阶段和 ⏳ 耐心；超时会扣数值并升级。</span></div>
         <div class="tut-legend-row"><b>🧰 动作消耗</b><span>动作标着 ⏱ 时间/睡眠 与 ¥预算；悬停时只有数值条上「会变化的那一段」闪烁。</span></div>
@@ -947,6 +1052,7 @@ function tutorialNext() {
   t.currentId = ev.iid;
   t.snapshot = { H: night.H, B: night.B, S: night.S, M: night.M };
   t.summary = null;
+  sfx('spawn');
   render();
   toast(`⏩ 时间快进到 ${fmtClock(night.elapsed)}：${def.title}！`, 'info', 2200);
 }
@@ -1343,6 +1449,7 @@ function doEventAction(iid, actionId) {
 
   const c = computeAction(ev, action);
   if (c.disabled) { toast(c.reason || '现在不能这样做', 'bad'); return; }
+  const fsnap = captureFaces();
 
   spendTime(c.sleep);
   if (c.overdraft) {
@@ -1385,6 +1492,10 @@ function doEventAction(iid, actionId) {
     else if (c.kind === 'absurd') toast(`💥 太离谱（${c.absurdWhy}）：也能推进一步，但效果 ×0.5 且额外 H−3 / B+2 / 情绪−4`, 'bad', 2600);
     else toast(`✅ ${action.name} 推进 ${ev.stepIdx}/${ev.steps.length}（还差 ${ev.steps.length - ev.stepIdx} 个动作）`, 'info', 2200);
   }
+  const fc = notifyFaceChange(fsnap);
+  if (c.kind === 'match') sfx('match');
+  else if (c.kind === 'absurd') sfx('absurd');
+  else if (!fc) sfx('select');
   afterEventChange(ev);
 }
 
@@ -1397,6 +1508,7 @@ function usePartnerTop(iid) {
   const ok = Math.random() < rate;
   const info = stepInfoOf(ev);
   const sc = stageScale(info.total);
+  const fsnap = captureFaces();
   night.flags.partnerUsed = true;
   let dH, dE;
   if (ok) {
@@ -1413,6 +1525,8 @@ function usePartnerTop(iid) {
     toast(`${spouseLabel(save.setup)}搞砸了……这一步没推进，今晚收益 ×0.90`, 'bad', 2200);
   }
   applyDeltas(ev, dH, 0, dE);
+  notifyFaceChange(fsnap);
+  sfx(ok ? 'match' : 'absurd');
   afterEventChange(ev);
 }
 function useSoloTop(iid) {
@@ -1421,6 +1535,7 @@ function useSoloTop(iid) {
   if (night.flags.soloUsed) { toast('今晚已经用过独当一面了', 'bad'); return; }
   const info = stepInfoOf(ev);
   const sc = stageScale(info.total);
+  const fsnap = captureFaces();
   night.flags.soloUsed = true;
   const bCost = 6 + ev.lv;
   const dH = moonH(Math.round(ev.def.stdH * 0.8 * sc));
@@ -1430,6 +1545,8 @@ function useSoloTop(iid) {
   if (ev.stepIdx >= ev.steps.length) ev.status = 'closed';
   logLine(`独当一面「${ev.def.title}」→ 完成当前阶段，血压 +${bCost}`);
   toast(`独当一面：硬扛完成 1 步！血压 +${bCost}`, 'info', 2000);
+  const fc = notifyFaceChange(fsnap);
+  if (!fc) sfx('select');
   afterEventChange(ev);
 }
 function useDadSkill(iid) {
@@ -1437,15 +1554,19 @@ function useDadSkill(iid) {
   if (!ev) return;
   if (night.flags.skillUsed) { toast('「先修再说」今晚用过了', 'bad'); return; }
   if (!(ev.def.house || ev.def.tags.includes('物理'))) { toast('只能用于物理 / 房屋类事件', 'bad'); return; }
+  const fsnap = captureFaces();
   night.flags.skillUsed = true;
   if (ev.memberUid) night.E[ev.memberUid] = clamp(night.E[ev.memberUid] - 5, 0, 100);
   ev.status = 'closed';
   logLine(`先修再说（一家主君主动技）关闭「${ev.def.title}」`);
   toast('先修再说：三下五除二，修好了！', 'good');
+  const fc = notifyFaceChange(fsnap);
+  if (!fc) sfx('select');
   afterEventChange(ev);
 }
 
 function doUtility(kind) {
+  const fsnap = captureFaces();
   if (kind === 'breathe') {
     const cd = Math.ceil(night.flags.breatheNextAt - night.elapsed);
     if (cd > 0) { toast(`深呼吸冷却中（还需 ${cd} 分钟）`, 'bad'); return; }
@@ -1455,6 +1576,7 @@ function doUtility(kind) {
     night.B = clamp(night.B - 10, 0, 100);
     logLine('深呼吸 15 分钟：血压 −10');
     toast('深呼吸：血压 −10，时间 −15min', 'info');
+    sfx('select');
     if (night.elapsed >= night.totalMin) { render(); dawnEnd(); return; }
     render();
   } else if (kind === 'overtime') {
@@ -1467,6 +1589,7 @@ function doUtility(kind) {
     night.B = clamp(night.B + 5, 0, 100);
     logLine('熬夜加班 60 分钟：预算 +60，和谐 −2，血压 +5');
     toast('熬夜加班：预算 +60，血压 +5，时间 −60min', 'info');
+    notifyFaceChange(fsnap);
     if (night.B >= 100 || night.H <= -50) { crashAndFinish(); return; }
     if (night.elapsed >= night.totalMin) { render(); dawnEnd(); return; }
     render();
@@ -1477,12 +1600,14 @@ function doUtility(kind) {
     night.flags.scheduleCharges = 2;
     toast('全家日程表：接下来 2 次事件动作时间 −50%！', 'good');
     logLine('全家日程表（当家主母主动技）：接下来 2 次动作时间 −50%');
+    sfx('select');
     render();
   }
 }
 function useCommunity() {
   if (night.flags.communityUsed) return;
   night.flags.communityUsed = true;
+  sfx('select');
   const low = activeEvents().filter(e => e.lv <= 3).sort((a, b) => a.lv - b.lv)[0];
   if (low) {
     low.status = 'closed';
@@ -1796,8 +1921,16 @@ function openRules() {
       工资 = 基础（S 600 / A 450 / B 320 / C 180 / D 80）× 户型（1.00 / 1.10 / 1.15 / 1.20）× 车辆 × 睡眠系数 × 词缀 × 伴侣系数 − 透支。</div>
       <h4>换房与难度</h4>
       <div>5 格（一居）→ 6 格（两居）→ 7 格（两居·大）→ 8 格（三居）：预算 200→220→240→260（三居客房再 +10）、收益 1.00→1.10→1.15→1.20、携带槽 2→3→3→4；同时事件阶段数随房屋格数增加（最多 4 步）、高阶房屋事件 Lv +1。越大的家，事越多越复杂。</div>
+      <h4>难度脸表情与音乐</h4>
+      ${faceChartHTML()}
+      <div class="small" style="margin-top:8px;line-height:1.7">
+        表情系统参考「扎啤医院」系列的<b>几何冲刺难度脸</b>（全部自绘）：<b>家庭和谐度</b>决定右上角的家庭难度脸 EASY → NORMAL → HARD → HARDER → INSANE → DEMON；每位成员的情绪也会戴着自己的难度脸（平静 EASY / 委屈 HARD / 炸毛 HARDER / 冷战 INSANE / 暴走 DEMON）；教学夜是 AUTO 自动档。
+      </div>
+      <div class="small" style="margin-top:6px;line-height:1.7">
+        🎵 难度脸决定配乐：标题、开局与平时夜班播放<b>夜班小曲</b>（很轻的极简 8-bit 小循环，单音主旋律，不抢戏）；家庭难度脸到 <b>INSANE</b> 或有成员进入 <b>DEMON</b>（暴走）时，切换扎啤系列特色的<b>高压诡异曲</b>（慢速走调八音盒小调 + 微失谐低频嗡鸣 + 心跳 + 幽灵滑音与回声）；结算与商店播放<b>天亮小曲</b>（八音盒琶音）。3 段配乐均为 WebAudio 实时合成的原创极简自作曲，不依赖外部音频文件；右下角 🎵 可随时静音；难度脸升降、对症、太离谱、新事件均有短音效。
+      </div>
       <h4>Demo 说明</h4>
-      <div class="muted">Demo 体验加速数值（道具 / 房车约正式案 1/5–1/6 价）；美术参考 B 站「扎啤医院」系列，全部自绘；剧情虚构，不构成医疗 / 育儿建议。</div>
+      <div class="muted">Demo 体验加速数值（道具 / 房车约正式案 1/5–1/6 价）；美术参考 B 站「扎啤医院」系列，全部自绘；配乐为原创极简自作曲（WebAudio 实时合成）；剧情虚构，不构成医疗 / 育儿建议。</div>
     </div>`);
 }
 
@@ -1863,7 +1996,7 @@ function makeShareImage() {
   ctx.fillStyle = '#93a4cc'; ctx.font = '20px "Microsoft YaHei", sans-serif';
   ctx.fillText('昨晚的值班成绩，决定了今天上班的状态与工资。', 56, Math.min(y + 6, H - 78));
   ctx.fillStyle = '#64739b'; ctx.font = '18px "Microsoft YaHei", sans-serif';
-  ctx.fillText('扎啤家庭 Demo v2.2 · 美术参考「扎啤医院」系列 · 虚构剧情', 56, H - 46);
+  ctx.fillText('扎啤家庭 Demo v2.4 · 难度脸 × 原创配乐 · 虚构剧情', 56, H - 46);
 
   const url = c.toDataURL('image/png');
   openModal(`<div class="modal-header"><div class="modal-title">🖼 今日工资单分享图</div><button class="modal-close" data-act="close-modal">✕</button></div>
