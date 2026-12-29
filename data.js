@@ -80,7 +80,7 @@ const TEMPLATES = [
   }
 ];
 
-/* 40 张事件卡：成员事件 30（10 类 ×3）+ 房屋 8 + 连锁/危机 2 */
+/* 46 张事件卡：成员事件 30（10 类 ×3）+ 房屋 8 + 离谱事件 6 + 连锁/危机 2 */
 const EVENTS = [
   /* ---------- ELD-Y 老人 70 前 ---------- */
   { id: 'eldy_music', plan: ["listen","humor","reason"], title: '广场舞音响扰民', memberType: 'ELD-Y', tags: ['噪音', '情绪'], lv: [1, 3], stdH: 8, stdE: 6,
@@ -180,6 +180,20 @@ const EVENTS = [
   { id: 'house_faucet', plan: ["solve","chores"], title: '忘关水龙头', house: true, tags: ['房屋', '水电'], lv: [1, 3], stdH: 6, stdE: 0,
     boost: { diy: 1.2 }, desc: '阳台传来哗哗水声——水龙头又忘了关。' },
 
+  /* ---------- 离谱事件 6（wild：任何家庭都可能发生；每夜必出 1 件；在场即切高压诡异曲） ---------- */
+  { id: 'wild_pillsoup', wild: true, plan: ["solve","er","allnight","listen"], title: '离谱：爷爷把保健品炖成了一锅汤', tags: ['健康', '荒诞'], lv: [5, 7], stdH: 12, stdE: 8,
+    boost: { er: 1.2 }, desc: '爷爷把三盒“量子磁疗丸”、两罐蛋白粉和一把枸杞倒进砂锅，说这是祖传大补汤。现在全家舌头麻得像通了电，他自己正对着吊灯打军体拳。' },
+  { id: 'wild_robot', wild: true, plan: ["listen","solve","humor","gift"], title: '离谱：扫地机器人吞了作业本，还开始背课文', tags: ['学习', '荒诞'], lv: [5, 7], stdH: 12, stdE: 7,
+    boost: { diy: 1.2 }, desc: '扫地机器人把孩子的作业本卷进肚子，卡在客厅中间用电子音循环播放《静夜思》。孩子说正好不用写了，明早老师要验收的是机器人。' },
+  { id: 'wild_parrot', wild: true, plan: ["humor","listen","gift","reason"], title: '离谱：鹦鹉半夜在业主群连发 30 条语音', tags: ['社交', '荒诞', '噪音'], lv: [5, 7], stdH: 12, stdE: 8,
+    boost: { humor: 1.4 }, desc: '鹦鹉学会了你吐槽物业的那句话，半夜抢过手机在业主群连发 30 条 60 秒语音，最后还 @ 了全体业主和居委会主任。' },
+  { id: 'wild_ghost', wild: true, plan: ["listen","solve","humor","prep"], title: '离谱：楼上半夜弹珠声，可楼上没人住', tags: ['噪音', '荒诞', '睡眠'], lv: [5, 7], stdH: 12, stdE: 9,
+    boost: { humor: 1.2 }, desc: '凌晨两点，天花板准时响起弹珠落地和桌椅拖动的声音。物业确认楼上已经空置三年——但你家猫已经仰头盯了半小时。' },
+  { id: 'wild_catstove', wild: true, plan: ["solve","chores","humor","gift"], title: '离谱：猫开了燃气灶，还给自己煮了包泡面', tags: ['脏乱', '荒诞', '突发'], lv: [5, 7], stdH: 12, stdE: 7,
+    boost: { diy: 1.2, humor: 1.2 }, desc: '厨房突然传来水开声：猫踩着灶台旋钮开了火，把整包泡面连包装扔进锅里，正蹲在锅边等面熟。' },
+  { id: 'wild_relatives', wild: true, plan: ["listen","humor","reason","gift"], title: '离谱：亲戚群午夜召开批斗大会', tags: ['社交', '情绪', '荒诞'], lv: [5, 7], stdH: 12, stdE: 8,
+    boost: { humor: 1.3 }, desc: '七大姑八大姨在亲戚群连发 99+ 条语音，从你的工资盘点到孩子的成绩，最后一致建议你明天辞职回家考编。' },
+
   /* ---------- 连锁 / 危机 2 ---------- */
   { id: 'chain_downstairs', plan: ["listen","reason","gift"], title: '楼下投诉', house: true, tags: ['房屋', '社交'], lv: [4, 4], stdH: 10, stdE: 0,
     boost: { reason: 1.2 }, chainOnly: true, desc: '楼下邻居来敲门：“你们家是不是漏水了？”' },
@@ -188,30 +202,30 @@ const EVENTS = [
 ];
 
 /* 教学夜专用：3 个不同难度 / 不同类型的事件（不进入随机事件池）
-   tutStep: 1 = 简单情绪类（1 阶段）；2 = 中等学习/物理类（2 阶段，含花钱）；3 = 较难健康类（3 阶段，高消耗） */
+   tutStep: 1 = 简单情绪类（1 阶段）；2 = 中等学习/物理类（2 阶段，含花钱）；3 = 离谱事件（3 阶段，高消耗 + 高压诡异曲） */
 const TUTORIAL_EVENTS = [
   { id: 'tut_emotion', tutStep: 1, plan: ['listen'], title: '睡前小情绪', tags: ['情绪'], lv: [2, 2], stdH: 8, stdE: 15,
     boost: { empathy: 1.2 }, desc: '夜深了，家里有人翻来覆去睡不着，小声叹着气——不是身体不舒服，是心里憋着点事。' },
   { id: 'tut_missing', tutStep: 2, plan: ['solve', 'gift'], title: '明早要用的东西不见了', tags: ['学习', '物理'], lv: [4, 4], stdH: 10, stdE: 8,
     boost: { diy: 1.2 }, desc: '明早出门要用的东西突然找不到了——柜子翻遍也没有，现买还来得及吗？' },
-  { id: 'tut_sick', tutStep: 3, plan: ['listen', 'er', 'allnight'], title: '半夜突发不适', tags: ['健康'], lv: [5, 5], stdH: 12, stdE: 10,
-    boost: { er: 1.3, empathy: 1.2 }, desc: '深夜，突然有人捂着肚子脸色发白、额头滚烫——看起来不是睡一觉就能好的那种不舒服。' }
+  { id: 'tut_wild', tutStep: 3, wild: true, plan: ['listen', 'er', 'allnight'], title: '离谱事件：保健品当饭吃', tags: ['健康', '荒诞'], lv: [6, 6], stdH: 12, stdE: 10,
+    boost: { er: 1.2, empathy: 1.2 }, desc: '爷爷把三盒“量子磁疗丸”当晚饭吃了，现在正对着吊灯打军体拳，说自己能看见 WiFi 信号——全家的血压跟着一起上来了。' }
 ];
 
 /* 处置动作（budget > 0 为花费；budget < 0 为收入；sleep 为分钟） */
 const ACTIONS = [
-  { id: 'empathy', role: 'listen', name: '共情倾听', emoji: '👂', sleep: 20, budget: 0, dH: 8, dB: -3, dE: 15, kind: 'event', tip: '情绪 / 倾诉类 ×1.3；当家主母 +20%' },
-  { id: 'diy', role: 'solve', name: '亲自下场', emoji: '🛠️', sleep: 30, budget: 0, dH: 12, dB: 8, dE: 8, kind: 'event', tip: '物理 / 学习 / 宠物 / 房屋类 ×1.2；一家主君睡眠 −10 min、效果 +20%' },
-  { id: 'humor', role: 'humor', name: '幽默化解', emoji: '😄', sleep: 15, budget: 0, dH: 5, dB: -2, dE: 5, kind: 'event', tip: '荒诞 / 噪音类 ×1.5' },
-  { id: 'reason', role: 'reason', name: '共情 + 讲道理', emoji: '💬', sleep: 20, budget: 0, dH: 8, dB: 3, dE: 8, kind: 'event', tip: '长辈 / 误会 / 学习类 ×1.2–1.3' },
-  { id: 'scold', role: 'scold', name: '直接批评', emoji: '💢', sleep: 15, budget: 0, dH: -6, dB: 5, dE: -12, kind: 'event', tip: '陷阱动作：对象炸毛时额外 E −6' },
-  { id: 'money', role: 'gift', name: '花钱摆平', emoji: '💸', sleep: 15, budget: 40, dH: 6, dB: -2, dE: 5, kind: 'event', tip: '同夜第 2 次起 H 收益 ×0.5' },
-  { id: 'help', role: 'help', name: '请外援', emoji: '🤝', sleep: 25, budget: 30, dH: 8, dB: -5, dE: 5, kind: 'event', perNight: 1, tip: '每夜 1 次' },
-  { id: 'ignore', role: 'ignore', name: '冷处理', emoji: '🙈', sleep: 0, budget: 0, dH: -4, dB: 3, dE: -8, kind: 'event', tip: '30% 事件消失；否则顺延下一波 Lv +1' },
-  { id: 'er', role: 'er', name: '送医 / 夜间急诊', emoji: '🚑', sleep: 90, budget: 100, dH: 15, dB: 8, dE: 10, kind: 'event', healthOnly: true, tip: '仅健康类事件；可透支 50 元一次' },
-  { id: 'prep', role: 'prep', name: '提前备书包', emoji: '🎒', sleep: 20, budget: 0, dH: 4, dB: 0, dE: 4, kind: 'event', tip: '学习 / 早起类 ×1.5' },
-  { id: 'chores', role: 'chores', name: '一起做家务', emoji: '🧹', sleep: 20, budget: 0, dH: 8, dB: 2, dE: 4, kind: 'event', tip: '家务 / 脏乱 / 宠物类 ×1.3' },
-  { id: 'allnight', role: 'allnight', name: '通宵陪护', emoji: '🕯️', sleep: 120, budget: 0, dH: 20, dB: 5, dE: 20, kind: 'event', allnightOnly: true, tip: '仅健康类且对象为老人 70 后 / 婴儿' },
+  { id: 'empathy', role: 'listen', name: '共情倾听', emoji: '👂', sleep: 20, budget: 0, dH: 8, dB: -3, dE: 15, kind: 'event', tip: '多花点时间听对方说；当家主母使用时效果 +20%' },
+  { id: 'diy', role: 'solve', name: '亲自下场', emoji: '🛠️', sleep: 30, budget: 0, dH: 12, dB: 8, dE: 8, kind: 'event', tip: '卷起袖子亲自上手；一家主君睡眠 −10 min、效果 +20%' },
+  { id: 'humor', role: 'humor', name: '幽默化解', emoji: '😄', sleep: 15, budget: 0, dH: 5, dB: -2, dE: 5, kind: 'event', tip: '用玩笑缓和一下气氛' },
+  { id: 'reason', role: 'reason', name: '共情 + 讲道理', emoji: '💬', sleep: 20, budget: 0, dH: 8, dB: 3, dE: 8, kind: 'event', tip: '把事情摊开来讲道理' },
+  { id: 'scold', role: 'scold', name: '直接批评', emoji: '💢', sleep: 15, budget: 0, dH: -6, dB: 5, dE: -12, kind: 'event', tip: '语气很重，可能会伤到对方' },
+  { id: 'money', role: 'gift', name: '花钱摆平', emoji: '💸', sleep: 15, budget: 40, dH: 6, dB: -2, dE: 5, kind: 'event', tip: '花钱解决；同夜第 2 次起收益减半' },
+  { id: 'help', role: 'help', name: '请外援', emoji: '🤝', sleep: 25, budget: 30, dH: 8, dB: -5, dE: 5, kind: 'event', perNight: 1, tip: '请人搭把手；每夜限 1 次' },
+  { id: 'ignore', role: 'ignore', name: '冷处理', emoji: '🙈', sleep: 0, budget: 0, dH: -4, dB: 3, dE: -8, kind: 'event', tip: '先放着不管；有一定概率自己消失' },
+  { id: 'er', role: 'er', name: '送医 / 夜间急诊', emoji: '🚑', sleep: 90, budget: 100, dH: 15, dB: 8, dE: 10, kind: 'event', healthOnly: true, tip: '送医院 / 夜间急诊；很花时间与预算，可透支 50 元一次' },
+  { id: 'prep', role: 'prep', name: '提前备书包', emoji: '🎒', sleep: 20, budget: 0, dH: 4, dB: 0, dE: 4, kind: 'event', tip: '提前把东西准备齐全' },
+  { id: 'chores', role: 'chores', name: '一起做家务', emoji: '🧹', sleep: 20, budget: 0, dH: 8, dB: 2, dE: 4, kind: 'event', tip: '动手把残局收拾干净' },
+  { id: 'allnight', role: 'allnight', name: '通宵陪护', emoji: '🕯️', sleep: 120, budget: 0, dH: 20, dB: 5, dE: 20, kind: 'event', allnightOnly: true, tip: '通宵守着对方；非常消耗睡眠' },
   { id: 'breathe', name: '深呼吸', emoji: '😮‍💨', sleep: 15, budget: 0, dH: 0, dB: -10, dE: 0, kind: 'utility', perWave: 1, noClose: true, tip: '不关闭事件，每 90 分钟可用 1 次' },
   { id: 'overtime', name: '熬夜加班', emoji: '🌙', sleep: 60, budget: -60, dH: -2, dB: 5, dE: 0, kind: 'utility', perNight: 1, noClose: true, tip: '用睡眠换 +60 元预算，每夜 1 次' }
 ];
@@ -279,4 +293,24 @@ const DIARY = {
   C: ['客厅的灯还亮着。你坐在沙发上，听见冰箱嗡嗡响。', '今晚有点失控，但天总会亮的。'],
   D: ['家长宕机。今晚，就到这里吧。', '你把自己也搭进去了——明天，记得对自己好一点。'],
   CRASH: ['家长宕机！血压 / 情绪双双拉满，今晚提前收工。', '“我不干了！”——你把围裙一摔，世界安静了。']
+};
+
+/* ================= 音乐切换规则配表（数组顺序 + priority 从小到大，先命中先生效） ================= */
+const MUSIC_RULES = [
+  { id: 'M01', priority: 1,  screen: 'settle',      label: '天亮结算',       track: 'morning', cond: 'always',        condDesc: 'screen = settle',                                                desc: '天亮了结算画面固定播「天亮小曲」' },
+  { id: 'M02', priority: 1,  screen: 'shop',        label: '商店',           track: 'morning', cond: 'always',        condDesc: 'screen = shop',                                                  desc: '商店固定播「天亮小曲」' },
+  { id: 'M03', priority: 2,  screen: 'title/setup', label: '标题 / 开局',    track: 'night',   cond: 'always',        condDesc: 'screen = title 或 setup',                                       desc: '标题与开局向导播「夜班小曲」' },
+  { id: 'M04', priority: 10, screen: 'night',       label: '夜班 · 离谱事件在场', track: 'hot', cond: 'active_wild', condDesc: '存在 status=active 且 def.wild=true 的离谱事件',              desc: '扎啤核心体验：离谱事件来袭 → 高压诡异曲；处理完/关闭后按后续规则回落（前 3 夜必触发）' },
+  { id: 'M05', priority: 20, screen: 'night',       label: '夜班 · 血压危险', track: 'hot',    cond: 'bp_danger',     condDesc: '家长血压 B ≥ 85',                                              desc: '濒临崩盘的高压状态 → 高压诡异曲' },
+  { id: 'M06', priority: 30, screen: 'night',       label: '夜班 · 家庭难度脸', track: 'hot',  cond: 'family_insane', condDesc: 'overallFaceStage(H) ≥ 4（H ≤ −30，难度脸 INSANE / DEMON）',    desc: '家庭难度脸变凶 → 高压诡异曲' },
+  { id: 'M07', priority: 40, screen: 'night',       label: '夜班 · 成员暴走', track: 'hot',    cond: 'member_demon',  condDesc: '任一成员 memberFaceStage(E) = 4（E < 10，难度脸 DEMON）',      desc: '有人情绪彻底暴走 → 高压诡异曲' },
+  { id: 'M08', priority: 99, screen: 'night',       label: '夜班 · 默认',    track: 'night',   cond: 'night_default', condDesc: '以上均未命中',                                                  desc: '平时夜班播「夜班小曲」（简单、轻声、不抢戏）' }
+];
+
+/* 离谱事件曲线配表：前 3 夜必出；之后每夜也保底 1 件，Lv 随夜次爬升 */
+const WILD_CONFIG = {
+  tutorialLv: 6,                                   // 第 1 夜教学压轴离谱事件 Lv
+  lvBands: [[2, 5], [3, 6], [4, 6], [5, 6], [6, 7], [8, 7], [999, 8]], // [夜次上限, 离谱事件 Lv]
+  guaranteedPerNight: 1,                           // 每夜保底离谱事件数（非教学夜）
+  slotRatio: 0.55                                  // 插入位置：约在夜程 55% 处（中后段压轴）
 };

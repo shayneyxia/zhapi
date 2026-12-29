@@ -555,3 +555,14 @@ h1, h2, h3, h4, p { margin: 0; }
 
 @keyframes faceIn { from { transform: scale(.86); opacity: .55; } to { transform: scale(1); opacity: 1; } }
 .room-face .face-svg, .hud-face .face-svg, .diff-chip .face-svg, .tb-face .face-svg { animation: faceIn .22s ease both; }
+
+/* ---------- v2.5 离谱事件（wild）视觉 ---------- */
+.room-cell.has-event.wild { border-color: #ff5be0 !important; animation: wildPulse 1.3s ease-in-out infinite !important; }
+.room-cell.has-event.wild .room-face { filter: drop-shadow(0 0 8px rgba(255, 91, 224, .65)); }
+@keyframes wildPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(255, 91, 224, .18), 0 0 10px rgba(255, 91, 224, .18); }
+  50% { box-shadow: 0 0 0 4px rgba(255, 91, 224, .42), 0 0 26px rgba(255, 91, 224, .48); }
+}
+.active-row.wild { border: 1px solid rgba(255, 91, 224, .55); background: rgba(255, 91, 224, .1); }
+.active-row.wild .ar-title { color: #ffc2f4; }
+.ready-btn.wild-on { border-color: rgba(255, 91, 224, .65); color: #ffb8f2; background: rgba(255, 91, 224, .14); font-weight: 800; animation: wildPulse 1.3s ease-in-out infinite; }

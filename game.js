@@ -130,19 +130,41 @@ function overallFaceStage(h) { if (h >= 30) return 0; if (h >= 10) return 1; if 
 const MEMBER_STATES = ['平静', '委屈', '炸毛', '冷战', '暴走'];
 const OVERALL_STATES = ['平静', '疑惑', '焦虑', '生气', '爆发', '崩溃'];
 
-/* ---------- 音频桥接：难度脸 ↔ 音乐 / 音效 ---------- */
+/* ---------- 音频桥接：音乐切换规则配表（data.js MUSIC_RULES）↔ 音乐 / 音效 ---------- */
 function audioDir() { return (typeof window !== 'undefined' && window.AudioDirector) ? window.AudioDirector : null; }
 function sfx(name) { const a = audioDir(); if (a) a.playSfx(name); }
-function nightMusicScene() {
-  if (!night) return 'night';
-  if (overallFaceStage(night.H) >= 4) return 'hot'; // 整体到达 INSANE / DEMON
-  if (save && save.setup && save.setup.members.some(m => memberFaceStage(night.E[m.uid] == null ? 50 : night.E[m.uid]) === 4)) return 'hot'; // 有成员进入 DEMON（暴走）
+function activeWildEvents() { return (night && night.events) ? night.events.filter(e => e.status === 'active' && e.def && e.def.wild) : []; }
+function musicCondHit(cond) {
+  if (cond === 'always') return true;
+  if (cond === 'active_wild') return activeWildEvents().length > 0;
+  if (cond === 'bp_danger') return !!(night && night.B >= 85);
+  if (cond === 'family_insane') return !!(night && overallFaceStage(night.H) >= 4);
+  if (cond === 'member_demon') return !!(night && save && save.setup && save.setup.members.some(m => memberFaceStage(night.E[m.uid] == null ? 50 : night.E[m.uid]) === 4));
+  if (cond === 'night_default') return true;
+  return false;
+}
+/* 按 MUSIC_RULES 配表求当前场景该播的音轨 key：night / hot / morning */
+function evaluateMusicTrack(scene) {
+  const rules = MUSIC_RULES
+    .filter(r => r.screen === scene || (r.screen === 'title/setup' && (scene === 'title' || scene === 'setup')))
+    .slice()
+    .sort((a, b) => a.priority - b.priority);
+  for (const r of rules) {
+    if (musicCondHit(r.cond)) return r.track;
+  }
   return 'night';
 }
+function nightMusicScene() { return evaluateMusicTrack('night'); }
 function syncAudioScene() {
   const a = audioDir();
   if (!a) return;
-  a.setScene(screen === 'night' ? nightMusicScene() : ((screen === 'settle' || screen === 'shop') ? 'morning' : 'night'));
+  const sc = (screen === 'night' || screen === 'title' || screen === 'setup' || screen === 'settle' || screen === 'shop') ? screen : 'title';
+  a.setScene(evaluateMusicTrack(sc));
+}
+function wildLvForNight(n) {
+  if (n <= 1) return WILD_CONFIG.tutorialLv;
+  for (const band of WILD_CONFIG.lvBands) { if (n <= band[0]) return band[1]; }
+  return 8;
 }
 function captureFaces() {
   const mem = {};
@@ -173,8 +195,8 @@ const NIGHT_TOTAL = 480;      // 22:00 → 06:00
 const MIN_PER_SEC = 2.4;      // 时钟流速：2.4 夜晚分钟 / 现实秒（整夜不操作 ≈ 200 秒，计入动作耗时后一局约 140–150 秒）
 const TICK_MS = 200;
 const MIN_PER_TICK = MIN_PER_SEC * TICK_MS / 1000;
-/* 教学夜：3 件不同难度 / 不同类型事件 + 时间快进节点（22:40 / 23:50 / 01:40） */
-const TUT_IDS = ['tut_emotion', 'tut_missing', 'tut_sick'];
+/* 教学夜：3 件不同难度 / 不同类型事件 + 时间快进节点（22:40 / 23:50 / 01:40）；第 3 件固定为离谱事件（高压诡异曲） */
+const TUT_IDS = ['tut_emotion', 'tut_missing', 'tut_wild'];
 const TUT_SKIP = [40, 110, 220];
 const HOUSE_LABELS = ['一居 · 5 格', '两居 · 6 格', '两居·大 · 7 格', '三居 · 8 格'];
 const HOUSE_BUDGET = [200, 220, 240, 260];
@@ -287,7 +309,7 @@ function titleHTML() {
   const hasSave = !!(save && save.setup);
   const meta = save ? save.meta : null;
   return `<div class="screen title-screen">
-    <div class="title-kicker">DEMO v2.4 · 美术参考「扎啤医院」系列 · 难度脸 × 极简自作曲</div>
+    <div class="title-kicker">DEMO v2.5 · 美术参考「扎啤医院」系列 · 离谱事件 × 高压诡异曲</div>
     <div class="title-hero">
       <div class="title-face">${faceSVG('demon')}<span class="face-pill demon">DEMON</span></div>
       <div class="logo-title">扎啤家庭</div>
@@ -408,7 +430,7 @@ function setupHTML() {
       </div>
       <div class="setup-summary" style="margin-top:8px">
         ⏰ 夜晚 22:00 → 06:00（一局约 2.5 分钟）：时钟快速走动，事件依次发生，点击房间处理。<br>
-        🧩 事件按 Lv 与房屋格数需要 1–4 个动作解决：任意方法都能推进，对症有 ×1.3 奖励，太离谱 ×0.5 并受罚。<br>
+        🧩 事件按 Lv 与房屋格数需要 1–4 个动作解决：任意方法都能推进 1 步，不同处置的效果与代价不一样，需要自己摸索。<br>
         📈 换房（5→6→7→8 格）会让事件需要的动作更多、Lv 更高，同时预算与收益也会提升。
       </div>
       <div class="demo-note">Demo 体验加速数值 · 第 1 夜为教学夜：时间快进引导 3 件不同难度的事件，手把手学会上手</div>`;
@@ -512,6 +534,7 @@ function roomMembers(idx) { return save.setup.members.filter(m => m.roomIdx === 
 function activeEvents() { return night.events.filter(e => e.status === 'active'); }
 function eventsInRoom(idx) { return activeEvents().filter(e => e.roomIdx === idx); }
 function eventEmoji(ev) {
+  if (ev.def && ev.def.wild) return '😱';
   if (ev.memberUid) { const m = memberByUid(ev.memberUid); return m ? MEMBER_TYPES[m.type].emoji : '❗'; }
   const tags = ev.def.tags;
   if (tags.includes('网络')) return '📶';
@@ -534,6 +557,7 @@ function statusChips() {
   const eq = save.meta.equipped.map(id => ITEMS.find(i => i.id === id)).filter(Boolean);
   if (eq.length) out.push(`<span class="chip">🎒 ${eq.map(i => i.emoji + i.name).join(' · ')}</span>`);
   if (save.setup.identity === 'mom' && night.momForecast) out.push(`<span class="chip purple">🔮 预告：${esc(night.momForecast)}</span>`);
+  if (activeWildEvents().length) out.push(`<span class="ready-btn wild-on">😱 离谱事件进行中</span>`);
   return out.join('');
 }
 function countdownSpan(iid) {
@@ -565,7 +589,7 @@ function roomCellHTML(idx) {
   const faceBox = main
     ? `<div class="room-face" title="情绪难度脸：${faceLabel(fkey)}">${faceSVG(fkey)}</div>`
     : `<div class="room-face" style="display:flex;align-items:center;justify-content:center;font-size:26px">🏠</div>`;
-  const stateLine = main ? `${MEMBER_STATES[stg]} · ${faceEn(fkey)}${ev && ev.timeouts ? ' · 超时×' + ev.timeouts : ''}` : '房屋事件';
+  const stateLine = main ? `${MEMBER_STATES[stg]} · ${faceEn(fkey)}${ev && ev.timeouts ? ' · 超时×' + ev.timeouts : ''}` : (ev && ev.def.wild ? '离谱事件' : '房屋事件');
   let evBlock = `<div class="room-calm">平静 · 没有动静</div>`;
   if (ev) {
     const info = stepInfoOf(ev);
@@ -573,7 +597,7 @@ function roomCellHTML(idx) {
     evBlock = `<div class="room-event"><span class="ev-ico">${eventEmoji(ev)}</span>${esc(ev.def.title)}${more ? ' +' + more : ''}</div>
       <div class="room-sub">${stepTxt} · ${countdownSpan(ev.iid)}</div>`;
   }
-  return `<button class="room-cell ${ev ? 'has-event' : ''} ${ev && ev.lv >= 6 ? 'high' : ''} ${isTutTarget ? 'tut-target' : ''}" data-act="open-room" data-room="${idx}">
+  return `<button class="room-cell ${ev ? 'has-event' : ''} ${ev && ev.lv >= 6 ? 'high' : ''} ${ev && ev.def.wild ? 'wild' : ''} ${isTutTarget ? 'tut-target' : ''}" data-act="open-room" data-room="${idx}">
     <div class="room-head"><span class="room-name">${roomName}</span>${ev ? `<span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span>` : ''}</div>
     <div class="room-main">${faceBox}
       <div class="room-who">
@@ -616,9 +640,9 @@ function nightHTML() {
   const logRows = act.map(ev => {
     const info = stepInfoOf(ev);
     const stepTxt = `还需 ${Math.max(1, info.total - info.idx)}/${info.total} 个动作`;
-    return `<button class="active-row" data-act="open-event" data-iid="${ev.iid}">
+    return `<button class="active-row ${ev.def.wild ? 'wild' : ''}" data-act="open-event" data-iid="${ev.iid}">
       <span class="ar-emoji">${eventEmoji(ev)}</span>
-      <span class="ar-main"><span class="ar-title">${esc(ev.def.title)}</span><span class="ar-sub">${stepTxt} · Lv ${ev.lv}</span></span>
+      <span class="ar-main"><span class="ar-title">${esc(ev.def.title)}</span><span class="ar-sub">${ev.def.wild ? '离谱事件 · ' : ''}${stepTxt} · Lv ${ev.lv}</span></span>
       <span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span>
       ${countdownSpan(ev.iid)}
       ${ev.timeouts ? `<span class="ar-over">超时×${ev.timeouts}</span>` : ''}
@@ -773,6 +797,26 @@ function pickEventDef(t) {
   if (useHouse) return weightedPick(freshHouse.length ? freshHouse : houseDefs);
   return weightedPick(memberDefs);
 }
+function pickWildDef() {
+  const allWild = EVENTS.filter(d => d.wild);
+  const fresh = allWild.filter(d => !night.usedDefs.has(d.id));
+  return pick(fresh.length ? fresh : allWild);
+}
+/* 每夜保底 1 件离谱事件：前 3 夜必出；中后段压轴（约夜程 55%），在场即触发高压诡异曲 */
+function injectWildPending() {
+  if (!night || night.tutorial) return;
+  const count = Math.max(1, WILD_CONFIG.guaranteedPerNight || 1);
+  for (let k = 0; k < count; k++) {
+    if (!night.pending.length) break;
+    const slotIdx = clamp(Math.floor(night.pending.length * (WILD_CONFIG.slotRatio || 0.55)), 1, night.pending.length - 1);
+    const def = pickWildDef();
+    if (!def) break;
+    const slot = night.pending[slotIdx];
+    night.pending[slotIdx] = { time: slot.time, defId: def.id, memberUid: null, lv: wildLvForNight(night.number), wild: true };
+    night.usedDefs.add(def.id);
+  }
+  night.pending.sort((a, b) => a.time - b.time);
+}
 function buildPending() {
   const N = night;
   const n = save.setup.members.length;
@@ -801,6 +845,7 @@ function buildPending() {
     N.pending.push({ time: t, defId: def.id, memberUid, lv: null });
   }
   N.pending.sort((a, b) => a.time - b.time);
+  injectWildPending();
   updateMomForecast();
 }
 function updateMomForecast() {
@@ -822,13 +867,15 @@ function spawnDue() {
   const due = night.pending.filter(p => p.time <= night.elapsed).sort((a, b) => a.time - b.time);
   if (!due.length) return false;
   night.pending = night.pending.filter(p => p.time > night.elapsed);
-  const names = [];
+  const names = [], wildNames = [];
   for (const p of due) {
     const ev = addEvent(p.defId, { memberUid: p.memberUid, lv: p.lv });
-    if (ev) names.push(ev.def.title);
+    if (ev) { names.push(ev.def.title); if (ev.def.wild) wildNames.push(ev.def.title); }
   }
   if (names.length) {
-    toast('🔔 新事件：' + names.join('、'), 'info', 2400);
+    if (wildNames.length) toast('😱 离谱事件：' + wildNames.join('、') + '！', 'bad', 2800);
+    const normalNames = names.filter(n => !wildNames.includes(n));
+    if (normalNames.length) toast('🔔 新事件：' + normalNames.join('、'), 'info', 2400);
     sfx('spawn');
     updateMomForecast();
   }
@@ -880,7 +927,7 @@ function addEvent(defId, opts) {
     }
   }
   let roomIdx = 0;
-  if (def.house) roomIdx = randInt(0, ROOM5.length - 1);
+  if (def.house || (def.wild && !memberUid)) roomIdx = randInt(0, ROOM5.length - 1);
   else if (memberUid) { const m = memberByUid(memberUid); if (m) roomIdx = m.roomIdx; }
   const lv = opts.lv != null ? clamp(opts.lv, 1, 8) : computeLv(def, memberUid);
   const steps = buildSteps(def, lv);
@@ -955,7 +1002,7 @@ function tutBannerHTML() {
   else if (done === 0) sub = '准备开始 · 共 3 件';
   else if (done < 3) sub = `已完成 ${done} / 3 件`;
   else sub = '全部完成 · 去结算';
-  return `<div class="tut-banner"><span class="tb-face" title="AUTO · 自动档（教学夜时间快进）">${faceSVG('auto')}</span><span>教学夜 · 时间快进引导</span><span class="tb-sub">${sub}</span></div>`;
+  return `<div class="tut-banner"><span class="tb-em">🎓</span><span>教学夜 · 时间快进引导</span><span class="tb-sub">${sub}</span></div>`;
 }
 function tutorialCoachHTML() {
   const t = night.tut;
@@ -977,7 +1024,6 @@ function tutorialCoachHTML() {
       <div class="tut-coach-lead">不用干等：时间由你按「快进」跳过。用 <b>3 件不同难度、不同类型的事件</b>带你学会全部操作。</div>
       <div class="tut-legend">
         <div class="tut-legend-row"><b>📊 四数值条</b><span>和谐 H（40%）、睡眠 S（30%）、血压 B（20%）、预算 M（10%）——按权重算总分与工资。</span></div>
-        <div class="tut-legend-row"><b>😈 难度脸与音乐</b><span>房间与右上角都有扎啤医院同款难度脸（EASY→HARD→INSANE→DEMON），情绪越糟脸越凶；平时配乐只是很轻的简单小循环，家庭到 INSANE 或有人 DEMON 暴走时切成扎啤特色的高压诡异曲。右下角 🎵 可静音。</span></div>
         <div class="tut-legend-row"><b>⏰ 右上角时钟</b><span>22:00 → 06:00。每次处置都会消耗时间（= 睡眠），到 06:00 自动结算。</span></div>
         <div class="tut-legend-row"><b>🏠 房间格</b><span>亮起的房间有事：显示 Lv、当前阶段和 ⏳ 耐心；超时会扣数值并升级。</span></div>
         <div class="tut-legend-row"><b>🧰 动作消耗</b><span>动作标着 ⏱ 时间/睡眠 与 ¥预算；悬停时只有数值条上「会变化的那一段」闪烁。</span></div>
@@ -991,13 +1037,13 @@ function tutorialCoachHTML() {
   const db = (sum.dB > 0 ? '+' : '') + sum.dB;
   let lesson = '', nextLabel = '', nextSub = '';
   if (done === 1) {
-    lesson = '① 界面与操作：点房间 → 打开面板 → 选动作（任意方法都能推进一步；选「✓ 对症」×1.3 奖励）。记住：时间就是睡眠，每一步都要算消耗。';
+    lesson = '① 界面与操作：点房间 → 打开面板 → 选动作（任意方法都能推进一步）。记住：时间就是睡眠，每一步都要算消耗。';
     nextLabel = '⏩ 时间快进到 23:50（跳过等待）';
     nextSub = '第 2 件事：中等 · 学习/物理类 · 2 阶段 · 含花钱动作';
   } else if (done === 2) {
-    lesson = '② 多阶段与预算：任意方法都能推进 1 步；对症 ×1.3 奖励、太离谱 ×0.5 并额外受罚；效果和消耗按阶段系数（×0.65 等）折算；花钱动作扣预算。';
+    lesson = '② 多阶段与预算：任意方法都能推进 1 步；效果和消耗按阶段系数（×0.65 等）折算；花钱动作扣预算，怎么选更划算要自己摸索。';
     nextLabel = '⏩ 时间快进到 01:40（跳过等待）';
-    nextSub = '第 3 件事：较难 · 健康类 · 3 阶段 · 高消耗 + 倒计时';
+    nextSub = '第 3 件事：离谱事件 · 健康/荒诞 · 3 阶段 · 高消耗 + 倒计时';
   } else {
     lesson = '③ 高难与容错：盯住 ⏳ 倒计时和每步消耗（送医、通宵很贵）。顶班 / 独当一面 / 主动技可省时间；工具栏还有深呼吸与熬夜加班。';
     nextLabel = '🌅 时间快进到 06:00 · 看工资单结算';
@@ -1008,7 +1054,7 @@ function tutorialCoachHTML() {
     <div class="tut-summary-box">
       <div><b>⏱ 睡眠 / 时间</b>：<span class="loss">−${sum.sleep} min</span> <span class="tsum-note">动作花掉多少夜晚分钟，睡眠就少多少</span></div>
       <div><b>¥ 家庭预算</b>：${sum.budget > 0 ? `<span class="loss">−¥${sum.budget}</span>` : '<span class="gain">未花钱</span>'} <span class="tsum-note">花钱动作（花钱摆平 / 送医）扣预算，不结转</span></div>
-      <div><b>📊 数值变化</b>：和谐 <span class="${sum.dH >= 0 ? 'gain' : 'loss'}">${dh}</span> · 血压 <span class="${sum.dB <= 0 ? 'gain' : 'loss'}">${db}</span> <span class="tsum-note">任意方法都能推进 1 步；对症 ×1.3 奖励，太离谱 ×0.5 并受罚</span></div>
+      <div><b>📊 数值变化</b>：和谐 <span class="${sum.dH >= 0 ? 'gain' : 'loss'}">${dh}</span> · 血压 <span class="${sum.dB <= 0 ? 'gain' : 'loss'}">${db}</span> <span class="tsum-note">任意方法都能推进 1 步；不同方法的效果和代价，试过才知道</span></div>
     </div>
     <div class="tut-lesson">${lesson}</div>
     <button class="btn btn-primary tut-next-btn" data-act="tutorial-next">${nextLabel}<span class="tn-sub">${nextSub}</span></button>
@@ -1019,13 +1065,13 @@ function tutorialPanelTip(ev) {
   if (!def || !def.tutStep) return '';
   const info = stepInfoOf(ev);
   if (def.tutStep === 1) {
-    return `<div class="tut-tip">🎓 <b>教学 1/3 · 简单</b>（1 阶段）：把鼠标悬停 / 手指按住下面的动作，看顶部四个数值条——<b>只有会变化的那一段会闪烁</b>。任意动作都能过关，但「✓ 对症」类动作有 ×1.3 奖励，试试点它。</div>`;
+    return `<div class="tut-tip">🎓 <b>教学 1/3 · 简单</b>（1 阶段）：把鼠标悬停 / 手指按住下面的动作，看顶部四个数值条——<b>只有会变化的那一段会闪烁</b>。随便选一种方法试试点下去。</div>`;
   }
   if (def.tutStep === 2) {
-    if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 2/3 · 中等</b>（需要 2 个动作）：任意方法都能推进 1 步；看看动作卡上的判定标识，标着「✓ 对症」的有 ×1.3 奖励，太离谱 ×0.5 并额外受罚。</div>`;
-    return `<div class="tut-tip">🎓 <b>教学 2/3 · 还差 1 个动作</b>：选哪种都行——对症有 ×1.3 奖励，不对症 ×1.0，太离谱会罚。留意动作右侧的 <b>⏱ 时间</b> 与 <b>¥预算</b> 消耗，看顶部预算格的<b>变化段闪烁</b>。</div>`;
+    if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 2/3 · 中等</b>（需要 2 个动作）：任意方法都能推进 1 步；留意每个动作右侧的 <b>⏱ 时间</b> 与 <b>¥预算</b> 消耗。</div>`;
+    return `<div class="tut-tip">🎓 <b>教学 2/3 · 还差 1 个动作</b>：随便选哪种都行——留意动作的 <b>⏱ 时间</b> 与 <b>¥预算</b> 消耗，看顶部数值条的<b>变化段闪烁</b>。</div>`;
   }
-  if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 3/3 · 较难</b>（需要 3 个动作 + 高消耗）：选哪种方法都能推进，但每一步的 ⏳ 倒计时与 ⏱/¥ 消耗都要算清楚；选「✓ 对症」更划算（现实值班中时钟会走，超时扣数值并升级；教学夜已暂停计时）。</div>`;
+  if (info.idx === 0) return `<div class="tut-tip">🎓 <b>教学 3/3 · 离谱事件</b>（需要 3 个动作 + 高消耗）：每一步的 ⏳ 倒计时与 ⏱/¥ 消耗都要算清楚（现实值班中时钟会走，超时扣数值并升级；教学夜已暂停计时）。</div>`;
   if (info.idx === 1) return `<div class="tut-tip">🎓 <b>教学 3/3 · 还差 2 个动作</b>：每一步的消耗差别很大，留意 <b>⏱ 时间</b> 与 <b>¥预算</b>。也可以试试下方「特殊处置」：顶班 / 独当一面 / 身份主动技，能省下时间与睡眠。</div>`;
   if (info.idx === 2) return `<div class="tut-tip">🎓 <b>教学 3/3 · 最后 1 个动作</b>：注意这一步的睡眠消耗。完成后点「快进到 06:00」，看四指标如何折算成绩与工资。</div>`;
   return '';
@@ -1119,21 +1165,21 @@ function startNight(nightNum) {
 }
 
 /* ================= 处置动作计算 ================= */
-/* 阶段判定：不再限制处置办法（任意动作都能推进 1 步，只限制步数）
-   - 对症（action.role === 当前阶段角色）：奖励 ×1.3
-   - 可行：×1.0
-   - 太离谱：×0.5 + 额外惩罚（H−3 / B+2 / 情绪−4）
-     太离谱 = 直接批评；健康事件冷处理；非健康事件送医 / 通宵陪护 */
+/* 内部效果分类（不向玩家显示、不给任何标识，玩家需自己探索）：
+   - 匹配（action.role === 当前阶段角色）：正向收益 ×1.3
+   - 普通：×1.0
+   - 离谱：×0.5 + 额外惩罚（H−3 / B+2 / 情绪−4）
+     离谱 = 直接批评；健康事件冷处理；非健康事件送医 / 通宵陪护 */
 function judgeAction(ev, action, info) {
-  const tags = ev.def.tags || [];
-  if (action.role === info.role) return { kind: 'match', mul: 1.3, label: '✓ 对症 ×1.3 奖励', cls: 'ab-match' };
-  let absurd = false, why = '';
-  if (action.id === 'scold') { absurd = true; why = '直接批评'; }
-  else if (action.id === 'ignore' && tags.includes('健康')) { absurd = true; why = '健康事件冷处理'; }
-  else if (action.id === 'er' && !tags.includes('健康')) { absurd = true; why = '没病送急诊'; }
-  else if (action.id === 'allnight' && !tags.includes('健康')) { absurd = true; why = '没病通宵陪护'; }
-  if (absurd) return { kind: 'absurd', mul: 0.5, label: '✗ 太离谱 ×0.5', cls: 'ab-absurd', why };
-  return { kind: 'ok', mul: 1.0, label: '○ 也能过 ×1.0', cls: 'ab-ok' };
+  const tags = (ev && ev.def && ev.def.tags) || [];
+  if (action.role === info.role) return { kind: 'match', mul: 1.3 };
+  let absurd = false;
+  if (action.id === 'scold') absurd = true;
+  else if (action.id === 'ignore' && tags.includes('健康')) absurd = true;
+  else if (action.id === 'er' && !tags.includes('健康')) absurd = true;
+  else if (action.id === 'allnight' && !tags.includes('健康')) absurd = true;
+  if (absurd) return { kind: 'absurd', mul: 0.5 };
+  return { kind: 'ok', mul: 1.0 };
 }
 
 function computeAction(ev, action) {
@@ -1159,7 +1205,7 @@ function computeAction(ev, action) {
   const jd = judgeAction(ev, action, info);
   const match = jd.kind === 'match';
   const baseSc = stageScale(info.total);
-  const goodMul = jd.mul; // 对症 1.3 / 可行 1.0 / 太离谱 0.5（只作用于正向收益）
+  const goodMul = jd.mul; // 匹配 1.3 / 普通 1.0 / 离谱 0.5（只作用于正向收益）
   if (action.kind === 'event') {
     const cs = timeCostScale(info.total);
     sleep = sleep > 0 ? Math.max(4, Math.ceil(sleep * cs)) : 0;
@@ -1173,7 +1219,7 @@ function computeAction(ev, action) {
   else if (dB > 0) dB = Math.max(1, Math.round(dB * baseSc)); // 升血压是坏事：不吃奖励、也不因离谱减半
   let dE = Math.round(action.dE * mult * baseSc * (action.dE > 0 ? goodMul : 1));
   if (action.id === 'scold' && ev.memberUid && night.E[ev.memberUid] <= 38) dE -= 6;
-  if (jd.kind === 'absurd') { dH -= 3; dB += 2; dE -= 4; } // 太离谱：额外惩罚 H−3 / B+2 / 情绪−4
+  if (jd.kind === 'absurd') { dH -= 3; dB += 2; dE -= 4; } // 离谱：额外惩罚 H−3 / B+2 / 情绪−4
 
   let disabled = false, reason = '';
   // 处置办法不再设适用性限制（任意动作都能选、都能推进）；只保留数量 / 资源限制
@@ -1184,7 +1230,7 @@ function computeAction(ev, action) {
     if (action.id === 'er' && !night.flags.overdraftUsed) { overdraft = true; }
     else { disabled = true; reason = action.id === 'er' ? '预算不足（本夜透支已用）' : '预算不足'; }
   }
-  return { sleep, budget, dH, dB, dE, disabled, reason, overdraft, mult, match, kind: jd.kind, judgeLabel: jd.label, judgeCls: jd.cls, absurdWhy: jd.why || '', sc: baseSc * goodMul, role: info.role };
+  return { sleep, budget, dH, dB, dE, disabled, reason, overdraft, mult, match, kind: jd.kind, sc: baseSc * goodMul, role: info.role };
 }
 function costText(sleep, budget) {
   const parts = [];
@@ -1296,12 +1342,11 @@ function openEventPanel(iid) {
     const c = computeAction(ev, a);
     const cost = c.overdraft ? `⏱ ${c.sleep}min · 透支` : costText(c.sleep, c.budget);
     const delta = deltaText(c.dH, c.dB, c.dE);
-    const badge = `<span class="${c.judgeCls}">${c.judgeLabel}</span>`;
     const pvAttr = c.disabled ? '' : `data-preview-on="1" data-dh="${c.dH}" data-db="${c.dB}" data-ds="${-c.sleep}" data-dm="${-c.budget}"`;
-    const tipTxt = c.disabled ? '✖ ' + c.reason : (c.kind === 'absurd' ? `⚠ 太离谱（${esc(c.absurdWhy)}）：效果 ×0.5 + 额外 H−3 / B+2 / 情绪−4。` : a.tip);
-    return `<button class="act-btn ${c.kind === 'match' ? 'matching' : c.kind === 'absurd' ? 'absurd' : ''}" data-act="do-action" data-iid="${iid}" data-action="${a.id}" ${pvAttr} ${c.disabled ? 'disabled' : ''}>
+    const tipTxt = c.disabled ? '✖ ' + c.reason : a.tip;
+    return `<button class="act-btn" data-act="do-action" data-iid="${iid}" data-action="${a.id}" ${pvAttr} ${c.disabled ? 'disabled' : ''}>
       <span class="ab-emoji">${a.emoji}</span>
-      <div><div class="ab-name">${a.name}${c.mult > 1.001 ? ` <span class="tiny" style="color:var(--gold)">×${Math.round(c.mult * 100) / 100}</span>` : ''} ${badge}</div>
+      <div><div class="ab-name">${a.name}</div>
         <div class="ab-tip">${tipTxt}</div>
         ${delta ? `<div class="ab-delta">${delta}</div>` : ''}</div>
       <div class="ab-cost"><b>${cost}</b></div>
@@ -1352,13 +1397,13 @@ function openEventPanel(iid) {
   const stepsHtml = `<div class="stage-box">
     <div class="stage-title">还需要 <span style="color:var(--gold)">${remainingSteps}</span> 个动作解决 <span class="stage-free">任意方法都能过</span></div>
     <div class="stage-steps">${stepPips}<span class="stage-prog">已推进 ${info.idx} / ${info.total} 步</span></div>
-    <div class="stage-hint">💡 随便选哪种方法都能推进 1 步（每步效果 ×${stageScale(info.total)}）；<b style="color:#9df5c4">对症</b>有 ×1.3 奖励，<b style="color:#ff9daa">太离谱</b> ×0.5 并额外受罚——动作卡上有 ✓ / ✗ 判定提示。</div>
+    <div class="stage-hint">💡 随便选哪种方法都能推进 1 步（每步效果 ×${stageScale(info.total)}）；不同处置的效果与代价不一样，试过才知道。</div>
   </div>`;
 
   const metaChips = [
     `<span class="lv-badge ${ev.lv >= 6 ? 'lv-high' : ''}">Lv ${ev.lv}</span>`,
     ...tags.map(t => `<span class="chip">${t}</span>`),
-    ev.memberUid ? `<span class="chip">${mt.emoji} ${esc(mem.name)} · ${MEMBER_STATES[memberFaceStage(night.E[ev.memberUid])]}</span>` : `<span class="chip">🏠 房屋事件</span>`,
+    ev.def.wild ? `<span class="chip red">😱 离谱事件</span>` : (ev.memberUid ? `<span class="chip">${mt.emoji} ${esc(mem.name)} · ${MEMBER_STATES[memberFaceStage(night.E[ev.memberUid])]}</span>` : `<span class="chip">🏠 房屋事件</span>`),
     `<span class="chip red" data-countdown-iid="${ev.iid}">⏳ ${Math.max(0, Math.ceil(ev.expireAt - night.elapsed))}min</span>`,
     ev.timeouts ? `<span class="chip red">已超时 ${ev.timeouts} 次</span>` : ''
   ].join('');
@@ -1471,8 +1516,7 @@ function doEventAction(iid, actionId) {
   applyDeltas(ev, c.dH, c.dB, c.dE);
 
   const info = stepInfoOf(ev);
-  const kindTag = c.kind === 'match' ? '对症 ×1.3' : c.kind === 'absurd' ? '太离谱 ×0.5 + 惩罚' : '可行 ×1.0';
-  // 任意处置办法都能推进 1 步（只限制步数）；冷处理额外有 30% 概率让事件直接消失
+  // 任意处置办法都能推进 1 步（只限制步数）；内部按匹配/离谱缩放效果，但界面不给判定提示，让玩家自己摸索
   const vanish = action.id === 'ignore' && Math.random() < 0.3;
   if (vanish) {
     ev.status = 'closed';
@@ -1481,21 +1525,17 @@ function doEventAction(iid, actionId) {
     if (ev.stepIdx >= ev.steps.length) ev.status = 'closed';
   }
   if (vanish) {
-    logLine(`冷处理「${ev.def.title}」（${kindTag}）：它自己消失了`);
-    toast('🙈 冷处理成功：这件事自己消失了', c.kind === 'absurd' ? 'bad' : 'info', 2200);
+    logLine(`冷处理「${ev.def.title}」：它自己消失了`);
+    toast('🙈 冷处理：这件事自己消失了', 'info', 2200);
   } else if (ev.status === 'closed') {
-    logLine(`处理「${ev.def.title}」→ ${action.name}（${info.total}/${info.total} 步完成 · ${kindTag}，时间 −${c.sleep}min${c.budget > 0 ? `，预算 −¥${c.budget}` : ''}）`);
-    toast(c.kind === 'match' ? `✅ 对症解决「${ev.def.title}」！` : c.kind === 'absurd' ? `💥 太离谱，但也算把「${ev.def.title}」糊弄过去了` : `✅ 搞定「${ev.def.title}」！`, c.kind === 'absurd' ? 'bad' : 'good', 2100);
+    logLine(`处理「${ev.def.title}」→ ${action.name}（${info.total}/${info.total} 步完成，时间 −${c.sleep}min${c.budget > 0 ? `，预算 −¥${c.budget}` : ''}）`);
+    toast(`✅ 搞定「${ev.def.title}」！`, 'good', 2100);
   } else {
-    logLine(`「${ev.def.title}」→ ${action.name}（阶段 ${ev.stepIdx}/${ev.steps.length} 完成 · ${kindTag}）`);
-    if (c.kind === 'match') toast(`✅ 对症！推进 ${ev.stepIdx}/${ev.steps.length}（×1.3 奖励）`, 'good', 2200);
-    else if (c.kind === 'absurd') toast(`💥 太离谱（${c.absurdWhy}）：也能推进一步，但效果 ×0.5 且额外 H−3 / B+2 / 情绪−4`, 'bad', 2600);
-    else toast(`✅ ${action.name} 推进 ${ev.stepIdx}/${ev.steps.length}（还差 ${ev.steps.length - ev.stepIdx} 个动作）`, 'info', 2200);
+    logLine(`「${ev.def.title}」→ ${action.name}（阶段 ${ev.stepIdx}/${ev.steps.length} 完成）`);
+    toast(`✅ ${action.name}：推进 ${ev.stepIdx}/${ev.steps.length}（还差 ${ev.steps.length - ev.stepIdx} 个动作）`, 'info', 2200);
   }
   const fc = notifyFaceChange(fsnap);
-  if (c.kind === 'match') sfx('match');
-  else if (c.kind === 'absurd') sfx('absurd');
-  else if (!fc) sfx('select');
+  if (!fc) sfx('select');
   afterEventChange(ev);
 }
 
@@ -1884,7 +1924,7 @@ function openRules() {
       <h4>时钟与时间</h4>
       <ul>
         <li>右上角时钟显示当前时间：<span class="k">22:00 → 06:00</span>（高亮弧线 = 本局剩余时间；时钟约 <span class="k">2.4 夜晚分钟 / 现实秒</span>，一局约 2.5 分钟）。</li>
-        <li><span class="k">第 1 夜为教学夜</span>：暂停计时、用「时间快进」跳过等待；3 件不同难度的事件（简单情绪 → 中等学习/物理 → 较难健康）依次介绍界面、操作、数值条与任务消耗。第 2 夜起正式计时。</li>
+        <li><span class="k">第 1 夜为教学夜</span>：暂停计时、用「时间快进」跳过等待；3 件事件（简单情绪 → 中等学习/物理 → 离谱事件）依次介绍界面、操作、数值条与任务消耗。第 2 夜起正式计时。</li>
         <li>处置动作会额外消耗时间（操作后时钟立即向前跳），并同步减少「睡眠时长」。</li>
         <li>时钟走到 06:00 自动收工结算；还有没处理完的事按「夜末未了」扣分。</li>
       </ul>
@@ -1892,13 +1932,13 @@ function openRules() {
       <ul>
         <li>事件不再按波次同时出现：每夜的事件总数基本固定，但会在 22:00–06:00 之间<span class="k">随机间隔依次发生</span>，新事件弹出提示。</li>
         <li>每个事件都有<span class="k">倒计时</span>。超时不处理：强制起夜 25min、和谐 −3、血压 +4、Lv +1 并刷新倒计时；二次超时更痛；三次超时触发「家庭危机」。</li>
+        <li><span class="k">😱 离谱事件</span>：每夜必出 1 件（第 1 夜是教学压轴，第 2 夜 Lv5、第 3 夜 Lv6，之后随夜次升到 Lv8）；高 Lv、3–4 步。离谱事件在场时配乐立即切「高压诡异曲」，处理完或关闭后回落。前 3 夜必出。</li>
       </ul>
       <h4>多步骤事件（核心）</h4>
       <ul>
-        <li>事件按 Lv 与<span class="k">房屋格数</span>拆成 1–4 个阶段（例如 Lv 高的小孩事件：先倾听 → 再讲道理 → 买礼物收尾）。</li>
+        <li>事件按 Lv 与<span class="k">房屋格数</span>拆成 1–4 个阶段。</li>
         <li><span class="k">不限制处置办法，只限制步数</span>：任意动作都能推进 1 步（做满阶段数就算解决）；预算 / 睡眠不足或次数用完时才会置灰。</li>
-        <li><span class="k">对症有奖励</span>：选对当前阶段类型（如「先倾听」配共情倾听）→ 效果 <span class="k">×1.3</span>。事件面板只显示「还需要几个动作」，不提前列出推荐步骤；动作卡上有 ✓ 对症 / ○ 也能过 / ✗ 太离谱 的判定提示。</li>
-        <li><span class="k">太离谱有惩罚</span>：直接批评；健康事件用冷处理；非健康事件送急诊 / 通宵陪护 → 效果 <span class="k">×0.5</span>，并额外 H−3 / B+2 / 情绪−4（仍算推进 1 步）。其余动作 ×1.0 正常结算。</li>
+        <li>不同处置办法的效果与代价<span class="k">不一样</span>——界面不会提示哪种更有效，自己试、自己记，摸索出顺手的处理方式。</li>
         <li>多步骤事件每一步的效果会按阶段系数（×0.65 / ×0.5 / ×0.42）分摊，别指望一步到位。</li>
         <li>处置面板顶部固定悬浮四数值条；悬停 / 聚焦动作时，<span class="k">只有量条上「会变化的那一段」闪烁</span>（利好绿 / 变差红），文字与数值静态显示。</li>
       </ul>
@@ -1924,10 +1964,10 @@ function openRules() {
       <h4>难度脸表情与音乐</h4>
       ${faceChartHTML()}
       <div class="small" style="margin-top:8px;line-height:1.7">
-        表情系统参考「扎啤医院」系列的<b>几何冲刺难度脸</b>（全部自绘）：<b>家庭和谐度</b>决定右上角的家庭难度脸 EASY → NORMAL → HARD → HARDER → INSANE → DEMON；每位成员的情绪也会戴着自己的难度脸（平静 EASY / 委屈 HARD / 炸毛 HARDER / 冷战 INSANE / 暴走 DEMON）；教学夜是 AUTO 自动档。
+        表情系统参考「扎啤医院」系列的<b>几何冲刺难度脸</b>（全部自绘）：<b>家庭和谐度</b>决定右上角的家庭难度脸 EASY → NORMAL → HARD → HARDER → INSANE → DEMON；每位成员的情绪也会戴着自己的难度脸（平静 EASY / 委屈 HARD / 炸毛 HARDER / 冷战 INSANE / 暴走 DEMON）；图鉴里的 AUTO 为参考图例。
       </div>
       <div class="small" style="margin-top:6px;line-height:1.7">
-        🎵 难度脸决定配乐：标题、开局与平时夜班播放<b>夜班小曲</b>（很轻的极简 8-bit 小循环，单音主旋律，不抢戏）；家庭难度脸到 <b>INSANE</b> 或有成员进入 <b>DEMON</b>（暴走）时，切换扎啤系列特色的<b>高压诡异曲</b>（慢速走调八音盒小调 + 微失谐低频嗡鸣 + 心跳 + 幽灵滑音与回声）；结算与商店播放<b>天亮小曲</b>（八音盒琶音）。3 段配乐均为 WebAudio 实时合成的原创极简自作曲，不依赖外部音频文件；右下角 🎵 可随时静音；难度脸升降、对症、太离谱、新事件均有短音效。
+        🎵 音乐切换规则（详见配表 <b>MUSIC_RULES</b> / 音乐切换规则配表.xlsx）：结算与商店 → <b>天亮小曲</b>；标题、开局与默认夜班 → <b>夜班小曲</b>；夜班中命中任一高压条件 → <b>高压诡异曲</b>（优先级从高到低：① 😱 离谱事件在场 ② 血压 B ≥ 85 ③ 家庭难度脸 INSANE / DEMON（H ≤ −30）④ 任一成员 DEMON 暴走（E &lt; 10））。3 段配乐均为 WebAudio 实时合成的原创极简自作曲；右下角 🎵 可随时静音；难度脸升降、选择、新事件有短音效。
       </div>
       <h4>Demo 说明</h4>
       <div class="muted">Demo 体验加速数值（道具 / 房车约正式案 1/5–1/6 价）；美术参考 B 站「扎啤医院」系列，全部自绘；配乐为原创极简自作曲（WebAudio 实时合成）；剧情虚构，不构成医疗 / 育儿建议。</div>
@@ -1996,7 +2036,7 @@ function makeShareImage() {
   ctx.fillStyle = '#93a4cc'; ctx.font = '20px "Microsoft YaHei", sans-serif';
   ctx.fillText('昨晚的值班成绩，决定了今天上班的状态与工资。', 56, Math.min(y + 6, H - 78));
   ctx.fillStyle = '#64739b'; ctx.font = '18px "Microsoft YaHei", sans-serif';
-  ctx.fillText('扎啤家庭 Demo v2.4 · 难度脸 × 原创配乐 · 虚构剧情', 56, H - 46);
+  ctx.fillText('扎啤家庭 Demo v2.5 · 离谱事件 × 高压诡异曲 · 虚构剧情', 56, H - 46);
 
   const url = c.toDataURL('image/png');
   openModal(`<div class="modal-header"><div class="modal-title">🖼 今日工资单分享图</div><button class="modal-close" data-act="close-modal">✕</button></div>
