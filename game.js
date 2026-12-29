@@ -137,7 +137,7 @@ function activeWildEvents() { return (night && night.events) ? night.events.filt
 function musicCondHit(cond) {
   if (cond === 'always') return true;
   if (cond === 'active_wild') return activeWildEvents().length > 0;
-  if (cond === 'bp_danger') return !!(night && night.B >= 85);
+  if (cond === 'bp_danger') return !!(night && night.B >= 130); // 三档 130–150：血压危险，切高压诡异曲（≥150 直接住院重开）
   if (cond === 'family_insane') return !!(night && overallFaceStage(night.H) >= 4);
   if (cond === 'member_demon') return !!(night && save && save.setup && save.setup.members.some(m => memberFaceStage(night.E[m.uid] == null ? 50 : night.E[m.uid]) === 4));
   if (cond === 'night_default') return true;
@@ -158,13 +158,45 @@ function nightMusicScene() { return evaluateMusicTrack('night'); }
 function syncAudioScene() {
   const a = audioDir();
   if (!a) return;
-  const sc = (screen === 'night' || screen === 'title' || screen === 'setup' || screen === 'settle' || screen === 'shop') ? screen : 'title';
+  const sc = (screen === 'night' || screen === 'title' || screen === 'setup' || screen === 'settle' || screen === 'shop' || screen === 'hospital') ? screen : 'title';
   a.setScene(evaluateMusicTrack(sc));
 }
 function wildLvForNight(n) {
   if (n <= 1) return WILD_CONFIG.tutorialLv;
   for (const band of WILD_CONFIG.lvBands) { if (n <= band[0]) return band[1]; }
   return 8;
+}
+
+/* ---------- 血压（唯一重开红线）：正常 80–120，起始 90；一档 90–110 / 二档 110–130 / 三档 130–150 / ≥150 爆炸住院重开 ---------- */
+function bpTierOf(b) {
+  const tiers = BP_CONFIG.tiers;
+  if (b >= BP_CONFIG.max) return tiers[3];
+  if (b >= 130) return tiers[2];
+  if (b >= 110) return tiers[1];
+  return tiers[0];
+}
+function bpClamp(v) { return clamp(v, BP_CONFIG.min, BP_CONFIG.max); }
+function bpBarPct(b) { return clamp((b - 0) / BP_CONFIG.barMax * 100, 0, 100); }
+/* 血压得分（结算权重 20%，比重不高但唯一与重开挂钩）：
+   ≤90 → 100；90–110 一档 100→90；110–130 二档 90→65；130–150 三档 65→20；≥150 不结算（住院重开） */
+function bpScore(b) {
+  if (b <= 90) return 100;
+  if (b <= 110) return Math.round((100 - (b - 90) * 0.5) * 10) / 10;
+  if (b <= 130) return Math.round((90 - (b - 110) * 1.25) * 10) / 10;
+  if (b < BP_CONFIG.max) return Math.round((65 - (b - 130) * 2.25) * 10) / 10;
+  return 0;
+}
+function bpRangeText(tier) { return tier.idx === 4 ? '≥150' : tier.range; }
+function bpRulesHTML() {
+  const rows = BP_CONFIG.tiers.map(t => `<div class="bp-rule-row bp-t${t.idx}">
+      <span class="bp-rule-bar"></span><b>${t.name}</b><span class="bp-rule-range">${t.range}</span>
+      <span class="bp-rule-desc">${t.idx === 4 ? '<b>血压爆炸 → 住院半个月 → 结束游戏，清空进度重开（唯一重开红线）</b>' : t.desc}</span>
+    </div>`).join('');
+  return `<div class="bp-rules" title="血压配表 BP_CONFIG">
+    <div class="bp-rules-title">🩺 血压刻度配表（正常 80–120 · 每夜起始 90 · 进度条 0–150）</div>
+    ${rows}
+    <div class="bp-rules-note">进度条按 0–150 绘制：94 会落在绿色一档中间（约 63% 位置），到 130 进红色三档，到 150 爆炸。</div>
+  </div>`;
 }
 function captureFaces() {
   const mem = {};
@@ -210,6 +242,7 @@ let save = loadSave();      // { setup, meta } | null
 let screen = 'title';
 let draft = null;           // 设置页草稿
 let night = null;           // 当前夜局
+let hospitalInfo = null;    // 血压爆炸住院重开记录
 let eidSeq = 0;
 let clockTimer = null;
 let clockHold = false;
@@ -301,6 +334,7 @@ function render() {
   else if (screen === 'night') { root.innerHTML = nightHTML(); updateClockUI(); }
   else if (screen === 'settle') root.innerHTML = settleHTML();
   else if (screen === 'shop') root.innerHTML = shopHTML();
+  else if (screen === 'hospital') root.innerHTML = hospitalHTML();
   syncAudioScene();
 }
 
@@ -309,7 +343,7 @@ function titleHTML() {
   const hasSave = !!(save && save.setup);
   const meta = save ? save.meta : null;
   return `<div class="screen title-screen">
-    <div class="title-kicker">DEMO v2.5 · 美术参考「扎啤医院」系列 · 离谱事件 × 高压诡异曲</div>
+    <div class="title-kicker">DEMO v2.6 · 血压 150 爆炸重开 · 离谱事件 × 高压诡异曲</div>
     <div class="title-hero">
       <div class="title-face">${faceSVG('demon')}<span class="face-pill demon">DEMON</span></div>
       <div class="logo-title">扎啤家庭</div>
@@ -431,6 +465,7 @@ function setupHTML() {
       <div class="setup-summary" style="margin-top:8px">
         ⏰ 夜晚 22:00 → 06:00（一局约 2.5 分钟）：时钟快速走动，事件依次发生，点击房间处理。<br>
         🧩 事件按 Lv 与房屋格数需要 1–4 个动作解决：任意方法都能推进 1 步，不同处置的效果与代价不一样，需要自己摸索。<br>
+        🩺 <b style="color:#ff9daa">血压每夜从 90 起（正常 80–120）：一档 90–110 / 二档 110–130 / 三档 130–150；到 150 直接血压爆炸、住院半个月、结束游戏，只能重开</b>——它是唯一会触发重开的数值。<br>
         📈 换房（5→6→7→8 格）会让事件需要的动作更多、Lv 更高，同时预算与收益也会提升。
       </div>
       <div class="demo-note">Demo 体验加速数值 · 第 1 夜为教学夜：时间快进引导 3 件不同难度的事件，手把手学会上手</div>`;
@@ -558,6 +593,8 @@ function statusChips() {
   if (eq.length) out.push(`<span class="chip">🎒 ${eq.map(i => i.emoji + i.name).join(' · ')}</span>`);
   if (save.setup.identity === 'mom' && night.momForecast) out.push(`<span class="chip purple">🔮 预告：${esc(night.momForecast)}</span>`);
   if (activeWildEvents().length) out.push(`<span class="ready-btn wild-on">😱 离谱事件进行中</span>`);
+  const bpT = bpTierOf(night.B);
+  out.push(`<span class="bp-chip bp-t${bpT.idx}" title="${esc(bpT.desc)}">🩺 血压 ${night.B} · ${bpT.name}${bpT.idx === 2 ? ' · 偏高' : bpT.idx === 3 ? ' · 危险！150 爆炸重开' : ''}</span>`);
   return out.join('');
 }
 function countdownSpan(iid) {
@@ -631,6 +668,7 @@ function nightHTML() {
   const ovMeta = faceMeta(ovKey);
   const act = activeEvents();
   const tier = houseTierOf(save.meta);
+  const bpT = bpTierOf(N.B);
   const affixChips = [
     `<span class="chip gold">${N.seasonal.emoji} ${N.seasonal.name}：${esc(N.seasonal.desc)}</span>`,
     ...N.affixes.map(a => `<span class="chip ${a.type === '负面' ? 'red' : a.type === '正面' ? 'green' : 'purple'}">${a.emoji} ${a.name}：${esc(a.desc)}</span>`)
@@ -666,8 +704,12 @@ function nightHTML() {
     <div class="hud">
       <div class="stat h"><div class="st-label">家庭和谐</div><div class="st-val">${N.H > 0 ? '+' : ''}${N.H}</div>
         <div class="st-bar"><i style="width:${clamp((N.H + 100) / 2, 0, 100)}%"></i></div><div class="hud-face" title="家庭难度脸：${faceLabel(ovKey)}（${ovMeta.desc}）">${faceSVG(ovKey)}</div></div>
-      <div class="stat b ${N.B >= 85 ? 'danger' : ''}"><div class="st-label">家长血压</div><div class="st-val">${N.B}</div>
-        <div class="st-bar"><i style="width:${clamp(N.B, 0, 100)}%"></i></div></div>
+      <div class="stat b tier-${bpT.idx} ${bpT.idx >= 3 ? 'danger' : ''}" title="血压 80–150：正常 80–120；一档 90–110 / 二档 110–130 / 三档 130–150 / ≥150 血压爆炸→住院半个月→结束游戏，必须重开（唯一重开红线）">
+        <div class="st-label">家长血压 <span class="bp-tag bp-t${bpT.idx}">${bpT.name}${bpT.idx === 2 ? '·偏高' : bpT.idx === 3 ? '·危险' : ''}</span></div>
+        <div class="st-val">${N.B}<small>/${BP_CONFIG.barMax}</small></div>
+        <div class="st-bar bp-bar"><i style="width:${bpBarPct(N.B)}%"></i></div>
+        <div class="bp-note">${bpT.idx === 1 ? '正常 80–120 · 150 爆炸重开' : bpT.idx === 2 ? '二档偏高 · 150 爆炸重开' : '三档危险！150 爆炸重开'}</div>
+      </div>
       <div class="stat s"><div class="st-label">睡眠时长</div><div class="st-val">${Math.round(N.S)}<small>/${N.Smax}</small></div>
         <div class="st-bar"><i style="width:${clamp(N.S / N.Smax * 100, 0, 100)}%"></i></div></div>
       <div class="stat m"><div class="st-label">家庭预算</div><div class="st-val">¥${Math.round(N.M)}</div>
@@ -717,13 +759,12 @@ function tickClock(dt) {
     for (const ev of dueTimeouts) {
       if (ev.status !== 'active') continue;
       timeoutEvent(ev);
-      if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
+      if (screen !== 'night' || !night || night.done) return; // 血压 ≥150 已触发住院重开
       if (night.elapsed >= night.totalMin) { render(); dawnEnd(); return; }
     }
     needRender = true;
   }
 
-  if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
   if (needRender) {
     render();
     refreshOpenEventModal();
@@ -944,7 +985,7 @@ function timeoutEvent(ev) {
   const idx = Math.min(ev.timeouts, 3);
   const hLoss = [3, 5, 8][idx - 1], bGain = [4, 6, 10][idx - 1];
   N.H = clamp(N.H - Math.round(hLoss * (N.affixes.some(a => a.id === 'moon') ? 1.2 : 1)), -100, 100);
-  N.B = clamp(N.B + bGain, 0, 100);
+  N.B = bpClamp(N.B + bGain);
   N.S = Math.max(0, N.S - 25);
   N.elapsed = Math.min(N.totalMin, N.elapsed + 25);
   if (ev.memberUid) {
@@ -968,6 +1009,7 @@ function timeoutEvent(ev) {
   toast(`⏰ 超时：${esc(ev.def.title)} → 和谐 −${hLoss}、血压 +${bGain}、睡眠 −25min${ev.timeouts === 3 ? '，全家炸锅！' : '，Lv +' + (ev.timeouts === 1 ? 1 : 2)}`, 'bad', 2400);
   const fc = notifyFaceChange(fsnap);
   if (!fc) sfx('absurd');
+  if (N.B >= BP_CONFIG.max) { hospitalGameOver(); return; }
 }
 function dawnEnd() {
   if (!night || night.done) return;
@@ -976,15 +1018,15 @@ function dawnEnd() {
   let cnt = 0;
   for (const ev of left) {
     N.H = clamp(N.H - 6, -100, 100);
-    N.B = clamp(N.B + 6, 0, 100);
+    N.B = bpClamp(N.B + 6);
     N.S = Math.max(0, N.S - 25);
     if (ev.memberUid && !N.nextNightE.includes(ev.memberUid)) N.nextNightE.push(ev.memberUid);
     ev.status = 'closed';
     cnt++;
   }
   if (cnt) logLine(`夜末未了 ${cnt} 件：和谐 −6/件、血压 +6/件、睡眠 −25/件，下夜相关成员初始情绪 −10`);
-  if (N.H <= -50 || N.B >= 100) { finishNight(true); return; }
-  finishNight(false);
+  if (N.B >= BP_CONFIG.max) { hospitalGameOver(); return; }
+  finishNight();
 }
 
 /* ================= 教学夜（时间快进引导 · 3 件不同难度/类型事件） ================= */
@@ -1023,7 +1065,7 @@ function tutorialCoachHTML() {
       <div class="tut-coach-title">🎓 教学夜 · 先认识界面</div>
       <div class="tut-coach-lead">不用干等：时间由你按「快进」跳过。用 <b>3 件不同难度、不同类型的事件</b>带你学会全部操作。</div>
       <div class="tut-legend">
-        <div class="tut-legend-row"><b>📊 四数值条</b><span>和谐 H（40%）、睡眠 S（30%）、血压 B（20%）、预算 M（10%）——按权重算总分与工资。</span></div>
+        <div class="tut-legend-row"><b>📊 四数值条</b><span>和谐 H（40%）、睡眠 S（30%）、血压 B（20%）、预算 M（10%）——按权重算总分与工资；血压每夜 90 起、到 150 爆炸重开（唯一重开红线）。</span></div>
         <div class="tut-legend-row"><b>⏰ 右上角时钟</b><span>22:00 → 06:00。每次处置都会消耗时间（= 睡眠），到 06:00 自动结算。</span></div>
         <div class="tut-legend-row"><b>🏠 房间格</b><span>亮起的房间有事：显示 Lv、当前阶段和 ⏳ 耐心；超时会扣数值并升级。</span></div>
         <div class="tut-legend-row"><b>🧰 动作消耗</b><span>动作标着 ⏱ 时间/睡眠 与 ¥预算；悬停时只有数值条上「会变化的那一段」闪烁。</span></div>
@@ -1134,7 +1176,7 @@ function startNight(nightNum) {
   const S = Math.max(0, Smax + af('sleepMod'));
   let Mmax = houseBudget(tier) + (setup.structure === 'single' ? 20 : 0) + (tier >= 4 ? 10 : 0) + af('budgetMod');
   Mmax = Math.max(50, Mmax);
-  const B = clamp(20 + af('bMod') + (fat.bMod || 0), 5, 100);
+  const B = clamp(BP_CONFIG.start + af('bMod') + (fat.bMod || 0), BP_CONFIG.min, BP_CONFIG.startCap);
   const E = {};
   setup.members.forEach(m => {
     let e = 50 + af('eMod');
@@ -1251,13 +1293,14 @@ function deltaText(dH, dB, dE) {
 /* ================= 事件处置面板（含数值条 & 预览） ================= */
 function sheetHudHTML() {
   const N = night;
+  const bpT = bpTierOf(N.B);
   const rows = [
     { k: 'h', label: '和谐', val: (N.H > 0 ? '+' : '') + N.H, pct: clamp((N.H + 100) / 2, 0, 100), color: 'var(--green)' },
-    { k: 'b', label: '血压', val: N.B, pct: clamp(N.B, 0, 100), color: 'var(--red)' },
+    { k: 'b', label: '血压·' + bpT.name, val: `${N.B}<small>/${BP_CONFIG.barMax}</small>`, pct: bpBarPct(N.B), color: bpT.color, cls: 'bp-t' + bpT.idx },
     { k: 's', label: '睡眠', val: Math.round(N.S), pct: clamp(N.S / N.Smax * 100, 0, 100), color: 'var(--yellow)' },
     { k: 'm', label: '预算', val: '¥' + Math.round(N.M), pct: clamp(N.M / N.Mmax * 100, 0, 100), color: 'var(--blue)' }
   ];
-  return `<div class="sheet-hud" id="sheet-hud">${rows.map(r => `<div class="shud" data-shud="${r.k}">
+  return `<div class="sheet-hud" id="sheet-hud">${rows.map(r => `<div class="shud ${r.cls || ''}" data-shud="${r.k}">
       <div class="shud-top"><span class="shud-label">${r.label}</span><span class="shud-preview">—</span></div>
       <div class="shud-val">${r.val}</div>
       <div class="shud-bar"><i class="shud-cur" style="width:${r.pct}%;background:${r.color}"></i><i class="shud-delta" style="left:0%;width:0%"></i></div>
@@ -1270,11 +1313,11 @@ function previewStats(btn) {
   };
   const N = night;
   const cur = { h: N.H, b: N.B, s: Math.round(N.S), m: Math.round(N.M) };
-  const min = { h: -100, b: 0, s: 0, m: 0 };
-  const max = { h: 100, b: 100, s: N.Smax, m: N.Mmax };
+  const min = { h: -100, b: BP_CONFIG.min, s: 0, m: 0 };
+  const max = { h: 100, b: BP_CONFIG.max, s: N.Smax, m: N.Mmax };
   const pctOf = {
     h: v => clamp((v + 100) / 2, 0, 100),
-    b: v => clamp(v, 0, 100),
+    b: v => bpBarPct(v),
     s: v => clamp(v / N.Smax * 100, 0, 100),
     m: v => clamp(v / N.Mmax * 100, 0, 100)
   };
@@ -1282,7 +1325,7 @@ function previewStats(btn) {
   ['h', 'b', 's', 'm'].forEach(k => {
     const box = document.querySelector(`.shud[data-shud="${k}"]`);
     if (!box) return;
-    box.classList.remove('previewing', 'good', 'bad');
+    box.classList.remove('previewing', 'good', 'bad', 'lethal');
     const pv = box.querySelector('.shud-preview');
     const seg = box.querySelector('.shud-delta');
     const d = delta[k];
@@ -1304,12 +1347,19 @@ function previewStats(btn) {
     }
     const prefix = k === 'h' ? 'H ' : k === 'b' ? 'B ' : k === 's' ? 'S ' : '¥';
     const ds = (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d);
-    if (pv) pv.textContent = prefix + ds + ' → ' + (k === 'm' ? '¥' + nv : nv);
+    if (pv) {
+      if (k === 'b') {
+        if (nv >= BP_CONFIG.max) { box.classList.add('lethal'); pv.textContent = `B ${ds} → 150 爆炸！住院重开`; }
+        else pv.textContent = `B ${ds} → ${nv}（${bpTierOf(nv).name}）`;
+      } else {
+        pv.textContent = prefix + ds + ' → ' + (k === 'm' ? '¥' + nv : nv);
+      }
+    }
   });
 }
 function clearPreview() {
   document.querySelectorAll('.shud.previewing').forEach(box => {
-    box.classList.remove('previewing', 'good', 'bad');
+    box.classList.remove('previewing', 'good', 'bad', 'lethal');
     const pv = box.querySelector('.shud-preview'); if (pv) pv.textContent = '—';
     const seg = box.querySelector('.shud-delta'); if (seg) { seg.className = 'shud-delta'; seg.style.left = '0%'; seg.style.width = '0%'; }
   });
@@ -1464,8 +1514,12 @@ function applyDeltas(ev, dH, dB, dE) {
     if (ev) floatNum(ev.roomIdx, 'H ' + signed(dH), dH >= 0 ? '#34e08a' : '#ff5566');
   }
   if (dB) {
-    night.B = clamp(night.B + dB, 0, 100);
+    const prevB = night.B;
+    night.B = bpClamp(night.B + dB);
     if (ev) floatNum(ev.roomIdx, 'B ' + signed(dB), dB <= 0 ? '#5bb8ff' : '#ff5566');
+    const t0 = bpTierOf(prevB), t1 = bpTierOf(night.B);
+    if (t1.idx > t0.idx) logLine(`⚠ 血压升到 ${night.B}（${t1.name}${t1.idx === 3 ? ' · 危险，150 爆炸会住院重开' : ''}）`);
+    else if (t1.idx < t0.idx) logLine(`血压回落到 ${night.B}（${t1.name}）`);
   }
   if (dE && ev && ev.memberUid) {
     night.E[ev.memberUid] = clamp(night.E[ev.memberUid] + dE, 0, 100);
@@ -1479,7 +1533,7 @@ function spendTime(min) {
   night.elapsed = Math.min(night.totalMin, night.elapsed + min);
 }
 function afterEventChange(ev) {
-  if (night.H <= -50 || night.B >= 100) { crashAndFinish(); return; }
+  if (night.B >= BP_CONFIG.max) { hospitalGameOver(); return; }
   if (night.elapsed >= night.totalMin) { closeModal(); render(); dawnEnd(); return; }
   if (night.tutorial && ev && ev.status === 'closed' && ev.def.tutStep) tutorialAfterEvent(ev);
   render();
@@ -1514,6 +1568,7 @@ function doEventAction(iid, actionId) {
   if (action.id === 'help') night.flags.helpUsed = (night.flags.helpUsed || 0) + 1;
 
   applyDeltas(ev, c.dH, c.dB, c.dE);
+  if (night.B >= BP_CONFIG.max) { hospitalGameOver(); return; } // 血压 ≥150：直接爆炸住院，结束游戏
 
   const info = stepInfoOf(ev);
   // 任意处置办法都能推进 1 步（只限制步数）；内部按匹配/离谱缩放效果，但界面不给判定提示，让玩家自己摸索
@@ -1581,6 +1636,7 @@ function useSoloTop(iid) {
   const dH = moonH(Math.round(ev.def.stdH * 0.8 * sc));
   const dE = Math.round(ev.def.stdE * 0.8 * sc) - 3;
   applyDeltas(ev, dH, bCost, dE);
+  if (night.B >= BP_CONFIG.max) { hospitalGameOver(); return; }
   ev.stepIdx += 1;
   if (ev.stepIdx >= ev.steps.length) ev.status = 'closed';
   logLine(`独当一面「${ev.def.title}」→ 完成当前阶段，血压 +${bCost}`);
@@ -1613,9 +1669,12 @@ function doUtility(kind) {
     if (night.S < 15) { toast('睡眠不足', 'bad'); return; }
     spendTime(15);
     night.flags.breatheNextAt = night.elapsed + 90;
-    night.B = clamp(night.B - 10, 0, 100);
-    logLine('深呼吸 15 分钟：血压 −10');
-    toast('深呼吸：血压 −10，时间 −15min', 'info');
+    const prevB = night.B;
+    night.B = bpClamp(night.B - 10);
+    const bTxt = prevB === night.B ? '已到正常下限 80' : `血压 −${prevB - night.B}（${night.B}）`;
+    logLine(`深呼吸 15 分钟：${bTxt}`);
+    toast(`深呼吸：${bTxt}，时间 −15min`, 'info');
+    notifyFaceChange(fsnap);
     sfx('select');
     if (night.elapsed >= night.totalMin) { render(); dawnEnd(); return; }
     render();
@@ -1626,11 +1685,12 @@ function doUtility(kind) {
     spendTime(60);
     night.M += 60;
     night.H = clamp(night.H + moonH(-2), -100, 100);
-    night.B = clamp(night.B + 5, 0, 100);
-    logLine('熬夜加班 60 分钟：预算 +60，和谐 −2，血压 +5');
-    toast('熬夜加班：预算 +60，血压 +5，时间 −60min', 'info');
+    const prevB = night.B;
+    night.B = bpClamp(night.B + 5);
+    logLine(`熬夜加班 60 分钟：预算 +60，和谐 −2，血压 +${night.B - prevB}（${night.B}）`);
+    toast(`熬夜加班：预算 +60，血压 +${night.B - prevB}，时间 −60min`, 'info');
     notifyFaceChange(fsnap);
-    if (night.B >= 100 || night.H <= -50) { crashAndFinish(); return; }
+    if (night.B >= BP_CONFIG.max) { hospitalGameOver(); return; }
     if (night.elapsed >= night.totalMin) { render(); dawnEnd(); return; }
     render();
   } else if (kind === 'mom-schedule') {
@@ -1668,75 +1728,92 @@ function nextNightNote(fatigue, hasNextE) {
   if (hasNextE) parts.push('下夜相关成员初始情绪 −10');
   return parts.length ? '下一夜：' + parts.join('；') : '下一夜：没有额外疲劳惩罚。';
 }
-function crashAndFinish() {
+/* 血压 ≥150：唯一重开红线 —— 住院半个月、结束游戏、清空进度，必须重开 */
+function hospitalGameOver() {
+  if (!night || night.done) return;
+  const N = night;
+  N.done = true;
+  stopClock();
   closeModal();
-  finishNight(true);
+  const metaSnap = save ? { totalNights: save.meta.totalNights, money: save.meta.money, houseTier: save.meta.houseTier, bestGrade: save.meta.bestGrade } : null;
+  hospitalInfo = { nightNo: N.number, elapsed: fmtClock(N.elapsed), B: N.B, meta: metaSnap };
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
+  save = null;
+  screen = 'hospital';
+  render();
+  toast('🚨 血压爆炸！住院半个月，游戏结束——只能重新开始', 'bad', 3200);
 }
-function finishNight(crash) {
+function hospitalHTML() {
+  const info = hospitalInfo || { nightNo: 1, elapsed: '--:--', B: BP_CONFIG.max, meta: null };
+  const tierRows = BP_CONFIG.tiers.map(t => `<div class="hospital-tier bp-t${t.idx}">
+      <b>${t.name}</b><span>${t.range}</span><em>${t.desc}</em>
+    </div>`).join('');
+  return `<div class="screen hospital-screen">
+    <div class="hospital-top">🚑 血压爆炸 · 住院半个月</div>
+    <div class="hospital-card">
+      <div class="hospital-emoji">🏥</div>
+      <h2>血压冲到 ${BP_CONFIG.max}，倒下了！</h2>
+      <div class="hospital-lead">第 ${info.nightNo} 夜 · ${info.elapsed}，家长血压触到 <b>150</b> 爆炸线——当场被送进医院，需要<b>住院半个月</b>。</div>
+      <div class="hospital-why">这半个月上不了班，也顾不上家：<b>游戏结束</b>。<br>余额、道具、换房与全部进度清零，只能从头再来。</div>
+      <div class="hospital-rule">🩺 <b>血压是唯一会触发重开的数值</b>：和谐 / 睡眠 / 预算再差也只会少拿工资；只有血压到 <b>150</b> 会直接结束游戏。它在工资结算里只占 20%，但决定你能不能继续玩下去。</div>
+      <div class="hospital-tiers">${tierRows}</div>
+      ${info.meta ? `<div class="hospital-meta">本局进度：已守 ${info.meta.totalNights || 0} 夜 · 余额 ¥${info.meta.money || 0} · ${HOUSE_LABELS[(info.meta.houseTier || 1) - 1] || ''} · 最佳 ${info.meta.bestGrade || '-'} → 全部清空</div>` : ''}
+      <button class="btn btn-danger hospital-restart" data-act="hospital-restart">🔄 重新开始（从头再来）</button>
+      <div class="tiny muted">没有「继续」与读档：血压爆炸后必须重开新游戏。</div>
+    </div>
+  </div>`;
+}
+function finishNight() {
   stopClock();
   const N = night;
   if (!N || N.done) return;
   N.done = true;
   const setup = save.setup, meta = save.meta;
   const tier = houseTierOf(meta);
-  let result;
-  if (crash) {
-    result = {
-      crash: true, gradeKey: 'CRASH', stamp: '崩盘', gradeName: '家长宕机',
-      raw: { H: N.H, B: N.B, S: Math.round(N.S), M: Math.max(0, Math.round(N.M)), Smax: N.Smax, Mmax: N.Mmax },
-      scores: null, total: null, basePay: 40, income: 40,
-      breakdown: [], diary: [pick(DIARY.CRASH), `今晚倒在了 ${fmtClock(N.elapsed)}（还剩 ${fmtRemain(N.totalMin - N.elapsed)} 才到 06:00）。工资：¥40 的「宕机补贴」。`],
-      nextNote: '下一夜：状态清零，重新开始。',
-      nightNo: N.number
-    };
-    meta.fatigue = { bMod: 0, eUid: null, eMod: 0 };
-  } else {
-    const Hs = clamp((N.H + 80) / 1.6, 0, 100);
-    const Ss = clamp(Math.round(N.S / 480 * 100), 0, 100);
-    const Bs = clamp(100 - N.B, 0, 100);
-    const Ms = clamp(Math.round(N.M / N.Mmax * 100), 0, 100);
-    const total = Math.round(0.4 * Hs + 0.3 * Ss + 0.2 * Bs + 0.1 * Ms);
-    let gradeKey = 'D';
-    if (total >= 90) gradeKey = 'S'; else if (total >= 80) gradeKey = 'A'; else if (total >= 65) gradeKey = 'B'; else if (total >= 50) gradeKey = 'C';
-    const base = GRADE_TABLE[gradeKey].pay;
-    const houseMult = HOUSE_INCOME[tier - 1];
-    const carMult = meta.car ? 1.05 : 1.00;
-    const sleepCoef = N.S >= 300 ? 1.00 : N.S >= 240 ? 0.85 : 0.70;
-    const affixCoef = N.affixes.reduce((m, a) => m * (a.incomeMult || 1), 1);
-    const partnerCoef = N.flags.partnerUsed ? 0.90 : 1.00;
-    let income = base * houseMult * carMult * sleepCoef * affixCoef * partnerCoef;
-    income -= N.overdraft || 0;
-    income = Math.max(0, Math.round(income / 10) * 10);
+  const Hs = clamp((N.H + 80) / 1.6, 0, 100);
+  const Ss = clamp(Math.round(N.S / 480 * 100), 0, 100);
+  const Bs = clamp(bpScore(N.B), 0, 100);
+  const Ms = clamp(Math.round(N.M / N.Mmax * 100), 0, 100);
+  const total = Math.round(0.4 * Hs + 0.3 * Ss + 0.2 * Bs + 0.1 * Ms);
+  let gradeKey = 'D';
+  if (total >= 90) gradeKey = 'S'; else if (total >= 80) gradeKey = 'A'; else if (total >= 65) gradeKey = 'B'; else if (total >= 50) gradeKey = 'C';
+  const base = GRADE_TABLE[gradeKey].pay;
+  const houseMult = HOUSE_INCOME[tier - 1];
+  const carMult = meta.car ? 1.05 : 1.00;
+  const sleepCoef = N.S >= 300 ? 1.00 : N.S >= 240 ? 0.85 : 0.70;
+  const affixCoef = N.affixes.reduce((m, a) => m * (a.incomeMult || 1), 1);
+  const partnerCoef = N.flags.partnerUsed ? 0.90 : 1.00;
+  let income = base * houseMult * carMult * sleepCoef * affixCoef * partnerCoef;
+  income -= N.overdraft || 0;
+  income = Math.max(0, Math.round(income / 10) * 10);
 
-    let bMod = N.S < 240 ? 20 : N.S < 300 ? 10 : N.S >= 420 ? -5 : 0;
-    let eUid = N.nextNightE.length ? N.nextNightE[0] : null;
-    if (N.S < 240 && !eUid && setup.members.length) eUid = pick(setup.members).uid;
-    const fatigue = { bMod, eUid, eMod: eUid ? -10 : 0 };
-    meta.fatigue = fatigue;
+  let bMod = N.S < 240 ? 20 : N.S < 300 ? 10 : N.S >= 420 ? -5 : 0;
+  let eUid = N.nextNightE.length ? N.nextNightE[0] : null;
+  if (N.S < 240 && !eUid && setup.members.length) eUid = pick(setup.members).uid;
+  const fatigue = { bMod, eUid, eMod: eUid ? -10 : 0 };
+  meta.fatigue = fatigue;
+  const bpT = bpTierOf(N.B);
 
-    const diary = [
-      pick(DIARY[gradeKey]),
-      `今晚睡了 ${fmtSleep(Math.round(N.S))}，预算剩 ¥${Math.round(N.M)}，家庭和谐 ${N.H >= 0 ? '+' : ''}${N.H}，家长血压 ${N.B}。`
-    ];
-    if (N.logs.length) diary.push('关键时刻：' + N.logs.slice(-2).join('；'));
-    result = {
-      crash: false, gradeKey, stamp: gradeKey, gradeName: GRADE_TABLE[gradeKey].label,
-      raw: { H: N.H, B: N.B, S: Math.round(N.S), M: Math.round(N.M), Smax: N.Smax, Mmax: N.Mmax },
-      scores: { H: Math.round(Hs * 10) / 10, S: Ss, B: Bs, M: Ms },
-      total, basePay: base,
-      breakdown: { houseMult, carMult, sleepCoef, affixCoef, partnerCoef, overdraft: N.overdraft || 0 },
-      income, diary,
-      nextNote: nextNightNote(fatigue, !!eUid),
-      nightNo: N.number
-    };
-  }
+  const diary = [
+    pick(DIARY[gradeKey]),
+    `今晚睡了 ${fmtSleep(Math.round(N.S))}，预算剩 ¥${Math.round(N.M)}，家庭和谐 ${N.H >= 0 ? '+' : ''}${N.H}，家长血压 ${N.B}（${bpT.name}）。`
+  ];
+  if (N.logs.length) diary.push('关键时刻：' + N.logs.slice(-2).join('；'));
+  const result = {
+    gradeKey, stamp: gradeKey, gradeName: GRADE_TABLE[gradeKey].label,
+    raw: { H: N.H, B: N.B, S: Math.round(N.S), M: Math.round(N.M), Smax: N.Smax, Mmax: N.Mmax },
+    scores: { H: Math.round(Hs * 10) / 10, S: Ss, B: Bs, M: Ms },
+    total, basePay: base,
+    breakdown: { houseMult, carMult, sleepCoef, affixCoef, partnerCoef, overdraft: N.overdraft || 0 },
+    income, diary,
+    nextNote: nextNightNote(fatigue, !!eUid),
+    nightNo: N.number
+  };
 
   meta.money += result.income;
   meta.totalNights += 1;
-  if (!result.crash) {
-    const order = ['S', 'A', 'B', 'C', 'D'];
-    if (meta.bestGrade === '-' || order.indexOf(result.gradeKey) < order.indexOf(meta.bestGrade)) meta.bestGrade = result.gradeKey;
-  }
+  const order = ['S', 'A', 'B', 'C', 'D'];
+  if (meta.bestGrade === '-' || order.indexOf(result.gradeKey) < order.indexOf(meta.bestGrade)) meta.bestGrade = result.gradeKey;
   meta.night = N.number + 1;
   N.result = result;
   persist();
@@ -1753,12 +1830,10 @@ function dayStorySleep(raw) {
   return { ico: '🥱', mood: '严重缺觉', story: `昨晚只睡了 ${txt}。上午开会直接睡着，被老板当众点名批评，全组都看着你。` };
 }
 function dayStoryBP(raw) {
-  const b = raw.B;
-  if (b < 40) return { ico: '😌', mood: '心平气和', story: `昨晚血压到 ${b}，稳得很。今天开会全程和颜悦色，还主动表扬了下属。` };
-  if (b < 60) return { ico: '😤', mood: '忍住了', story: `昨晚血压到 ${b}，还可以——上午下属交了个烂方案，你忍住了，没有骂下属。` };
-  if (b < 75) return { ico: '😠', mood: '有点上火', story: `昨晚血压到 ${b}，有点上火——下属多解释了两句，你没忍住敲了桌子。` };
-  if (b < 85) return { ico: '🤬', mood: '一点就炸', story: `昨晚血压到 ${b}，脾气一点就着——在群里连发三条消息怼了合作方。` };
-  return { ico: '🤯', mood: '随时爆雷', story: `昨晚血压飙到 ${b}，头还是晕的——上午差点在工位摔杯子，被 HR 约去喝茶。` };
+  const b = raw.B, t = bpTierOf(b);
+  if (b <= 110) return { ico: '😌', mood: '血压正常', story: `昨晚血压 ${b}（${t.name} · 正常 80–120），稳得很。今天开会全程和颜悦色，还主动表扬了下属。离 150 爆炸红线还远，但别浪。` };
+  if (b < 130) return { ico: '😤', mood: '偏高但忍住了', story: `昨晚血压 ${b}（${t.name} · 偏高 110–130），离爆炸红线还有 20 多。上午下属交了个烂方案，你忍住了，没有骂下属。` };
+  return { ico: '🤬', mood: '三档危险', story: `昨晚血压飙到 ${b}（${t.name} · 危险 130–150），只差 ${150 - b} 就爆炸住院了——头还是晕的，上午差点在工位摔杯子，被 HR 约去喝茶。` };
 }
 function dayStoryH(raw) {
   const h = raw.H, hs = h >= 0 ? '+' + h : '' + h;
@@ -1780,7 +1855,7 @@ function dayStoryCards(r) {
   const s = dayStorySleep(r.raw), bp = dayStoryBP(r.raw), hm = dayStoryH(r.raw), bd = dayStoryBudget(r.raw);
   return [
     { key: 'S', icon: '🛏', name: '精神（睡眠）', weight: '30%', score: Math.round(r.scores.S), bar: r.scores.S, color: 'var(--yellow)', title: `昨晚睡了 ${fmtSleep(Math.round(r.raw.S))}`, d: s },
-    { key: 'B', icon: '🩺', name: '脾气（血压）', weight: '20%', score: Math.round(r.scores.B), bar: r.scores.B, color: 'var(--blue)', title: `昨晚血压 ${r.raw.B}`, d: bp },
+    { key: 'B', icon: '🩺', name: '脾气（血压 · 唯一重开红线）', weight: '20%', score: Math.round(r.scores.B), bar: r.scores.B, color: 'var(--blue)', title: `昨晚血压 ${r.raw.B} · ${bpTierOf(r.raw.B).name}（正常 80–120 · 150 爆炸重开）`, d: bp },
     { key: 'H', icon: '🏠', name: '心态（和谐）', weight: '40%', score: Math.round(r.scores.H), bar: r.scores.H, color: 'var(--green)', title: `昨晚家庭和谐 ${r.raw.H >= 0 ? '+' : ''}${r.raw.H}`, d: hm },
     { key: 'M', icon: '👛', name: '钱包（预算）', weight: '10%', score: Math.round(r.scores.M), bar: r.scores.M, color: 'var(--purple)', title: `昨晚预算剩 ¥${Math.round(r.raw.M)} / ¥${r.raw.Mmax}`, d: bd }
   ];
@@ -1798,28 +1873,21 @@ function settleHTML() {
       <div class="dc-story">${esc(c.d.story)}</div>
     </div>`).join('')}</div>
     <div class="day-link">↑ 昨晚的四个表现 → 今天上班的四个状态 → 按权重（和谐 40% / 睡眠 30% / 血压 20% / 预算 10%）换算成上方的「今日上班工资」。</div>` : '';
-  let formulaHtml = '';
-  if (!r.crash) {
-    const b = r.breakdown;
-    formulaHtml = `<div class="pay-formula">
+  const b = r.breakdown;
+  const formulaHtml = `<div class="pay-formula">
       上班工资算法：<b>¥${r.basePay}</b>（昨夜 ${r.gradeKey} 档日薪）× 住得舒服 <b>${b.houseMult.toFixed(2)}</b>（户型）× 有车 <b>${b.carMult.toFixed(2)}</b> × 没睡好扣钱 <b>${b.sleepCoef.toFixed(2)}</b> × 今日特殊 <b>${b.affixCoef.toFixed(2)}</b> × 伴侣帮忙 <b>${b.partnerCoef.toFixed(2)}</b>${b.overdraft ? ` − 透支 <b>¥${b.overdraft}</b>` : ''} = 今日到账 <b>¥${r.income}</b>
     </div>`;
-  } else {
-    formulaHtml = `<div class="pay-formula">家长宕机：今天请病假，固定发 <b>¥40</b>「宕机补贴」（不叠加任何系数）。</div>`;
-  }
-  const crashNote = r.crash ? `<div class="day-crash">💤 家长宕机！早上根本爬不起来，请了半天病假，被扣到只剩 ¥40 的「宕机补贴」。今天没什么上班状态可讲——今晚好好休息。</div>` : '';
   return `<div class="screen settle-screen">
     <div class="settle-head"><div><div class="small muted">第 ${r.nightNo} 夜 · 清晨 06:00</div><h2 style="font-size:22px;font-weight:900">☀️ 天亮了，该去上班了</h2><div class="small muted" style="margin-top:3px">昨晚的值班成绩，决定了你今天在公司的样子。</div></div>
       <button class="btn btn-ghost btn-small" data-act="show-rules">?</button></div>
     <div class="pay-card">
       <div class="row-between">
         <div><div class="small muted">昨夜综合表现（第 ${r.nightNo} 夜）</div><div style="font-size:18px;font-weight:900">${r.gradeName}</div>
-          ${r.total != null ? `<div class="muted small">总分 <b style="color:var(--gold);font-size:20px">${r.total}</b> / 100</div>` : `<div class="muted small">崩盘 · 没撑到天亮</div>`}</div>
-        <div class="grade-stamp ${r.crash ? 'crash' : ''}"><div class="gs-letter">${r.stamp}</div><div class="gs-sub">${r.crash ? '家长宕机' : GRADE_TABLE[r.gradeKey].label}</div></div>
+          <div class="muted small">总分 <b style="color:var(--gold);font-size:20px">${r.total}</b> / 100</div></div>
+        <div class="grade-stamp"><div class="gs-letter">${r.stamp}</div><div class="gs-sub">${GRADE_TABLE[r.gradeKey].label}</div></div>
       </div>
       <div class="total-line"><span class="tl-label">💼 今日上班工资到账</span><span class="tl-val">¥${r.income}</span></div>
       <div class="row-between" style="margin-top:6px"><span class="small muted">当前余额</span><span class="small" style="font-weight:800;color:var(--gold)">¥${save.meta.money}</span></div>
-      ${crashNote}
       ${storyHtml}
       ${formulaHtml}
       <div class="diary-box">${r.diary.map(l => '📔 ' + esc(l)).join('\n')}</div>
@@ -1942,13 +2010,14 @@ function openRules() {
         <li>多步骤事件每一步的效果会按阶段系数（×0.65 / ×0.5 / ×0.42）分摊，别指望一步到位。</li>
         <li>处置面板顶部固定悬浮四数值条；悬停 / 聚焦动作时，<span class="k">只有量条上「会变化的那一段」闪烁</span>（利好绿 / 变差红），文字与数值静态显示。</li>
       </ul>
-      <h4>四指标</h4>
+      <h4>四指标（⚠️ 血压是唯一重开红线）</h4>
       <ul>
-        <li><span class="k">家庭和谐 H</span>（−100~+100，初 +10）：≤ −50 当夜崩盘。</li>
-        <li><span class="k">家长血压 B</span>（0–100，初 20）：≥ 100 当夜崩盘；≥ 85 危险。</li>
+        <li><span class="k">家庭和谐 H</span>（−100~+100，初 +10）：再低也不会结束游戏，只会拉低和谐得分与工资（≤ −30 还会切高压诡异曲）。</li>
+        <li><span class="k" style="color:#ff7c8e">⚠️ 家长血压 B（80–150，每夜起始 90）—— 唯一会触发重开的数值</span>：正常 80–120；<b>一档 90–110</b>；<b>二档 110–130</b>（偏高，血压分开始下降）；<b>三档 130–150</b>（危险，配乐切高压诡异曲）；<b>≥ 150 直接血压爆炸 → 住院半个月 → 结束游戏</b>，余额、道具、换房与进度全部清空，只能从头重开。它在工资结算里只占 20%，但决定你能不能继续玩下去。</li>
         <li><span class="k">睡眠时长 S</span>（每夜 480 min，单身 +30）：动作耗时、超时都会扣减；&lt;300 收益 ×0.85，&lt;240 ×0.70。</li>
         <li><span class="k">家庭预算 M</span>（一居 200 起，随换房提升）：花钱动作扣预算；不结转。</li>
       </ul>
+      ${bpRulesHTML()}
       <h4>家庭结构与称呼</h4>
       <ul>
         <li>身份：<span class="k">一家主君</span>（亲自下场 −10min / +20%，主动技「先修再说」）或 <span class="k">当家主母</span>（预告下一张事件、共情 +20%，主动技「全家日程表」：2 次动作时间 −50%）。</li>
@@ -1957,6 +2026,7 @@ function openRules() {
       </ul>
       <h4>评分 → 上班工资</h4>
       <div>总分 = 0.40×H分 + 0.30×S分 + 0.20×B分 + 0.10×M分；S≥90 / A 80–89 / B 65–79 / C 50–64 / D&lt;50。<br>
+      B分（血压分）：≤90 → 100；90–110 一档 100→90；110–130 二档 90→65；130–150 三档 65→20；≥150 住院重开不结算。<br>
       天亮后这些分数会变成你今天上班的状态：睡得好精神好、血压低头脑清醒、家里和谐心态稳、预算有余中午加鸡腿——状态越好，老板开的今日工资越高。<br>
       工资 = 基础（S 600 / A 450 / B 320 / C 180 / D 80）× 户型（1.00 / 1.10 / 1.15 / 1.20）× 车辆 × 睡眠系数 × 词缀 × 伴侣系数 − 透支。</div>
       <h4>换房与难度</h4>
@@ -1967,7 +2037,7 @@ function openRules() {
         表情系统参考「扎啤医院」系列的<b>几何冲刺难度脸</b>（全部自绘）：<b>家庭和谐度</b>决定右上角的家庭难度脸 EASY → NORMAL → HARD → HARDER → INSANE → DEMON；每位成员的情绪也会戴着自己的难度脸（平静 EASY / 委屈 HARD / 炸毛 HARDER / 冷战 INSANE / 暴走 DEMON）；图鉴里的 AUTO 为参考图例。
       </div>
       <div class="small" style="margin-top:6px;line-height:1.7">
-        🎵 音乐切换规则（详见配表 <b>MUSIC_RULES</b> / 音乐切换规则配表.xlsx）：结算与商店 → <b>天亮小曲</b>；标题、开局与默认夜班 → <b>夜班小曲</b>；夜班中命中任一高压条件 → <b>高压诡异曲</b>（优先级从高到低：① 😱 离谱事件在场 ② 血压 B ≥ 85 ③ 家庭难度脸 INSANE / DEMON（H ≤ −30）④ 任一成员 DEMON 暴走（E &lt; 10））。3 段配乐均为 WebAudio 实时合成的原创极简自作曲；右下角 🎵 可随时静音；难度脸升降、选择、新事件有短音效。
+        🎵 音乐切换规则（详见配表 <b>MUSIC_RULES</b> / 音乐切换规则配表.xlsx）：结算与商店 → <b>天亮小曲</b>；血压爆炸住院画面 → <b>高压诡异曲</b>（M09）；标题、开局与默认夜班 → <b>夜班小曲</b>；夜班中命中任一高压条件 → <b>高压诡异曲</b>（优先级从高到低：① 😱 离谱事件在场 ② 血压 B ≥ 130（三档 130–150）③ 家庭难度脸 INSANE / DEMON（H ≤ −30）④ 任一成员 DEMON 暴走（E &lt; 10））。3 段配乐均为 WebAudio 实时合成的原创极简自作曲；右下角 🎵 可随时静音；难度脸升降、选择、新事件有短音效。
       </div>
       <h4>Demo 说明</h4>
       <div class="muted">Demo 体验加速数值（道具 / 房车约正式案 1/5–1/6 价）；美术参考 B 站「扎啤医院」系列，全部自绘；配乐为原创极简自作曲（WebAudio 实时合成）；剧情虚构，不构成医疗 / 育儿建议。</div>
@@ -1994,30 +2064,25 @@ function makeShareImage() {
   ctx.fillText(`第 ${r.nightNo} 夜 · 昨夜值班 → 今日上班`, 56, 196);
 
   ctx.beginPath(); ctx.arc(576, 118, 66, 0, Math.PI * 2);
-  ctx.strokeStyle = r.crash ? '#ff5566' : '#ffd166'; ctx.lineWidth = 6; ctx.stroke();
-  ctx.fillStyle = r.crash ? '#ff5566' : '#ffd166'; ctx.textAlign = 'center'; ctx.font = '900 70px "Microsoft YaHei", sans-serif';
-  ctx.fillText(r.crash ? '崩' : r.stamp, 576, 130);
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 6; ctx.stroke();
+  ctx.fillStyle = '#ffd166'; ctx.textAlign = 'center'; ctx.font = '900 70px "Microsoft YaHei", sans-serif';
+  ctx.fillText(r.stamp, 576, 130);
   ctx.font = '700 18px "Microsoft YaHei", sans-serif';
   ctx.fillText(r.gradeName, 576, 164);
   ctx.textAlign = 'left';
 
   let y = 250;
-  if (r.scores) {
-    const rows = [['家庭和谐', r.scores.H, '#34e08a'], ['睡眠得分', r.scores.S, '#ffd43b'], ['血压得分', r.scores.B, '#5bb8ff'], ['预算得分', r.scores.M, '#a78bfa']];
-    rows.forEach(row => {
-      ctx.fillStyle = '#cfe0ff'; ctx.font = '700 22px "Microsoft YaHei", sans-serif'; ctx.fillText(row[0], 60, y);
-      ctx.fillStyle = 'rgba(255,255,255,.12)'; roundRect(ctx, 190, y - 20, 400, 20, 10); ctx.fill();
-      ctx.fillStyle = row[2]; roundRect(ctx, 190, y - 20, 400 * clamp(row[1], 0, 100) / 100, 20, 10); ctx.fill();
-      ctx.fillStyle = '#eaf1ff'; ctx.font = '800 22px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'right';
-      ctx.fillText(Math.round(row[1]) + '', 690, y); ctx.textAlign = 'left';
-      y += 52;
-    });
-    ctx.fillStyle = '#ffd166'; ctx.font = '900 40px "Microsoft YaHei", sans-serif';
-    ctx.fillText(`总分 ${r.total} / 100`, 60, y + 26); y += 76;
-  } else {
-    ctx.fillStyle = '#ff8d9a'; ctx.font = '900 40px "Microsoft YaHei", sans-serif';
-    ctx.fillText('家长宕机 · 提前收工', 60, y + 10); y += 80;
-  }
+  const rows = [['家庭和谐', r.scores.H, '#34e08a'], ['睡眠得分', r.scores.S, '#ffd43b'], ['血压得分', r.scores.B, '#5bb8ff'], ['预算得分', r.scores.M, '#a78bfa']];
+  rows.forEach(row => {
+    ctx.fillStyle = '#cfe0ff'; ctx.font = '700 22px "Microsoft YaHei", sans-serif'; ctx.fillText(row[0], 60, y);
+    ctx.fillStyle = 'rgba(255,255,255,.12)'; roundRect(ctx, 190, y - 20, 400, 20, 10); ctx.fill();
+    ctx.fillStyle = row[2]; roundRect(ctx, 190, y - 20, 400 * clamp(row[1], 0, 100) / 100, 20, 10); ctx.fill();
+    ctx.fillStyle = '#eaf1ff'; ctx.font = '800 22px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(Math.round(row[1]) + '', 690, y); ctx.textAlign = 'left';
+    y += 52;
+  });
+  ctx.fillStyle = '#ffd166'; ctx.font = '900 40px "Microsoft YaHei", sans-serif';
+  ctx.fillText(`总分 ${r.total} / 100`, 60, y + 26); y += 76;
   ctx.fillStyle = '#9df5c4'; ctx.font = '900 46px "Microsoft YaHei", sans-serif';
   ctx.fillText(`今日上班工资 ¥${r.income}`, 60, y + 20); y += 64;
 
@@ -2036,7 +2101,7 @@ function makeShareImage() {
   ctx.fillStyle = '#93a4cc'; ctx.font = '20px "Microsoft YaHei", sans-serif';
   ctx.fillText('昨晚的值班成绩，决定了今天上班的状态与工资。', 56, Math.min(y + 6, H - 78));
   ctx.fillStyle = '#64739b'; ctx.font = '18px "Microsoft YaHei", sans-serif';
-  ctx.fillText('扎啤家庭 Demo v2.5 · 离谱事件 × 高压诡异曲 · 虚构剧情', 56, H - 46);
+  ctx.fillText('扎啤家庭 Demo v2.6 · 血压 150 爆炸重开 · 虚构剧情', 56, H - 46);
 
   const url = c.toDataURL('image/png');
   openModal(`<div class="modal-header"><div class="modal-title">🖼 今日工资单分享图</div><button class="modal-close" data-act="close-modal">✕</button></div>
@@ -2118,6 +2183,7 @@ function goSetup() {
   stopClock();
   closeModal();
   save = null;
+  hospitalInfo = null;
   draft = freshDraft();
   screen = 'setup';
   render();
@@ -2144,6 +2210,7 @@ document.addEventListener('click', (e) => {
     // 标题
     case 'new-game': startNewGameFlow(); break;
     case 'confirm-new-game': closeModal(); goSetup(); break;
+    case 'hospital-restart': stopClock(); closeModal(); goSetup(); break;
     case 'continue': continueRun(); break;
     case 'reset-save':
       openModal(`<div class="modal-header"><div class="modal-title">重置存档？</div><button class="modal-close" data-act="close-modal">✕</button></div>

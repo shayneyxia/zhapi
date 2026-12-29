@@ -245,7 +245,7 @@ const AFFIXES = {
   overtime:    { id: 'overtime',    name: '公司加班周', emoji: '🏢', type: '混合', desc: '初始睡眠 −30 min；当夜收益 ×1.15。', sleepMod: -30, incomeMult: 1.15 },
   payday:      { id: 'payday',      name: '工资日前夜', emoji: '💸', type: '混合', desc: '初始预算 −50 元；当夜收益 ×1.20。', budgetMod: -50, incomeMult: 1.20 },
   bonus:       { id: 'bonus',       name: '公司发了奖金', emoji: '🧧', type: '正面', desc: '初始预算 +50 元。', budgetMod: 50 },
-  double_work: { id: 'double_work', name: '双职工赶工', emoji: '⏰', type: '混合', desc: '初始预算 +60 元；初始血压 +10。', budgetMod: 60, bMod: 10 },
+  double_work: { id: 'double_work', name: '双职工赶工', emoji: '⏰', type: '混合', desc: '初始预算 +60 元；初始血压 +10（起始 90 → 100）。', budgetMod: 60, bMod: 10 },
   neighbor:    { id: 'neighbor',    name: '邻居装修',   emoji: '🔨', type: '负面', desc: '噪音类事件 Lv +1。', noiseLv: 1 },
   partner_trip:{ id: 'partner_trip',name: '伴侣出差',   emoji: '✈️', type: '负面', desc: '当夜「伴侣顶班」不可用。', noPartner: true, coupleOnly: true },
   kids_sleep:  { id: 'kids_sleep',  name: '孩子早睡日', emoji: '🌙', type: '正面', desc: '成员初始情绪 +10；当夜事件总数 −1 张。', eMod: 10, fewerEarly: true },
@@ -284,24 +284,24 @@ const GRADE_TABLE = {
   A: { min: 80, pay: 450, label: '稳定过关' },
   B: { min: 65, pay: 320, label: '勉强及格' },
   C: { min: 50, pay: 180, label: '失控边缘' },
-  D: { min: 0,  pay: 80,  label: '原地爆炸' }
+  D: { min: 0,  pay: 80,  label: '鸡飞狗跳' }
 };
 const DIARY = {
   S: ['全家安睡的一夜。孩子没闹，狗没叫，连水管都很争气。', '你把每一分钟都花在了刀刃上——今晚，这个家被你稳稳接住。'],
   A: ['有点累，但家还在。明天，继续。', '兵荒马乱被你按住了，夜里只剩冰箱的嗡嗡声。'],
   B: ['兵荒马乱的一夜。你保住了最要紧的那几件事。', '有些事没来得及做，但灯还亮着，人也都在。'],
   C: ['客厅的灯还亮着。你坐在沙发上，听见冰箱嗡嗡响。', '今晚有点失控，但天总会亮的。'],
-  D: ['家长宕机。今晚，就到这里吧。', '你把自己也搭进去了——明天，记得对自己好一点。'],
-  CRASH: ['家长宕机！血压 / 情绪双双拉满，今晚提前收工。', '“我不干了！”——你把围裙一摔，世界安静了。']
+  D: ['家里乱成了一锅粥，但天还是亮了。', '这一夜几乎没顾上什么，明天争取把场面找回来。']
 };
 
 /* ================= 音乐切换规则配表（数组顺序 + priority 从小到大，先命中先生效） ================= */
 const MUSIC_RULES = [
+  { id: 'M09', priority: 0,  screen: 'hospital',    label: '住院结算',       track: 'hot',     cond: 'always',        condDesc: 'screen = hospital（血压 ≥150 爆炸住院重开）',                     desc: '血压爆炸 → 住院半个月 / 游戏结束画面，播高压诡异曲余音' },
   { id: 'M01', priority: 1,  screen: 'settle',      label: '天亮结算',       track: 'morning', cond: 'always',        condDesc: 'screen = settle',                                                desc: '天亮了结算画面固定播「天亮小曲」' },
   { id: 'M02', priority: 1,  screen: 'shop',        label: '商店',           track: 'morning', cond: 'always',        condDesc: 'screen = shop',                                                  desc: '商店固定播「天亮小曲」' },
   { id: 'M03', priority: 2,  screen: 'title/setup', label: '标题 / 开局',    track: 'night',   cond: 'always',        condDesc: 'screen = title 或 setup',                                       desc: '标题与开局向导播「夜班小曲」' },
   { id: 'M04', priority: 10, screen: 'night',       label: '夜班 · 离谱事件在场', track: 'hot', cond: 'active_wild', condDesc: '存在 status=active 且 def.wild=true 的离谱事件',              desc: '扎啤核心体验：离谱事件来袭 → 高压诡异曲；处理完/关闭后按后续规则回落（前 3 夜必触发）' },
-  { id: 'M05', priority: 20, screen: 'night',       label: '夜班 · 血压危险', track: 'hot',    cond: 'bp_danger',     condDesc: '家长血压 B ≥ 85',                                              desc: '濒临崩盘的高压状态 → 高压诡异曲' },
+  { id: 'M05', priority: 20, screen: 'night',       label: '夜班 · 血压三档', track: 'hot',    cond: 'bp_danger',     condDesc: '家长血压 B ≥ 130（三档 130–150，濒临爆炸）',                      desc: '血压进入三档危险区 → 高压诡异曲；到 150 直接爆炸住院重开' },
   { id: 'M06', priority: 30, screen: 'night',       label: '夜班 · 家庭难度脸', track: 'hot',  cond: 'family_insane', condDesc: 'overallFaceStage(H) ≥ 4（H ≤ −30，难度脸 INSANE / DEMON）',    desc: '家庭难度脸变凶 → 高压诡异曲' },
   { id: 'M07', priority: 40, screen: 'night',       label: '夜班 · 成员暴走', track: 'hot',    cond: 'member_demon',  condDesc: '任一成员 memberFaceStage(E) = 4（E < 10，难度脸 DEMON）',      desc: '有人情绪彻底暴走 → 高压诡异曲' },
   { id: 'M08', priority: 99, screen: 'night',       label: '夜班 · 默认',    track: 'night',   cond: 'night_default', condDesc: '以上均未命中',                                                  desc: '平时夜班播「夜班小曲」（简单、轻声、不抢戏）' }
@@ -313,4 +313,24 @@ const WILD_CONFIG = {
   lvBands: [[2, 5], [3, 6], [4, 6], [5, 6], [6, 7], [8, 7], [999, 8]], // [夜次上限, 离谱事件 Lv]
   guaranteedPerNight: 1,                           // 每夜保底离谱事件数（非教学夜）
   slotRatio: 0.55                                  // 插入位置：约在夜程 55% 处（中后段压轴）
+};
+
+/* ================= 血压配表（唯一重开红线） =================
+   正常 80–120；每夜起始 90（+词缀/疲劳修正）；
+   一档 90–110 / 二档 110–130 / 三档 130–150 / ≥150 血压爆炸 → 住院半个月 → 结束游戏，必须重开。
+   显示进度条按 0–150 刻度绘制（填满 = 150 爆炸）。 */
+const BP_CONFIG = {
+  min: 80,            // 正常下限（也是游戏内下限，降压最低到 80）
+  start: 90,          // 每夜起始血压
+  normalMin: 80,
+  normalMax: 120,     // 正常范围 80–120
+  max: 150,           // 爆炸阈值：≥150 立即住院结束游戏
+  startCap: 145,      // 开局修正确保不会一开局就爆炸
+  barMax: 150,        // 进度条刻度 0–150
+  tiers: [
+    { idx: 1, key: 't1', name: '一档', range: '90–110', min: 0,   max: 110, color: '#34e08a', label: '正常', desc: '正常范围（80–120），稳住就行' },
+    { idx: 2, key: 't2', name: '二档', range: '110–130', min: 110, max: 130, color: '#ffd43b', label: '偏高', desc: '偏高警戒：血压分开始下降' },
+    { idx: 3, key: 't3', name: '三档', range: '130–150', min: 130, max: 150, color: '#ff5566', label: '危险', desc: '三档危险：配乐切高压诡异曲，逼近 150 爆炸红线' },
+    { idx: 4, key: 't4', name: '爆炸', range: '≥150',    min: 150, max: 9999, color: '#ff2d55', label: '住院重开', desc: '血压爆炸 → 住院半个月 → 结束游戏，清空进度从头再来' }
+  ]
 };

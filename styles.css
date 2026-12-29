@@ -566,3 +566,84 @@ h1, h2, h3, h4, p { margin: 0; }
 .active-row.wild { border: 1px solid rgba(255, 91, 224, .55); background: rgba(255, 91, 224, .1); }
 .active-row.wild .ar-title { color: #ffc2f4; }
 .ready-btn.wild-on { border-color: rgba(255, 91, 224, .65); color: #ffb8f2; background: rgba(255, 91, 224, .14); font-weight: 800; animation: wildPulse 1.3s ease-in-out infinite; }
+
+/* ---------- v2.6 血压（唯一重开红线）：0–150 刻度条 + 档位 + 住院重开 ---------- */
+:root {
+  --bp1: #34e08a;
+  --bp2: #ffd43b;
+  --bp3: #ff5566;
+  --bp4: #ff2d55;
+}
+.bp-tag { font-size: 8px; font-weight: 800; padding: 1px 5px; border-radius: 999px; margin-left: auto; border: 1px solid currentColor; white-space: nowrap; }
+.bp-tag.bp-t1, .bp-chip.bp-t1 { color: var(--bp1); }
+.bp-tag.bp-t2, .bp-chip.bp-t2 { color: var(--bp2); }
+.bp-tag.bp-t3, .bp-chip.bp-t3 { color: var(--bp3); }
+.bp-tag.bp-t4, .bp-chip.bp-t4 { color: var(--bp4); }
+.bp-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 800; padding: 3px 7px; border-radius: 999px; border: 1px solid currentColor; background: rgba(255,255,255,.05); }
+.bp-chip.bp-t2 { background: rgba(255,212,59,.12); }
+.bp-chip.bp-t3 { background: rgba(255,85,102,.16); animation: dangerPulse 1.1s infinite; }
+
+.stat.b .st-bar.bp-bar { position: relative; background: rgba(255,255,255,.08); }
+.stat.b .st-bar.bp-bar::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg,
+    transparent 0 53.33%,
+    rgba(52,224,138,.35) 53.33% 73.33%,
+    rgba(255,212,59,.38) 73.33% 86.67%,
+    rgba(255,85,102,.55) 86.67% 100%);
+}
+.stat.b .st-bar.bp-bar i { position: relative; z-index: 1; }
+.stat.b.tier-1 .st-bar i { background: var(--bp1); }
+.stat.b.tier-2 .st-bar i { background: var(--bp2); }
+.stat.b.tier-3 .st-bar i { background: var(--bp3); }
+.stat.b.tier-2 { border-color: rgba(255,212,59,.55); }
+.stat.b.tier-3 { border-color: rgba(255,85,102,.85); }
+.stat.b .bp-note { font-size: 8px; line-height: 1.25; margin-top: 3px; color: #93a4cc; white-space: normal; }
+.stat.b.tier-1 .bp-note { color: #8fc7aa; }
+.stat.b.tier-2 .bp-note { color: #ffd86b; }
+.stat.b.tier-3 .bp-note { color: #ff9daa; font-weight: 800; }
+
+.shud-val small { font-size: 9px; font-weight: 600; color: var(--muted); margin-left: 1px; }
+.shud[data-shud="b"] .shud-bar::after {
+  content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  background: linear-gradient(90deg,
+    transparent 0 73.1%, rgba(255,212,59,.95) 73.1% 74.1%,
+    transparent 74.1% 86.3%, rgba(255,85,102,.98) 86.3% 87.3%,
+    transparent 87.3% 100%);
+}
+.shud.previewing.lethal .shud-preview { color: var(--bp4); font-weight: 900; }
+.shud.previewing.lethal .shud-cur { background: var(--bp4) !important; }
+.shud.previewing.lethal .shud-delta { background: var(--bp4) !important; box-shadow: 0 0 6px rgba(255,45,85,.9); animation: blinkSeg .28s ease-in-out infinite !important; }
+
+/* 玩法说明里的血压档位配表 */
+.bp-rules { margin-top: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,85,102,.35); background: rgba(255,85,102,.06); font-size: 12px; }
+.bp-rules-title { font-weight: 800; color: #ffd166; margin-bottom: 5px; }
+.bp-rule-row { display: flex; align-items: center; gap: 7px; padding: 3px 0; }
+.bp-rule-row.bp-t1, .hospital-tier.bp-t1 { --bpc: var(--bp1); }
+.bp-rule-row.bp-t2, .hospital-tier.bp-t2 { --bpc: var(--bp2); }
+.bp-rule-row.bp-t3, .hospital-tier.bp-t3 { --bpc: var(--bp3); }
+.bp-rule-row.bp-t4, .hospital-tier.bp-t4 { --bpc: var(--bp4); }
+.bp-rule-bar { width: 6px; height: 16px; border-radius: 2px; background: var(--bpc); flex: none; }
+.bp-rule-row b { color: var(--bpc); min-width: 30px; }
+.bp-rule-range { font-weight: 800; min-width: 58px; color: #eaf1ff; }
+.bp-rule-desc { color: #c7d2ea; font-size: 11px; line-height: 1.45; }
+.bp-rule-row.bp-t4 .bp-rule-desc b { color: #ff7c8e; }
+.bp-rules-note { margin-top: 5px; font-size: 10px; color: #93a4cc; line-height: 1.5; }
+
+/* 血压爆炸 → 住院半个月 → 重开 */
+.hospital-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px 14px 28px; min-height: 100%; }
+.hospital-top { font-size: 13px; font-weight: 900; letter-spacing: 2px; color: #ff98a4; }
+.hospital-card { width: 100%; max-width: 460px; text-align: center; padding: 18px 16px; border-radius: 18px; border: 2px solid rgba(255,85,102,.8); background: linear-gradient(180deg, rgba(64,14,30,.92), rgba(15,17,38,.96)); box-shadow: 0 0 36px rgba(255,45,85,.3); }
+.hospital-emoji { font-size: 46px; line-height: 1.1; }
+.hospital-card h2 { margin: 6px 0 2px; font-size: 22px; font-weight: 900; color: #ff9daa; }
+.hospital-lead, .hospital-why { font-size: 13px; line-height: 1.7; color: #e4ebff; margin-top: 7px; }
+.hospital-why b { color: #ff6b7d; font-size: 14px; }
+.hospital-rule { margin-top: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,85,102,.5); background: rgba(255,85,102,.12); font-size: 12px; line-height: 1.65; text-align: left; color: #ffe3e7; }
+.hospital-tiers { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.hospital-tier { display: flex; align-items: center; gap: 7px; padding: 3px 7px; border-radius: 7px; background: rgba(255,255,255,.04); font-size: 11px; }
+.hospital-tier b { color: var(--bpc); min-width: 30px; }
+.hospital-tier span { font-weight: 800; min-width: 58px; color: #eaf1ff; }
+.hospital-tier em { font-style: normal; color: #b9c6e4; }
+.hospital-tier.bp-t4 em { color: #ff9daa; font-weight: 800; }
+.hospital-meta { margin-top: 10px; font-size: 11px; color: #9fb0d8; line-height: 1.6; }
+.hospital-restart { width: 100%; margin-top: 12px; font-size: 15px; font-weight: 900; padding: 11px 12px; }
