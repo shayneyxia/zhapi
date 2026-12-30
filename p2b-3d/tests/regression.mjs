@@ -167,6 +167,18 @@ ok(oBreath.utility === true && oBreath.noClose === true && oBreath.dB === -10 &&
 const oOT = c.computeActionOutcome(c.ACTION_BY_ID.overtime, evInfo, effAll);
 ok(oOT.utility === true && oOT.budget === -60 && oOT.sleep === 60 && oOT.dH === -2 && oOT.dB === 5, '熬夜加班 60min 换 +¥60 预算且不关闭事件');
 
+// 自定义家庭：任意勾选成员，不按伴侣 / 单身做任何限制
+ok(c.CUSTOM_MEMBERS.length === 11 && ['parent', 'partner', 'elderY', 'elder', 'child', 'teen', 'baby', 'dog', 'cat', 'gpig', 'parrot'].every(id => c.CUSTOM_MEMBER_IDS.includes(id)), '自定义家庭成员池覆盖家长 / 伴侣 / 老人 / 孩子 / 宠物');
+const couplePets = c.normalizeRoster(['partner', 'dog', 'cat', 'gpig', 'parrot']);
+ok(couplePets.includes('parent') && couplePets.includes('partner') && couplePets.includes('dog') && couplePets.includes('cat'), '有伴侣同时选择宠物合法（不再互斥）');
+ok(c.matchFamilyTemplate(couplePets) === 'custom', '非预设组合自动识别为自定义家庭');
+ok(c.normalizeRoster([]).join(',') === 'parent' && c.normalizeRoster(['dog', 'parent', 'dog', 'fish']).join(',') === 'parent,dog', '家长必选、去重并过滤无效成员');
+ok(c.matchFamilyTemplate(c.TEMPLATE_BY_ID.three.members) === 'three' && c.matchFamilyTemplate(c.TEMPLATE_BY_ID.zoo.members) === 'zoo', '恰好等于预设时自动匹配预设模板');
+ok(c.flexUseForRoster(couplePets) === 'petRoom' && c.flexUseForRoster(['parent', 'partner', 'child', 'dog']) === 'kids', '自定义阵容的第 6 格弹性房用途按成员自动推导');
+c.setHouseTier(1);
+const customQ = c.buildNightQueue(c.DEFAULT_ROOM_USES, c.makeRng(7), null, couplePets);
+ok(customQ.length === 5 && customQ.every(q => { const d = c.EVENTS[q.eventId]; return [d.member, d.actor].every(m => !m || m === 'parent' || couplePets.includes(m)); }), '自定义家庭夜班事件池严格按实际成员过滤');
+
 // 静态文件断言
 const app = fs.readFileSync(new URL('../app.mjs', import.meta.url), 'utf8');
 ok((app.match(/SLOT_COUNT = 4/g) || []).length === 1, '4 存档槽常量');
@@ -181,6 +193,8 @@ ok(builders >= 20, '扩展家具 builder 已接线（抽样 ' + builders + '）'
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 ok(['slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'settings-modal', 'share-modal', 'btn-home-daily', 'btn-home-endless', 'btn-share', 'shop-shelf'].every(id => html.includes(id)), '新 UI 入口全部存在');
 ok(html.includes('settle-hero') && html.includes('settle-grade') && html.includes('settle-roast') && !html.includes('settle-summary') && !html.includes('settle-layout') && !html.includes('settle-events'), '结算页精简为评分 + 吐槽 + 四维');
+ok(html.includes('id="family-builder"') && app.includes('familyMemberToggleHTML') && app.includes('data-setup-member') && app.includes('data-family-member') && app.includes('function applyFamilyRoster') && app.includes('function toggleFamilyMember'), '自定义家庭勾选 UI 与逻辑已接入开局向导和家庭成员弹窗');
+ok(!app.includes('setupTemplatesFor') && (app.match(/FAMILY_TEMPLATES\.map/g) || []).length >= 2 && app.includes("setup-family-note"), '开局向导不再按有伴侣 / 单身过滤家庭模板');
 ok(app.includes('function settleRoastLine') && !app.includes('权重：和谐 40%') && !app.includes('settle-layout'), '结算不再输出长段回顾');
 ok(!html.includes('存档槽') && !app.includes('存档槽'), '玩家界面统一使用「存档」');
 ok((html.match(/class="help-step"/g) || []).length === 6, '玩法说明精简为 6 条');

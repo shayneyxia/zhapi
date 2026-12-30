@@ -847,6 +847,58 @@ export const FAMILY_TEMPLATES = [
 ];
 export const TEMPLATE_BY_ID = Object.fromEntries(FAMILY_TEMPLATES.map((t) => [t.id, t]));
 
+/* ---------------- 自定义家庭：成员池与任意组合（不按伴侣 / 单身做任何限制） ---------------- */
+export const CUSTOM_TEMPLATE_ID = 'custom';
+export const CUSTOM_MEMBER_GROUPS = [
+  { key: 'base', name: '家长', hint: '家长固定在场，伴侣可自由勾选' },
+  { key: 'elder', name: '老人', hint: '爷爷 / 奶奶可同时选，也可只选一位' },
+  { key: 'child', name: '孩子', hint: '儿童 / 青少年 / 婴儿可任意组合' },
+  { key: 'pet', name: '宠物', hint: '狗 / 猫 / 荷兰猪 / 鹦鹉；金鱼摆放鱼缸后自动出现' },
+];
+export const CUSTOM_MEMBERS = [
+  { id: 'parent', name: '家长', icon: '🧑', group: 'base', fixed: true, note: '家庭主心骨（必选）' },
+  { id: 'partner', name: '伴侣', icon: '🧑‍🤝‍🧑', group: 'base', note: '可与任何老人 / 孩子 / 宠物自由同住' },
+  { id: 'elderY', name: '爷爷', icon: '👴', group: 'elder', note: '70 前 · 广场舞 / 搭把手事件' },
+  { id: 'elder', name: '奶奶', icon: '👵', group: 'elder', note: '70 后 · 起夜 / 健康事件' },
+  { id: 'child', name: '儿童', icon: '🧒', group: 'child', note: '作业 / 校服 / 家长群事件' },
+  { id: 'teen', name: '青少年', icon: '🧑‍🎓', group: 'child', note: '刷手机 / 冷战事件' },
+  { id: 'baby', name: '婴儿', icon: '👶', group: 'child', note: '夜啼 / 发烧事件' },
+  { id: 'dog', name: '柴犬', icon: '🐕', group: 'pet', note: '拆家 / 啃沙发事件' },
+  { id: 'cat', name: '黑猫', icon: '🐈‍⬛', group: 'pet', note: '跑酷 / 小确幸事件' },
+  { id: 'gpig', name: '荷兰猪', icon: '🐹', group: 'pet', note: '三只同步行动' },
+  { id: 'parrot', name: '鹦鹉', icon: '🦜', group: 'pet', note: '学舌 / 噪音事件' },
+];
+export const CUSTOM_MEMBER_IDS = CUSTOM_MEMBERS.map((m) => m.id);
+
+export function normalizeRoster(ids = []) {
+  const seen = new Set();
+  const rest = [];
+  for (const raw of (Array.isArray(ids) ? ids : [])) {
+    const id = String(raw);
+    if (id === 'parent' || !CUSTOM_MEMBER_IDS.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    rest.push(id);
+  }
+  return ['parent', ...rest];
+}
+
+export function matchFamilyTemplate(ids = []) {
+  const key = [...normalizeRoster(ids)].sort().join(',');
+  const matched = FAMILY_TEMPLATES.find((t) => [...t.members].sort().join(',') === key);
+  return matched ? matched.id : CUSTOM_TEMPLATE_ID;
+}
+
+export function flexUseForRoster(ids = []) {
+  const has = (id) => ids.includes(id);
+  const hasKid = has('child') || has('teen');
+  const hasElder = has('elder') || has('elderY');
+  const hasPet = has('dog') || has('cat') || has('gpig') || has('parrot');
+  if (has('baby') && !hasKid) return 'babyRoom';
+  if (hasElder && !hasKid && !has('baby')) return 'elderRoom';
+  if (hasPet && !hasElder && !hasKid && !has('baby')) return 'petRoom';
+  return 'kids';
+}
+
 /* ---------------- 4 档户型（H1 当前可玩；H2–H4 为正式版方案预览） ---------------- */
 export const HOUSE_TIERS = [
   {
