@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   FOOTPRINT, ROOMS, ROOM_BY_ID, USES, EDITABLE_USES, FURNITURE, FURNITURE_BY_ID,
-  DEFAULT_LAYOUT, RECOMMENDED_LAYOUT, DEFAULT_ROOM_USES, ACTIONS, ACTION_BY_ID, EVENTS,
+  DEFAULT_LAYOUT, RECOMMENDED_LAYOUT, DEFAULT_ROOM_USES, ACTIONS, ACTION_BY_ID, EVENTS, TUTORIAL_EVENTS,
   snapCoord, normDeg, validatePlacement, layoutConnected, evaluateLayout, hBonusForEvent,
   buildNightQueue, effectiveEventInfo, computeActionOutcome, GAIN_COEF, TIME_COEF,
   buildNavGrid, findGridPath, findNearbyWalkable, cellWalkableAt, worldToCellIndex,
@@ -56,8 +56,18 @@ function faceSVGByKey(key) {
 const cloneLayout = (l) => JSON.parse(JSON.stringify(l));
 const cloneUses = (u) => ({ ...u });
 
+const SAVE_KEY = 'zhapi_p2b_slice_v1';
+function freshStats() {
+  return { layoutEdits: 0, layoutEditsBeforeStart: 0, layoutEditsAfterStart: 0, useChanges: 0, undoUsed: 0, pickups: 0, interactions: 0, timeouts: 0, firstNightDone: false };
+}
+
 const state = {
   phase: 'layout', // layout | night | settle
+  screen: 'home', // home | setup | game
+  setup: null,
+  tutorial: null, // { step, total, active }
+  pendingTutorial: false,
+  spouseTitle: '伴侣',
   layout: cloneLayout(DEFAULT_LAYOUT),
   roomUses: cloneUses(DEFAULT_ROOM_USES),
   effects: null,
@@ -83,7 +93,7 @@ const state = {
   settle: null,
   uncanny: 'standard',
   hot: false, hotTarget: 0, hotSmooth: 0, threatReason: '',
-  stats: { layoutEdits: 0, layoutEditsBeforeStart: 0, layoutEditsAfterStart: 0, useChanges: 0, undoUsed: 0, pickups: 0, interactions: 0, timeouts: 0, firstNightDone: false },
+  stats: freshStats(),
   toastTimer: 0,
   nightNo: 0,
   assetPreview: null,
@@ -1348,6 +1358,327 @@ function updatePreviewBanner() {
   if (pv) $('preview-banner-text').textContent = `🧪 资产试演：${pv.icon} ${pv.title}`;
 }
 
+/* ================= 首页 / 存档 / 开局向导 / 新手教学 ================= */
+const TUTORIAL_COPY = [
+  { title: '睡前的小情绪 · 1 步', tip: '点底部「前往」或直接点客厅地板走过去。处置面板打开时不计时；随便选一个办法就能解决。' },
+  { title: '明早要用的东西不见了 · 2 步', tip: '多步骤事件要做满 2 步才解决。动作卡上的 ⏱ = 扣睡眠、¥ = 扣预算；指针停在动作卡上，看哪段数值会闪烁。' },
+  { title: '离谱：全家福里多了一个人 · 3 步', tip: '离谱事件会让客厅进入高压伪人态并切换配乐；它只是多要 1 个动作，做满 3 步就能搞定。' },
+];
+function getSavedGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    if (!d || d.v !== 1) return null;
+    return d;
+  } catch (e) { return null; }
+}
+function updateHomeContinue() {
+  const b = $('btn-home-continue'); if (!b) return;
+  const s = getSavedGame();
+  b.disabled = !s;
+  const info = $('home-save-info');
+  if (info) info.textContent = s ? `· 第 ${Math.max(1, (s.nightNo || 0) + 1)} 夜 · ${TEMPLATE_BY_ID[s.templateId]?.icon || '🏠'} ${TEMPLATE_BY_ID[s.templateId]?.name || '家庭'}` : '· 暂无存档';
+}
+function saveProgress() {
+  try {
+    if (state.assetPreview || state.phase === 'night' || state.phase === 'settle') return;
+    if (state.screen !== 'game') return;
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 1, layout: state.layout, roomUses: state.roomUses, roster: state.roster, templateId: state.templateId,
+      parentStyle: state.parentStyle, spouseTitle: state.spouseTitle, sleepPlan: state.sleepPlan,
+      nightNo: state.nightNo, stats: state.stats, savedAt: Date.now(),
+    }));
+    updateHomeContinue();
+  } catch (e) { /* ignore */ }
+}
+function showScreen(name) {
+  state.screen = name;
+  document.body.dataset.screen = name;
+  $('home-screen')?.classList.toggle('hidden', name !== 'home');
+  $('setup-screen')?.classList.toggle('hidden', name !== 'setup');
+  if (name === 'home') { updateHomeContinue(); closeMoreMenu?.(); hideTip(); }
+  if (name === 'home' || name === 'setup') { $('tutorial-card')?.classList.add('hidden'); }
+}
+function applySpouseTitle(title) {
+  state.spouseTitle = title || '伴侣';
+  MEMBER_SHORT.partner = state.spouseTitle;
+  MEMBER_LABEL.partner = `🧑‍🤝‍🧑 ${state.spouseTitle}`;
+}
+function resetGameState() {
+  if (state.placing) { state.layout = cloneLayout(state.placing.originLayout); state.placing = null; disposeGhost(); }
+  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
+  state.phase = 'layout';
+  state.layout = cloneLayout(DEFAULT_LAYOUT);
+  state.roomUses = cloneUses(DEFAULT_ROOM_USES);
+  state.useChangeLeft = 1; state.undoStack = [];
+  state.H = 10; state.B = 90; state.M = BASE_BUDGET; state.Mmax = BASE_BUDGET; state.S = 0;
+  state.roster = ['parent', 'child', 'elder', 'dog'];
+  state.templateId = 'default';
+  state.parentStyle = 'lord';
+  applySpouseTitle('伴侣');
+  if (actors.parent && (actors.parent.modelStyle || 'lord') !== 'lord') rebuildParentForStyle('lord');
+  state.sleepPlan = { parent: 'bedDouble', child: 'childBed', elder: 'bedDouble' };
+  state.members = freshMembers(0);
+  state.stats = freshStats();
+  state.nightNo = 0; state.active = null; state.night = null; state.settle = null;
+  state.panelOpen = false; state.keys = {}; state.placing = null;
+  state.assetPreview = null; state.pendingPreviewEvent = null; state.previewSnapshot = null;
+  state.showcaseAll = false; state.tutorial = null; state.pendingTutorial = false;
+  state.roomModal = { open: false, room: 'living', pendingUse: 'living' };
+  state.dockFilter = 'all'; state.dockOpen = false;
+  state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
+  document.body.classList.remove('panel-open', 'dock-open');
+  ['action-panel', 'event-card', 'event-bubble', 'settle-modal'].forEach(id => $(id)?.classList.add('hidden'));
+  $('preview-banner')?.classList.add('hidden');
+  resetEventPropsVisual();
+  computeDerived();
+  state.S = state.effects.smax;
+}
+function beginNewGame(draft, beginTutorial) {
+  if (!draft) return;
+  if (state.placing) cancelPlacement(true);
+  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu();
+  state.setup = null;
+  showScreen('game');
+  resetGameState();
+  state.parentStyle = draft.identity === 'lady' ? 'lady' : 'lord';
+  rebuildParentForStyle(state.parentStyle);
+  applySpouseTitle(draft.structure === 'couple' ? (draft.spouse || '伴侣') : '伴侣');
+  const tplId = TEMPLATE_BY_ID[draft.templateId] ? draft.templateId : 'default';
+  applyFamilyTemplate(tplId, { silent: true });
+  state.stats = freshStats(); state.useChangeLeft = 1; state.undoStack = [];
+  state.H = 10; state.B = 90; state.nightNo = 0;
+  computeDerived();
+  state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET; state.S = state.effects.smax;
+  state.phase = 'layout';
+  resetEventPropsVisual();
+  placeActorsHome(true);
+  resetCameraHome(true);
+  state.hot = false; state.hotTarget = 0; state.hotSmooth = 0;
+  computeHotAndAudio(); syncAudioScene();
+  commitAll(); updateActorBadges(); renderRoomChipsStatic(); renderAllBuildUI(); projectLabels(); updateEventCard(); updateHUD();
+  if (beginTutorial) startTutorialNight();
+  else {
+    saveProgress();
+    const tpl = TEMPLATE_BY_ID[tplId];
+    toast(`🏠 已就位：${tpl.icon} ${tpl.name} · 点击「🌙 开始夜班」值班`, 3200);
+    sfx('match');
+  }
+}
+function startTutorialNight() {
+  if (state.phase !== 'layout') { toast('请先结束当前夜班，再开始新手教学'); return; }
+  if (state.placing) cancelPlacement(true);
+  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu(); hideTip();
+  showScreen('game');
+  $('settle-modal')?.classList.add('hidden');
+  state.tutorialPrevNightNo = state.nightNo;
+  state.pendingTutorial = true;
+  startNight();
+  toast('🎓 新手教学开始：3 件事件，不计时、不会超时；跟着左上角提示卡操作', 4200);
+  sfx('faceUp');
+}
+function updateTutorialCard() {
+  const card = $('tutorial-card'); if (!card) return;
+  const tut = state.tutorial, night = state.night;
+  if (!tut || !night || state.phase !== 'night') { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const done = night.resolvedCount;
+  const activeIdx = state.active ? Math.max(0, Math.min(2, night.spawnIndex - 1)) : Math.min(2, done);
+  const copy = TUTORIAL_COPY[activeIdx];
+  const displayNo = state.active ? activeIdx + 1 : Math.min(3, done + 1);
+  $('tc-step').textContent = `${displayNo} / 3`;
+  $('tc-title').textContent = copy.title;
+  $('tc-tip').textContent = copy.tip;
+  $('tc-progress').textContent = [0, 1, 2].map((i) => (i < done ? '✓' : (state.active && i === activeIdx) ? '●' : '○')).join(' ');
+}
+function openHomeOverlay() { showScreen('home'); resetCameraHome(true); updateHomeContinue(); }
+function goHomeFromGame() {
+  if (state.assetPreview) exitAssetPreview(true);
+  if (state.phase === 'night') {
+    if (!window.confirm('夜班进行中，返回首页将放弃本夜（已保存的布局 / 家庭会保留）。确定返回？')) return;
+    state.nightNo = Math.max(0, state.nightNo - 1);
+    state.phase = 'layout'; state.night = null; state.active = null; state.panelOpen = false; state.keys = {};
+    $('action-panel')?.classList.add('hidden'); $('event-card')?.classList.add('hidden'); $('event-bubble')?.classList.add('hidden');
+    state.tutorial = null; state.pendingTutorial = false;
+    resetEventPropsVisual(); state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
+    state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
+    computeDerived(); state.S = state.effects.smax;
+    placeActorsHome(true); computeHotAndAudio(); commitAll(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard();
+  } else if (state.phase === 'settle') {
+    $('settle-modal')?.classList.add('hidden');
+    state.phase = 'layout'; state.settle = null; state.night = null; state.active = null;
+    state.tutorial = null; hideTutorialCard?.();
+    state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
+    computeDerived(); state.S = state.effects.smax;
+    placeActorsHome(true); computeHotAndAudio(); commitAll(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard();
+  }
+  if (state.phase === 'layout') saveProgress();
+  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu(); hideTip();
+  showScreen('home');
+  resetCameraHome(true);
+  syncAudioScene(); updateHUD(); updateActorBadges(); projectLabels(); renderRoomChipsStatic();
+  sfx('click');
+}
+function hideTutorialCard() { $('tutorial-card')?.classList.add('hidden'); }
+function continueFromSave() {
+  const s = getSavedGame();
+  if (!s) { toast('暂无存档，先开始新游戏吧'); return; }
+  if (state.placing) cancelPlacement(true);
+  state.setup = null;
+  showScreen('game');
+  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu(); hideTip();
+  $('settle-modal')?.classList.add('hidden');
+  state.phase = 'layout'; state.layout = { ...cloneLayout(DEFAULT_LAYOUT), ...(s.layout || {}) };
+  state.roomUses = { ...cloneUses(DEFAULT_ROOM_USES), ...(s.roomUses || {}) };
+  state.roster = (Array.isArray(s.roster) ? s.roster : ['parent', 'child', 'elder', 'dog']).filter(id => !!actors[id]);
+  if (!state.roster.includes('parent')) state.roster.unshift('parent');
+  state.templateId = TEMPLATE_BY_ID[s.templateId] ? s.templateId : 'default';
+  state.parentStyle = s.parentStyle === 'lady' ? 'lady' : 'lord';
+  rebuildParentForStyle(state.parentStyle);
+  applySpouseTitle(s.spouseTitle || '伴侣');
+  state.sleepPlan = s.sleepPlan && typeof s.sleepPlan === 'object' ? { ...s.sleepPlan } : buildAutoSleepPlan();
+  state.nightNo = Math.max(0, Number(s.nightNo) || 0);
+  state.stats = { ...freshStats(), ...(s.stats || {}) };
+  state.showcaseAll = false; state.assetPreview = null; state.pendingPreviewEvent = null; state.previewSnapshot = null;
+  state.tutorial = null; state.pendingTutorial = false; state.tutorialPrevNightNo = 0;
+  state.settle = null; state.night = null; state.active = null; state.panelOpen = false; state.keys = {};
+  state.undoStack = []; state.useChangeLeft = 1;
+  state.members = freshMembers(0);
+  state.H = 10; state.B = 90;
+  computeDerived();
+  state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET; state.S = state.effects.smax;
+  placeActorsHome(true); resetEventPropsVisual(); resetCameraHome(true);
+  state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
+  computeHotAndAudio(); syncAudioScene();
+  commitAll(); updateActorBadges(); renderRoomChipsStatic(); renderAllBuildUI(); projectLabels(); updateEventCard(); updateHUD();
+  const tpl = TEMPLATE_BY_ID[state.templateId];
+  toast(`▶ 已继续值班：第 ${state.nightNo + 1} 夜 · ${tpl.icon} ${tpl.name}`, 3000);
+  sfx('select');
+}
+function resetSaveFromHome() {
+  const btn = $('btn-home-reset');
+  const s = getSavedGame();
+  if (s && btn && btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = '再点一次确认重置';
+    setTimeout(() => { if (btn) { btn.dataset.armed = ''; btn.textContent = '🗑 重置存档'; } }, 3200);
+    toast('再次点击「重置存档」确认清空存档与进度', 2400);
+    return;
+  }
+  if (btn) { btn.dataset.armed = ''; btn.textContent = '🗑 重置存档'; }
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
+  resetGameState();
+  placeActorsHome(true); resetCameraHome(true); computeHotAndAudio();
+  showScreen('home');
+  updateHomeContinue();
+  toast('🗑 存档已重置', 2000);
+  sfx('click');
+}
+/* ---- 开局向导 ---- */
+function setupDraft() {
+  if (!state.setup) state.setup = { step: 0, identity: 'lord', structure: 'couple', spouse: '伴侣', templateId: 'three' };
+  return state.setup;
+}
+function setupStepsList() {
+  const s = setupDraft();
+  return ['identity', 'structure', ...(s.structure === 'couple' ? ['spouseName'] : []), 'template', 'confirm'];
+}
+function setupTemplatesFor(structure) {
+  return FAMILY_TEMPLATES.filter(t => structure === 'couple' ? t.members.includes('partner') : !t.members.includes('partner'));
+}
+function ensureSetupTemplate() {
+  const s = setupDraft();
+  const list = setupTemplatesFor(s.structure);
+  if (!list.some(t => t.id === s.templateId)) s.templateId = list[0]?.id || 'default';
+}
+function openSetup() {
+  state.setup = { step: 0, identity: 'lord', structure: 'couple', spouse: '伴侣', templateId: 'three' };
+  showScreen('setup');
+  renderSetup();
+  sfx('click');
+}
+function renderSetup() {
+  const s = setupDraft();
+  const keys = setupStepsList();
+  s.step = Math.max(0, Math.min(keys.length - 1, s.step));
+  const step = keys[s.step];
+  if (step === 'template') ensureSetupTemplate();
+  const stepNames = { identity: '身份', structure: '家庭结构', spouseName: '伴侣称呼', template: '家庭模板', confirm: '确认' };
+  const nums = ['①', '②', '③', '④', '⑤'];
+  const dots = keys.map((k, i) => `<span class="setup-step${i === s.step ? ' active' : (i < s.step ? ' done' : '')}">${nums[i]} ${stepNames[k]}</span>`).join('');
+  $('setup-steps').innerHTML = dots;
+  let html = '';
+  if (step === 'identity') {
+    html = `<div class="setup-lead">在这个家里，你今晚以什么身份当班？（不影响家庭结构，也可随时在家庭成员弹窗切换造型）</div><div class="setup-grid">
+      ${[['lord', '🧑 一家主君', '做旧西装混搭睡衣，僵直站姿；主动技「先修再说」', '主君'], ['lady', '👩 当家主母', '围裙 + 精致盘发，眼睛略大；主动技「全家日程表」', '主母']].map(([v, n, d, tag]) => `<button type="button" class="setup-opt${s.identity === v ? ' selected' : ''}" data-setup-pick="identity" data-val="${v}"><b>${n}<span class="so-tag">${s.identity === v ? '已选择' : ''}</span></b><small>${d}</small></button>`).join('')}
+    </div>`;
+  } else if (step === 'structure') {
+    html = `<div class="setup-lead">家里有没有人能在凌晨两点跟你交班？不同结构会进入不同的家庭模板池。</div><div class="setup-grid">
+      <button type="button" class="setup-opt${s.structure === 'couple' ? ' selected' : ''}" data-setup-pick="structure" data-val="couple"><b>🧑‍🤝‍🧑 有伴侣<span class="so-tag">${s.structure === 'couple' ? '已选择' : ''}</span></b><small>有人交班：从「新手家长 / 三口之家 / 二胎家庭」中选一个家庭开始（含伴侣同住）。</small></button>
+      <button type="button" class="setup-opt${s.structure === 'single' ? ' selected' : ''}" data-setup-pick="structure" data-val="single"><b>🧍 单身家长<span class="so-tag">${s.structure === 'single' ? '已选择' : ''}</span></b><small>一个人扛：可选「默认值班家庭 / 上有老下有小 / 家庭动物园 / 毛孩子与娃」。</small></button>
+    </div>`;
+  } else if (step === 'spouseName') {
+    html = `<div class="setup-lead">平时怎么称呼你的伴侣？（只影响界面称呼，不限性别，和你的身份也无关）</div><div class="setup-grid three">
+      ${[['老婆', '👩 老婆'], ['老公', '👨 老公'], ['伴侣', '🧑‍🤝‍🧑 伴侣']].map(([v, n]) => `<button type="button" class="setup-opt${s.spouse === v ? ' selected' : ''}" data-setup-pick="spouse" data-val="${v}"><b>${n}<span class="so-tag">${s.spouse === v ? '已选择' : ''}</span></b><small>${v === '伴侣' ? '不限定称呼，中性默认' : `叫他 / 她「${v}」`}</small></button>`).join('')}
+    </div>`;
+  } else if (step === 'template') {
+    const list = setupTemplatesFor(s.structure);
+    html = `<div class="setup-lead">选择今晚要值班的家庭（${s.structure === 'couple' ? '有伴侣' : '单身家长'}可选项 · 切换家庭会改变成员、床位与事件池）。</div><div class="setup-grid">
+      ${list.map((t) => {
+        const mem = t.members.map(id => `<span>${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}</span>`).join('');
+        return `<button type="button" class="setup-opt${s.templateId === t.id ? ' selected' : ''}" data-setup-pick="template" data-val="${t.id}"><b>${t.icon} ${t.name}<span class="so-tag">${'★'.repeat(t.stars || 1)} ${s.templateId === t.id ? '已选择' : ''}</span></b><small>${t.feature}</small><div class="so-mem">${mem}</div></button>`;
+      }).join('')}
+    </div>`;
+  } else {
+    const t = TEMPLATE_BY_ID[s.templateId] || FAMILY_TEMPLATES[0];
+    const memNames = t.members.map(id => `${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}`).join('、');
+    html = `<div class="setup-lead">确认这个家，然后开始第 1 夜。第一次值班会先进入 3 件事的新手教学夜（不计时、不会超时）。</div>
+      <div class="setup-confirm">
+        <div class="sc-row"><span>当班身份</span><span>${s.identity === 'lady' ? '👩 当家主母' : '🧑 一家主君'}</span></div>
+        <div class="sc-row"><span>家庭结构</span><span>${s.structure === 'couple' ? '有伴侣 · ' + s.spouse : '单身家长'}</span></div>
+        <div class="sc-row"><span>家庭模板</span><span>${t.icon} ${t.name}</span></div>
+        <div class="sc-row"><span>家庭成员</span><span>${memNames}</span></div>
+        <div class="sc-row"><span>初始场景</span><span>H1 一居 · 5 室样板间 · 默认摆好 12 / 24 件家具</span></div>
+        <div class="sc-row"><span>初始资源</span><span>和谐 +10 · 血压 90/150 · 预算 ¥${BASE_BUDGET} · 睡眠上限按布局计算</span></div>
+        <div class="sc-row"><span>新手教学</span><span>3 件事脚本事件 · 不计时 · 不会超时</span></div>
+      </div>
+      <div class="setup-final-actions">
+        <button type="button" class="btn btn-primary" data-setup-finish="tutorial">🎓 开始新手教学（推荐）</button>
+        <button type="button" class="btn" data-setup-finish="skip">跳过教学，直接布置</button>
+      </div>`;
+  }
+  $('setup-body').innerHTML = html;
+  $('btn-setup-prev').disabled = s.step === 0;
+  $('btn-setup-next').style.display = step === 'confirm' ? 'none' : '';
+  $('setup-hint').textContent = step === 'confirm' ? '确认后开始第 1 夜（新手教学）' : `第 ${s.step + 1} / ${keys.length} 步 · 选择后进入下一步`;
+}
+function setupPick(kind, val) {
+  const s = setupDraft();
+  if (kind === 'identity') s.identity = val === 'lady' ? 'lady' : 'lord';
+  else if (kind === 'structure') { s.structure = val === 'single' ? 'single' : 'couple'; ensureSetupTemplate(); }
+  else if (kind === 'spouse') s.spouse = val;
+  else if (kind === 'template') s.templateId = val;
+  renderSetup();
+  sfx('click');
+}
+function setupNext() {
+  const s = setupDraft(); const keys = setupStepsList();
+  if (s.step >= keys.length - 1) return;
+  if (keys[s.step] === 'template') ensureSetupTemplate();
+  s.step++; renderSetup(); sfx('click');
+}
+function setupPrev() {
+  const s = setupDraft(); if (s.step <= 0) return;
+  s.step--; renderSetup(); sfx('click');
+}
+function cancelSetup() {
+  state.setup = null;
+  showScreen('home');
+  resetCameraHome(true);
+  sfx('click');
+}
+
 /* ================= HUD / 状态条 ================= */
 const TAG_NAMES = { living: '客厅事件', emotion: '情绪类', family: '家庭活动', night: '夜间事件', study: '学习类', food: '食材类', chores: '家务类', dirt: '脏乱类', noise: '噪音类', health: '健康类', pet: '宠物类', wild: '离谱事件', winter: '冬季事件' };
 function hBonusesText(eff) {
@@ -1453,6 +1784,7 @@ function updateHUD() {
   bStart.textContent = state.phase === 'layout' ? '🌙 开始夜班' : state.phase === 'night' ? '夜班中…' : '已天亮';
   for (const id of ['btn-sleep', 'btn-rooms', 'btn-recommend', 'btn-family', 'btn-qa']) { const el = $(id); if (el) el.disabled = state.phase !== 'layout'; }
   updatePreviewBanner();
+  updateTutorialCard();
   $('btn-undo').disabled = state.phase !== 'layout' || !state.undoStack.length;
   $('btn-undo').textContent = `↶${state.undoStack.length ? ` ${state.undoStack.length}` : ''}`;
   $('btn-undo').title = `撤销（${state.undoStack.length}/20）`;
@@ -1704,6 +2036,7 @@ function renderRoomChipsStatic() {
     el.classList.toggle('fixed', !room.editable);
     el.classList.toggle('hot', !!activeEv && !houseEv);
     el.classList.toggle('house-alert', !!activeEv && houseEv);
+    el.classList.toggle('tut-target', !!state.tutorial && !!activeEv);
     el.classList.toggle('active-room', state.roomModal.open && state.roomModal.room === room.id);
     el.innerHTML = `<b><span class="rc-dot" style="color:${use.color}"></span>${use.icon} ${shortName}</b>`;
     el.title = `${room.name} · ${use.name}${room.editable ? '（布置阶段点击可改用途）' : '（固定）'}\n${use.desc}`;
@@ -1966,6 +2299,8 @@ function startNight() {
   state.S = Math.max(0, state.effects.smax + init.S);
   state.roomModal.open = false;
   const q = queueFor(state.roomUses, state.effects);
+  const tutorialOn = !!state.pendingTutorial;
+  state.pendingTutorial = false;
   let spawnAt = .9;
   if (state.pendingPreviewEvent && EVENTS[state.pendingPreviewEvent]) {
     const def = EVENTS[state.pendingPreviewEvent];
@@ -1974,6 +2309,22 @@ function startNight() {
     q.length = 0;
     q.push({ eventId: def.id, def, roomId: rid, roomUse, info: effectiveEventInfo(def, roomUse, state.effects) });
     spawnAt = .3;
+  }
+  if (tutorialOn) {
+    q.length = 0;
+    const defs = [TUTORIAL_EVENTS.tut_emotion, TUTORIAL_EVENTS.tut_missing, TUTORIAL_EVENTS.tut_wild];
+    const targetSteps = [1, 2, 3];
+    defs.forEach((def, i) => {
+      const roomId = def.use === 'kitchen' ? 'kitchen' : 'living';
+      const roomUse = state.roomUses[roomId] || def.use;
+      const base = effectiveEventInfo(def, roomUse, { ...state.effects, night: null });
+      q.push({ eventId: def.id, def, roomId, roomUse, info: { ...base, lv: def.baseLv, lvMods: [], steps: targetSteps[i], patience: 999 } });
+    });
+    spawnAt = .7;
+    state.tutorial = { step: 0, total: 3, active: true, prevNightNo: state.tutorialPrevNightNo || 0 };
+  } else {
+    state.tutorial = null;
+    hideTutorialCard();
   }
   state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt, finishAt: null, ctx };
   state.hot = false; state.hotTarget = 0; state.threatReason = '';
@@ -2016,8 +2367,13 @@ function spawnNextEvent() {
   }
   computeHotAndAudio();
   updateHUD(); renderRoomChipsStatic(); updateActorBadges(); updateEventCard(); projectLabels();
-  const wildTxt = ev.def.wild ? '【离谱事件】' : '';
-  toast(`${wildTxt}🚨 新事件：${ev.def.icon} ${ev.def.title}（${USES[ev.roomUse].name}）· ⏳ ${ev.patience}s`, 3200);
+  if (state.tutorial) {
+    updateTutorialCard();
+    toast(`🎓 教学 ${night.spawnIndex} / 3：${ev.def.icon} ${ev.def.title}（${USES[ev.roomUse].name}）· 不计时`, 3000);
+  } else {
+    const wildTxt = ev.def.wild ? '【离谱事件】' : '';
+    toast(`${wildTxt}🚨 新事件：${ev.def.icon} ${ev.def.title}（${USES[ev.roomUse].name}）· ⏳ ${ev.patience}s`, 3200);
+  }
   sfx('spawn');
 }
 
@@ -2080,7 +2436,7 @@ function renderActionPanel() {
   const use = USES[ev.roomUse];
   $('panel-eyebrow').textContent = `${use.icon} ${use.name} · ${def.wild ? '离谱事件' : '事件处置'} · Lv ${info.lv}（基础 ${def.baseLv}）`;
   $('panel-title').textContent = `${def.icon} ${def.title}`;
-  $('panel-member').innerHTML = `${MEMBER_LABEL[def.member] || def.member}`;
+  $('panel-member').innerHTML = def.member ? (MEMBER_LABEL[def.member] || def.member) : '🏠 房屋事件';
   $('panel-remain').textContent = remain > 0 ? `还需要 ${remain} 个动作解决` : '已解决';
   let pips = '';
   for (let i = 0; i < info.steps; i++) pips += `<span class="pip${i < ev.stepIdx ? ' done' : i === ev.stepIdx ? ' cur' : ''}">${i < ev.stepIdx ? '✓' : ''}</span>`;
@@ -2200,9 +2556,10 @@ function finishEvent(ev, mode) {
   }
   computeHotAndAudio();
   updateHUD(); updateActorBadges(); renderRoomChipsStatic(); projectLabels();
+  if (state.tutorial) updateTutorialCard();
   if (night.resolvedCount >= night.queue.length) {
     night.finishAt = night.clock + 1.0;
-    toast('🎉 本夜全部事件处理完毕！准备天亮结算…', 2000);
+    toast(state.tutorial ? '🎓 三件教学事件全部解决！准备天亮结算…' : '🎉 本夜全部事件处理完毕！准备天亮结算…', 2200);
     sfx('faceUp');
   } else {
     night.spawnAt = night.clock + 1.0;
@@ -2238,7 +2595,12 @@ function updateEventTimerUI() {
   const sec = Math.max(0, ev.timeLeft);
   const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
   const tEl = $('ec-timer');
-  if (tEl) { tEl.textContent = `${m}:${String(s).padStart(2, '0')}`; tEl.classList.toggle('danger', sec <= 15); }
+  if (state.tutorial) {
+    if (tEl) { tEl.textContent = '教学'; tEl.classList.remove('danger'); }
+  } else if (tEl) {
+    tEl.textContent = `${m}:${String(s).padStart(2, '0')}`;
+    tEl.classList.toggle('danger', sec <= 15);
+  }
   const go = $('btn-go');
   if (go && !ev.pendingInteract) go.textContent = '前往';
 }
@@ -2250,7 +2612,7 @@ function updateEventCard() {
   card.classList.toggle('wild', !!ev.def.wild);
   card.classList.toggle('hot', state.hot);
   const icon = $('ec-icon'); if (icon) icon.textContent = ev.def.icon;
-  card.setAttribute('aria-label', `事件：${ev.def.title}，剩余 ${Math.ceil(ev.timeLeft)} 秒，点击前往`);
+  card.setAttribute('aria-label', state.tutorial ? `教学事件：${ev.def.title}，点击前往` : `事件：${ev.def.title}，剩余 ${Math.ceil(ev.timeLeft)} 秒，点击前往`);
   card.title = `${ev.def.title}（${USES[ev.roomUse].name}）`;
   const go = $('btn-go');
   go.disabled = !!ev.pendingInteract;
@@ -2269,7 +2631,9 @@ function renderSettle() {
   const stockCount = items.filter(i => !i.placed).length;
   const wrongItems = FURNITURE.filter(def => { const i = eff.items[def.id]; return i.placed && !i.active; });
   const ctxLabel = s.ctx ? [...s.ctx.seasons.map(x => `${x.icon}${x.name}`), ...s.ctx.affixes.map(x => `${x.icon}${x.name}`)].join(' · ') : '';
-  $('settle-title').textContent = `🌅 第 ${s.nightNo} 夜 · 天亮结算（${s.records.length}/${s.queue.length} 件事件已处理）`;
+  $('settle-title').textContent = s.tutorialDone
+    ? `🎓 新手教学完成 · 天亮结算（${s.records.length}/${s.queue.length} 件全部解决）`
+    : `🌅 第 ${s.nightNo} 夜 · 天亮结算（${s.records.length}/${s.queue.length} 件事件已处理）`;
   const payMultTxt = sc.payMult ? ` · 时令/词缀工资 ×${sc.payMult}（${(sc.payMultSource || []).join('/')}，原 ¥${sc.payBeforeMult}）` : '';
   $('settle-summary').innerHTML = `🏠 家庭难度脸：<b>${overallKey.toUpperCase()}</b> · 总分 <b>${sc.total}</b> · 评级 <b>${sc.grade}</b> · 预计工资 <b>¥${sc.pay}</b>（基础 ¥${sc.basePay} × 睡眠系数 ${sc.sleepCoef}${payMultTxt}）\n` +
     `📅 本夜时令 / 词缀：<b>${ctxLabel || '平常夜'}</b>${s.ctx && (s.ctx.seasons.length || s.ctx.affixes.length) ? `（${[...s.ctx.seasons, ...s.ctx.affixes].map(x => `${x.name}：${x.effectText}`).join('；')}）` : ''}\n` +
@@ -2316,6 +2680,7 @@ function renderSettle() {
 function endNight() {
   if (state.phase !== 'night' || !state.night) return;
   const night = state.night;
+  const wasTutorial = !!state.tutorial;
   state.phase = 'settle';
   state.panelOpen = false; state.active = null; state.keys = {};
   document.body.classList.remove('panel-open');
@@ -2336,7 +2701,13 @@ function endNight() {
     score.pay = Math.round(score.pay * nightMods.payMult / 10) * 10;
   }
   state.stats.firstNightDone = true;
-  state.settle = { nightNo: state.nightNo, score, records: night.records.slice(), stats: { ...state.stats }, effects: state.effects, queue: night.queue, ctx: night.ctx || getContext() };
+  if (wasTutorial) {
+    const prev = state.tutorial?.prevNightNo || 0;
+    if (prev > 0) state.nightNo = prev;
+    state.tutorial = null;
+    hideTutorialCard();
+  }
+  state.settle = { nightNo: state.nightNo, score, records: night.records.slice(), stats: { ...state.stats }, effects: state.effects, queue: night.queue, ctx: night.ctx || getContext(), tutorialDone: wasTutorial };
   state.night = null;
   placeActorsHome(true);
   computeHotAndAudio(); syncAudioScene();
@@ -2350,18 +2721,19 @@ function goRedecorate() {
   $('settle-modal').classList.add('hidden');
   closeSleepModal(); closeMoreMenu(); hideTip();
   state.phase = 'layout'; state.settle = null; state.night = null; state.active = null; state.panelOpen = false;
-  state.keys = {};
+  state.keys = {}; state.tutorial = null; state.pendingTutorial = false; hideTutorialCard();
   document.body.classList.remove('panel-open');
   state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
   state.members = freshMembers(0);
   state.useChangeLeft = 1;
-  state.queueSeed = freshQueueSeed();
+  if (!state.assetPreview) state.queueSeed = freshQueueSeed();
   resetEventPropsVisual();
   placeActorsHome(true);
   resetCameraHome();
-  computeHotAndAudio();
+  computeHotAndAudio(); syncAudioScene();
   commitAll();
   updateActorBadges(); renderRoomChipsStatic(); renderAllBuildUI(); projectLabels(); updateEventCard();
+  saveProgress();
   toast('↩ 回到布置：保留当前布局、房间用途与睡觉安排');
   sfx('click');
 }
@@ -2369,6 +2741,8 @@ function resetSlice() {
   if (state.placing) { state.layout = cloneLayout(state.placing.originLayout); state.placing = null; disposeGhost(); }
   ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
   state.assetPreview = null; state.pendingPreviewEvent = null; state.previewSnapshot = null; state.showcaseAll = false;
+  state.tutorial = null; state.pendingTutorial = false; hideTutorialCard();
+  state.stats = freshStats();
   $('preview-banner')?.classList.add('hidden');
   state.phase = 'layout';
   state.layout = cloneLayout(DEFAULT_LAYOUT);
@@ -2662,7 +3036,7 @@ function updateEventRuntime(dt) {
   night.clock += dt;
   if (state.active) {
     const ev = state.active;
-    if (!state.panelOpen) {
+    if (!state.panelOpen && !state.tutorial) {
       ev.timeLeft -= dt;
       updateEventTimerUI();
       if (ev.timeLeft <= 0) timeoutEvent();
@@ -2703,6 +3077,26 @@ function bindEvents() {
   $('btn-qa').addEventListener('click', openQAModal);
   $('btn-qa-close').addEventListener('click', closeQAModal);
   $('btn-preview-exit').addEventListener('click', () => exitAssetPreview(false));
+  $('btn-home-new').addEventListener('click', () => openSetup());
+  $('btn-home-continue').addEventListener('click', continueFromSave);
+  $('btn-home-tutorial').addEventListener('click', () => {
+    if (getSavedGame()) { continueFromSave(); startTutorialNight(); }
+    else beginNewGame({ identity: 'lord', structure: 'single', spouse: '伴侣', templateId: 'default' }, true);
+  });
+  $('btn-home-help').addEventListener('click', () => openHelp());
+  $('btn-home-reset').addEventListener('click', resetSaveFromHome);
+  $('btn-setup-cancel').addEventListener('click', cancelSetup);
+  $('btn-setup-prev').addEventListener('click', setupPrev);
+  $('btn-setup-next').addEventListener('click', setupNext);
+  $('setup-screen').addEventListener('click', (e) => {
+    const pick = e.target.closest('[data-setup-pick]');
+    if (pick) { setupPick(pick.dataset.setupPick, pick.dataset.val); return; }
+    const fin = e.target.closest('[data-setup-finish]');
+    if (fin) { beginNewGame(setupDraft(), fin.dataset.setupFinish === 'tutorial'); }
+  });
+  $('btn-home-back').addEventListener('click', () => { closeMoreMenu(); goHomeFromGame(); });
+  $('btn-replay-tutorial').addEventListener('click', () => { closeMoreMenu(); startTutorialNight(); });
+  $('btn-settle-home').addEventListener('click', goHomeFromGame);
   $('qa-modal').addEventListener('click', (e) => {
     if (e.target === $('qa-modal')) { closeQAModal(); return; }
     const tab = e.target.closest('[data-qa-tab]');
@@ -2841,6 +3235,7 @@ function bindEvents() {
   window.addEventListener('keydown', (e) => {
     const k = (e.key || '').toLowerCase();
     if (e.key === 'Escape') {
+      if (state.screen === 'setup') { cancelSetup(); return; }
       if (!$('help-modal').classList.contains('hidden')) closeHelp();
       else if (!$('qa-modal').classList.contains('hidden')) closeQAModal();
       else if (!$('family-modal').classList.contains('hidden')) closeFamilyModal();
@@ -2881,6 +3276,7 @@ function animate(now) {
     fpsNow = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0;
     const f = $('chip-fps'); if (f) f.textContent = `FPS ${Math.round(fpsNow)}`;
   }
+  if (state.screen === 'home' || state.screen === 'setup') cam.theta += dt * .045;
   updateAtmosphere(dt, t);
   updateCamera(dt);
   updateActors(dt, t);
@@ -2915,6 +3311,10 @@ function boot() {
   projectLabels();
   updateDockMetrics();
   updateFurnitureFab();
+  showScreen('home');
+  updateHomeContinue();
+  window.addEventListener('beforeunload', () => { try { saveProgress(); } catch (e) { /* ignore */ } });
+  window.addEventListener('pagehide', () => { try { saveProgress(); } catch (e) { /* ignore */ } });
   lastT = performance.now();
   requestAnimationFrame(animate);
   requestAnimationFrame(() => {

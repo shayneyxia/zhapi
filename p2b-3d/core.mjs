@@ -244,6 +244,31 @@ export const RECOMMENDED_LAYOUT = Object.fromEntries(FURNITURE.map(f => [
 ]));
 export const DEFAULT_ROOM_USES = Object.fromEntries(ROOMS.map(r => [r.id, r.defaultUse]));
 
+/* ---------------- 3D 新手教学事件（3 件脚本事件，不进入正式随机池 / 验收台 30 款） ---------------- */
+export const TUTORIAL_EVENTS = {
+  tut_emotion: {
+    id: 'tut_emotion', use: 'living', title: '睡前的小情绪', icon: '🛋️', wild: false, baseLv: 2,
+    member: 'parent', actor: 'parent', anchor: 'sofa', anchorAlt: 'tv', tags: ['living', 'emotion'],
+    plan: ['listen'],
+    short: '沙发缝里传来一声叹气，家人睡前的小情绪正等着你接住。只要 1 个动作就能安抚好。',
+    wildText: null, prop: 'dim',
+  },
+  tut_missing: {
+    id: 'tut_missing', use: 'kitchen', title: '明早要用的东西不见了', icon: '🎒', wild: false, baseLv: 4,
+    member: 'parent', actor: 'parent', anchor: 'dining', anchorAlt: 'fridge', tags: ['study', 'prep', 'chores'],
+    plan: ['solve', 'gift'],
+    short: '明早出门要带的袋子和钥匙都不见了，餐桌上摊着一堆还没收拾的东西。需要 2 个动作。',
+    wildText: null, prop: null,
+  },
+  tut_wild: {
+    id: 'tut_wild', use: 'living', title: '离谱：全家福里多了一个人', icon: '🖼️', wild: true, baseLv: 6, house: true,
+    member: null, actor: null, anchor: 'photo', anchorAlt: 'sofa', tags: ['living', 'emotion', 'wild'],
+    plan: ['listen', 'solve', 'humor'],
+    short: '客厅墙上的全家福里多出一个穿旧西装的人，全家都说那是「小叔」。做满 3 个动作，把他请回去。',
+    wildText: '相框里的人跟着你转头，客厅灯光一下子变冷了。', prop: 'photo',
+  },
+};
+
 /* ---------------- 动作 ---------------- */
 export const ACTIONS = [
   {
