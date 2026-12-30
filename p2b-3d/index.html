@@ -7,6 +7,7 @@
   <title>扎啤家庭 · P2-B 3D 垂直切片</title>
   <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./clean-ui.css">
   <script src="./audio.js" defer></script>
   <script type="module" src="./app.mjs"></script>
 </head>
@@ -28,41 +29,46 @@
         <div class="brand-badge">P2-B</div>
         <div>
           <small>扎啤家庭 · 3D 垂直切片</small>
-          <h1 id="top-title">H1 一居 · 5 室布置</h1>
+          <h1 id="top-title">H1 一居</h1>
         </div>
       </div>
       <div class="top-actions">
-        <button type="button" id="btn-rooms" class="btn">🚪 房间用途</button>
-        <button type="button" id="btn-recommend" class="btn">✨ 推荐布局</button>
-        <button type="button" id="btn-undo" class="btn btn-ghost">↶ 撤销</button>
-        <button type="button" id="btn-soft" class="btn btn-ghost">伪人强度：标准</button>
+        <button type="button" id="btn-sleep" class="btn">🛏 睡觉安排</button>
+        <button type="button" id="btn-rooms" class="btn">🚪 房间</button>
+        <button type="button" id="btn-undo" class="btn btn-ghost" title="撤销">↶</button>
         <button type="button" id="btn-start" class="btn btn-primary">🌙 开始夜班</button>
-        <button type="button" id="btn-reset" class="btn btn-ghost" title="重置切片">↺</button>
-        <button type="button" id="btn-mute" class="btn btn-ghost" title="音乐静音">🔊</button>
-        <button type="button" id="btn-help" class="btn btn-ghost" title="验收路径 / 自检">?</button>
+        <button type="button" id="btn-more" class="btn btn-ghost" title="更多 / 设置">⋯</button>
+      </div>
+      <div id="more-menu" class="more-menu hidden" role="menu">
+        <button type="button" id="btn-recommend" class="menu-item">✨ 推荐布局</button>
+        <button type="button" id="btn-soft" class="menu-item">伪人强度：标准</button>
+        <button type="button" id="btn-wasd" class="menu-item">⌨️ WASD 移动：关</button>
+        <button type="button" id="btn-mute" class="menu-item">🔊 音乐开启</button>
+        <button type="button" id="btn-help" class="menu-item">📖 验收说明</button>
+        <button type="button" id="btn-reset" class="menu-item">↺ 重置切片</button>
       </div>
     </div>
 
     <div class="hud" aria-label="核心四指标">
-      <div class="stat h" id="stat-h">
+      <div class="stat h" id="stat-h" tabindex="0" role="button">
         <div class="st-label">家庭和谐 <span>40%</span></div>
         <div class="st-val"><span id="val-h">+10</span></div>
         <div class="st-bar"><i id="bar-h"></i></div>
         <div class="res-note" id="note-h">核心四指标 H</div>
       </div>
-      <div class="stat s" id="stat-s">
+      <div class="stat s" id="stat-s" tabindex="0" role="button">
         <div class="st-label">睡眠时长 <span>30%</span></div>
         <div class="st-val"><span id="val-s">510</span><small id="den-s">/510</small></div>
         <div class="st-bar"><i id="bar-s"></i></div>
         <div class="res-note" id="note-s">睡眠上限来自布局</div>
       </div>
-      <div class="stat b" id="stat-b">
+      <div class="stat b" id="stat-b" tabindex="0" role="button">
         <div class="st-label">家长血压 <span>20%</span></div>
         <div class="st-val"><span id="val-b">90</span><small>/150</small></div>
         <div class="st-bar"><i id="bar-b"></i></div>
         <div class="res-note" id="note-b">一档 · 150 爆炸重开</div>
       </div>
-      <div class="stat m" id="stat-m">
+      <div class="stat m" id="stat-m" tabindex="0" role="button">
         <div class="st-label">家庭预算 <span>10%</span></div>
         <div class="st-val">¥<span id="val-m">160</span><small id="den-m">/160</small></div>
         <div class="st-bar"><i id="bar-m"></i></div>
@@ -71,25 +77,29 @@
     </div>
 
     <div class="status-row">
-      <span id="chip-phase" class="chip">布置阶段 · 22:00</span>
-      <span id="chip-layout" class="chip">生效 6/16 · 库存 4</span>
-      <span id="chip-events" class="chip chip-dim">本夜事件 5 件</span>
+      <span id="chip-phase" class="chip">布置阶段</span>
+      <span id="chip-layout" class="chip hidden">生效 12/16</span>
+      <span id="chip-events" class="chip hidden">本夜事件</span>
       <span id="chip-hot" class="chip hot hidden">高压 · 伪人态</span>
-      <span id="chip-fps" class="chip chip-dim">FPS --</span>
+      <span id="chip-fps" class="chip hidden">FPS --</span>
     </div>
   </header>
 
-  <section id="build-dock" aria-label="布置面板">
+  <button type="button" id="btn-furniture" class="fab" title="展开 / 收起家具抽屉" aria-label="家具抽屉">
+    <span class="fab-ico">🛋️</span><span class="fab-txt">家具</span><em id="fab-badge">4</em>
+  </button>
+
+  <section id="build-dock" aria-label="家具抽屉">
     <div id="preview-bar" class="preview-bar">
-      <div class="preview-head">
-        <b>📊 本夜预估</b>
-        <small id="preview-hint">摆放 / 旋转 / 改用途会实时更新数值；绿=已生效，橙=放错房间不生效</small>
-      </div>
+      <button type="button" id="preview-summary" class="preview-summary">
+        <span id="preview-brief">🛏 510min · 生效 12/16</span>
+        <span id="preview-toggle-label" class="preview-more">详情 ▾</span>
+      </button>
       <div id="preview-chips" class="preview-chips"></div>
     </div>
     <div class="dock-row">
       <div id="dock-tabs" class="dock-tabs">
-        <button type="button" class="tab active" data-filter="all">全部 16</button>
+        <button type="button" class="tab active" data-filter="all">全部</button>
         <button type="button" class="tab" data-filter="inventory">库存 <span id="tab-inv-count">4</span></button>
         <button type="button" class="tab" data-filter="living">客厅</button>
         <button type="button" class="tab" data-filter="kitchen">厨房</button>
@@ -107,8 +117,8 @@
       <div class="pc-actions">
         <button type="button" id="btn-rot-left" class="btn btn-small">↺ 45°</button>
         <button type="button" id="btn-rot-right" class="btn btn-small">↻ 45°</button>
-        <button type="button" id="btn-confirm-place" class="btn btn-primary btn-small">✓ 确认摆放</button>
-        <button type="button" id="btn-stow" class="btn btn-small btn-ghost">📥 收回库存</button>
+        <button type="button" id="btn-confirm-place" class="btn btn-primary btn-small">✓ 确认</button>
+        <button type="button" id="btn-stow" class="btn btn-small btn-ghost">📥 收回</button>
         <button type="button" id="btn-cancel-place" class="btn btn-small btn-ghost">✕ 取消</button>
       </div>
     </div>
@@ -126,8 +136,8 @@
       <span id="ec-timer">01:10</span>
     </div>
     <div class="ec-title" id="ec-title">🐕 狗啃沙发！</div>
-    <div class="ec-sub" id="ec-sub">柴犬正在和沙发较劲…</div>
-    <div class="ec-tags" id="ec-tags"></div>
+    <div class="ec-sub hidden" id="ec-sub"></div>
+    <div class="ec-tags hidden" id="ec-tags"></div>
     <div class="ec-progress">
       <span id="ec-steps">还需要 2 个动作解决</span>
       <span class="pips" id="ec-pips"></span>
@@ -136,6 +146,8 @@
     <button type="button" id="btn-go" class="btn btn-primary btn-wide">🏃 前往处理</button>
   </aside>
 
+  <aside id="mood-panel" class="mood-panel hidden" aria-label="家庭成员心情"></aside>
+
   <section id="action-panel" class="panel hidden" role="dialog" aria-label="事件处置面板">
     <div class="panel-head">
       <div>
@@ -143,8 +155,8 @@
         <h2 id="panel-title">狗啃沙发！</h2>
       </div>
       <div class="panel-head-right">
-        <span id="panel-member" class="chip">🐕 狗 E50</span>
-        <button type="button" id="btn-leave" class="btn btn-ghost btn-small">离开（事件继续）</button>
+        <span id="panel-member" class="chip">🐕 狗</span>
+        <button type="button" id="btn-leave" class="btn btn-ghost btn-small">离开</button>
       </div>
     </div>
     <div class="panel-progress">
@@ -154,7 +166,21 @@
     </div>
     <div id="panel-mods" class="panel-mods"></div>
     <div id="action-grid" class="action-grid"></div>
-    <div class="panel-foot">玩家已到场 · 面板打开时计时暂停 · 消耗与收益已按当前阶段 / 生效家具实时计算；界面不显示隐藏判定</div>
+    <div class="panel-foot hidden">玩家已到场 · 面板打开时计时暂停</div>
+  </section>
+
+  <section id="sleep-modal" class="modal hidden" role="dialog" aria-label="睡觉安排">
+    <div class="modal-card sleep-card">
+      <div class="modal-head">
+        <div><div class="eyebrow">睡觉安排 · 开夜前设置</div><h2>今晚大家睡哪里？</h2></div>
+        <button type="button" id="btn-sleep-close" class="btn btn-ghost btn-small">✕ 关闭</button>
+      </div>
+      <div id="sleep-body" class="sleep-body"></div>
+      <div class="modal-foot">
+        <span id="sleep-summary"></span>
+        <button type="button" id="btn-sleep-auto" class="btn btn-small">自动分配</button>
+      </div>
+    </div>
   </section>
 
   <section id="room-modal" class="modal hidden" role="dialog" aria-label="房间用途">
@@ -182,7 +208,7 @@
       <div id="settle-stats" class="settle-stats"></div>
       <div class="settle-grid">
         <div class="settle-box"><h3>布局 → 数值生效回顾</h3><div id="settle-layout"></div></div>
-        <div class="settle-box"><h3>事件 B/A 对照（基础 Lv → 生效）</h3><div id="settle-events"></div></div>
+        <div class="settle-box"><h3>事件处理与解决奖励</h3><div id="settle-events"></div></div>
       </div>
       <div class="settle-actions">
         <button type="button" id="btn-redecorate" class="btn btn-primary">↩ 回到布置（保留布局）</button>
@@ -194,21 +220,22 @@
   <div id="help-modal" class="modal hidden" role="dialog" aria-label="验收路径">
     <div class="modal-card help-card">
       <div class="modal-head">
-        <div><div class="eyebrow">P2-B 3D 垂直切片 · 验收自检</div><h2>3 分钟验收路径</h2></div>
+        <div><div class="eyebrow">P2-B 3D 垂直切片 · 验收自检</div><h2>体验路径</h2></div>
         <button type="button" id="btn-help-close" class="btn btn-ghost btn-small">✕ 关闭</button>
       </div>
       <div class="help-body">
         <div class="help-steps">
-          <div class="help-step"><b>1 · 首次摆放（≤30 秒）</b><span>在下方家具栏点库存家具（助眠枕 / 洗碗机 / 小夜灯 / 台灯），点房间地板或「确认摆放」；看「本夜预估」瞬间变化并说出 1 条：如助眠枕进主卧 → 睡眠上限 510 → 540（+60）。</span></div>
-          <div class="help-step"><b>2 · 为数值改布局</b><span>点已摆家具可重新移动，↺/↻ 每次转 45°，可撤销 20 步；点「推荐布局」一键把 16 件摆到推荐位，对比预估变化；点「房间用途」可免费改 1 间房用途，效应与事件池同步变化。</span></div>
-          <div class="help-step"><b>3 · 夜班 5 件事件</b><span>开始夜班 → 狗啃沙发 → 离谱全家福（伪人态首版：冷绿光/扫描线/镜头推近/家具错位/难度脸，仅主角转头）→ 冰箱食材 → 老人起夜 → 孩子作业 → 天亮结算。点事件卡/气泡自动寻路到现场；选择动作时可见家具减耗与 H 加成。</span></div>
-          <div class="help-step"><b>4 · 伪人态与降级</b><span>右上角可切换「伪人强度：标准 / 柔和」；标准=强凝视+扫描线+镜头推近；柔和=保留假笑与轻微偏色。事件触发 hot 时与 music/hot 同源切换。</span></div>
+          <div class="help-step"><b>1 · 家具抽屉与拖动</b><span>点击左下角 🛋️ 家具图标展开 / 收起抽屉；点库存家具或已摆家具进入摆放，直接在地板或家具上按住拖动，↺/↻ 旋转，✓ 确认；再次点家具图标收起抽屉。</span></div>
+          <div class="help-step"><b>2 · 数值变化怎么看</b><span>HUD 只显示当前数值与进度条；点击（手机）或鼠标悬停（桌面）数值卡片，查看「基础 480 + 30（双人床）」等说明。本夜预估默认只显示摘要，点摘要展开详情。</span></div>
+          <div class="help-step"><b>3 · 睡觉安排</b><span>点顶部「🛏 睡觉安排」设置谁睡双人床 / 儿童床（可多人同床）。床位超员会变拥挤：成员初始心情下降，事件解决奖励打折（×0.75 / ×0.5）；夜班开始时所有人躺在自己的床位上。</span></div>
+          <div class="help-step"><b>4 · 夜班与自由移动</b><span>夜间点地板任意位置，主角自动寻路前往；在 ⋯ 设置里打开「WASD 移动」后电脑端可用 WASD 直接移动。手机下方 / 网页右侧显示家庭成员心情，出问题的成员会高亮；无成员的房屋事件会让对应房间发出诡异绿光，点击事件卡或直接走到现场处理。</span></div>
         </div>
         <div id="help-live" class="help-live"></div>
       </div>
     </div>
   </div>
 
+  <div id="info-popover" class="info-popover hidden" role="tooltip"></div>
   <div id="toast" class="toast hidden" role="status"></div>
   <div id="loading-cover" class="loading-cover">
     <div class="loader-face">🧸</div>

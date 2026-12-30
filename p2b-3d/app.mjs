@@ -64,6 +64,10 @@ const state = {
   H: 10, B: 90, S: 510, M: BASE_BUDGET, Mmax: BASE_BUDGET,
   members: { parent: { E: 50 }, child: { E: 50 }, elder: { E: 50 }, dog: { E: 50 } },
   dockFilter: 'all',
+  dockOpen: false,
+  wasd: false,
+  keys: {},
+  sleepPlan: { parent: 'bedDouble', child: 'childBed', elder: 'bedDouble' },
   placing: null, // { itemId, x, z, rot, valid, reason, originLayout, wasPlaced }
   roomModal: { open: false, room: 'living', pendingUse: 'living' },
   panelOpen: false,
@@ -118,6 +122,13 @@ moonDir.shadow.camera.near = 1; moonDir.shadow.camera.far = 24; moonDir.shadow.b
 scene.add(moonDir);
 const hotLightA = new THREE.PointLight(0xff3b3b, 0, 9, 2); hotLightA.position.set(1.0, 2.1, 2.0); scene.add(hotLightA);
 const hotLightB = new THREE.PointLight(0x7dffd6, 0, 10, 2); hotLightB.position.set(-2.2, 2.0, 1.4); scene.add(hotLightB);
+// 房屋事件：对应房间的诡异绿光
+const roomGlowLight = new THREE.PointLight(0x52ffae, 0, 8.5, 2); roomGlowLight.position.set(0, 1.2, 0); scene.add(roomGlowLight);
+const roomGlowPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ color: 0x4dffb0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
+);
+roomGlowPlane.rotation.x = -Math.PI / 2; roomGlowPlane.position.y = .045; roomGlowPlane.visible = false; scene.add(roomGlowPlane);
 
 /* ===== 静态房屋 ===== */
 const house = buildHouse(THREE);
@@ -154,8 +165,10 @@ function makeActor(id, name, model, opts) {
     id, name, root, parts: root.userData, isDog, x: 0, z: 1, yaw: .4,
     path: [], speed: opts.speed, onArrive: null, walkPhase: Math.random() * 6,
     gesture: 0, baseYaw: .4, eventAnim: false, faceFocus: null,
+    sleeping: false, sleepY: 0, sleepSpot: null,
     home: opts.home,
   };
+  root.rotation.order = 'YXZ';
   root.position.set(actor.x, 0, actor.z);
   root.rotation.y = actor.yaw;
   actors[id] = actor;
@@ -168,8 +181,17 @@ makeActor('dog', '柴犬', buildDog, { speed: 3.1, home: () => dogHomeSpot() });
 const parentActor = actors.parent;
 
 function faceDir(actor, tx, tz) { actor.yaw = Math.atan2(tx - actor.x, tz - actor.z); }
-function snapActor(actor, x, z) { actor.x = x; actor.z = z; actor.path = []; actor.root.position.set(x, 0, z); }
+function snapActor(actor, x, z) { actor.x = x; actor.z = z; actor.path = []; actor.root.position.set(x, 0, z); actor.root.position.y = 0; actor.root.rotation.x = 0; }
+function wakeActor(actor) {
+  if (!actor) return;
+  if (actor.sleeping) {
+    actor.sleeping = false; actor.root.rotation.x = 0; actor.root.position.y = 0;
+    const near = findNearbyWalkable(state.grid, actor.x, actor.z, [[0, 0]], 4);
+    snapActor(actor, near.x, near.z);
+  }
+}
 function moveActorTo(actor, tx, tz, cb) {
+  wakeActor(actor);
   const path = findGridPath(state.grid, actor.x, actor.z, tx, tz);
   actor.onArrive = cb || null;
   if (!path || path.length <= 1) {
@@ -211,7 +233,8 @@ function layoutModelSpot(itemId, roomId) {
 function placeActorsHome(snap = true) {
   for (const id of Object.keys(actors)) {
     const a = actors[id];
-    a.eventAnim = false; a.faceFocus = null;
+    a.eventAnim = false; a.faceFocus = null; a.sleeping = false; a.sleepSpot = null;
+    a.root.rotation.x = 0; a.root.position.y = 0; a.root.rotation.order = 'YXZ';
     if (snap) {
       const h = a.home();
       const y = a.baseYaw;
@@ -222,18 +245,125 @@ function placeActorsHome(snap = true) {
   }
 }
 
+/* ===== 睡觉安排 & 床位拥挤度 ===== */
+const HUMAN_IDS = ['parent', 'child', 'elder'];
+const SLEEP_BEDS = {
+  bedDouble: { name: '双人床', cap: 2, y: .61, zFeet: .92, spread: .42 },
+  childBed: { name: '儿童床', cap: 1, y: .57, zFeet: .62, spread: .25 },
+};
+function computeSleepInfo() {
+  const placedBeds = ['bedDouble', 'childBed'].filter(id => state.layout[id] && state.layout[id].placed);
+  const groups = { bedDouble: [], childBed: [], floor: [] };
+  const memberInfo = {};
+  for (const id of HUMAN_IDS) {
+    let want = state.sleepPlan[id] || 'bedDouble';
+    let bed = want;
+    if (!placedBeds.includes(bed)) bed = placedBeds[0] || 'floor';
+    groups[bed].push(id);
+    memberInfo[id] = { wanted: want, bedId: bed };
+  }
+  for (const bedId of ['bedDouble', 'childBed', 'floor']) {
+    const arr = groups[bedId];
+    const cap = bedId === 'floor' ? 2 : SLEEP_BEDS[bedId].cap;
+    const overload = Math.max(0, arr.length - cap);
+    const tier = Math.min(2, overload);
+    const mult = [1, .75, .5][tier];
+    const startPenalty = [0, 15, 25][tier];
+    const label = tier === 0 ? '舒适' : tier === 1 ? '拥挤' : '太挤';
+    arr.forEach((id, i) => {
+      memberInfo[id] = { ...memberInfo[id], index: i, count: arr.length, cap, overload, tier, mult, startPenalty, label, isFloor: bedId === 'floor' };
+    });
+  }
+  memberInfo.dog = { bedId: 'dogbed', label: '舒适', mult: 1, startPenalty: 0, tier: 0, count: 1, cap: 1, isFloor: false };
+  return { groups, memberInfo, placedBeds };
+}
+function sleepSpotFor(id, info) {
+  if (!HUMAN_IDS.includes(id)) return null;
+  const mi = info.memberInfo[id];
+  if (!mi || mi.isFloor) {
+    const idx = HUMAN_IDS.indexOf(id);
+    return { x: -2.9 + idx * .75, z: .75, yaw: 0, y: .02, floor: true };
+  }
+  const bed = state.layout[mi.bedId];
+  if (!bed) return { x: -2.9 + HUMAN_IDS.indexOf(id) * .75, z: .75, yaw: 0, y: .02, floor: true };
+  const cfg = SLEEP_BEDS[mi.bedId];
+  let xs = [0];
+  if (mi.count === 2) xs = [-cfg.spread, cfg.spread];
+  else if (mi.count >= 3) xs = [-cfg.spread, 0, cfg.spread];
+  const lx = xs[Math.min(mi.index, xs.length - 1)];
+  const bedYaw = -(bed.rot || 0) * Math.PI / 180;
+  const v = new THREE.Vector3(lx, 0, cfg.zFeet).applyAxisAngle(new THREE.Vector3(0, 1, 0), bedYaw);
+  return { x: bed.x + v.x, z: bed.z + v.z, yaw: bedYaw, y: cfg.y, floor: false, bedId: mi.bedId, rot: bed.rot || 0 };
+}
+function putHumansToSleep() {
+  const info = computeSleepInfo();
+  for (const id of HUMAN_IDS) {
+    const a = actors[id];
+    const sp = sleepSpotFor(id, info);
+    if (!a || !sp) continue;
+    a.path = []; a.onArrive = null; a.eventAnim = false; a.faceFocus = null;
+    a.x = sp.x; a.z = sp.z; a.yaw = sp.yaw; a.sleepY = sp.y; a.sleepSpot = sp;
+    a.sleeping = !sp.floor;
+    if (sp.floor) { snapActor(a, sp.x, sp.z); a.yaw = sp.yaw; a.root.rotation.y = sp.yaw; continue; }
+    a.root.position.set(sp.x, sp.y, sp.z);
+    a.root.rotation.order = 'YXZ';
+    a.root.rotation.set(-Math.PI / 2, sp.yaw, 0);
+  }
+}
+function resolutionBonusFor(memberId) {
+  if (state.phase !== 'night') return { h: 5, e: 8, mult: 1, label: '舒适' };
+  const info = computeSleepInfo();
+  const mi = info.memberInfo[memberId] || { mult: 1, label: '舒适' };
+  return { h: Math.max(1, Math.round(5 * mi.mult)), e: Math.max(1, Math.round(8 * mi.mult)), mult: mi.mult, label: mi.label, tier: mi.tier || 0 };
+}
+
 /* ===== 相机控制（不依赖 OrbitControls） ===== */
 let drag = null;
+function hitFurnitureAt(e) {
+  setRayFromEvent(e);
+  const hits = raycaster.intersectObjects(Object.values(furnitureMeshes).filter(m => m.visible), true);
+  for (const h of hits) {
+    let o = h.object;
+    while (o) {
+      if (o.userData && o.userData.itemId) return o.userData.itemId;
+      o = o.parent;
+    }
+  }
+  return null;
+}
 function setupCameraControls() {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
-    drag = { btn: e.button, shift: e.shiftKey, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0, t: performance.now() };
+    hideTip();
+    drag = { btn: e.button, shift: e.shiftKey, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0, t: performance.now(), mode: null };
+    if (e.button === 0 && state.phase === 'layout' && !state.roomModal.open && !state.panelOpen) {
+      if (state.placing) {
+        drag.mode = 'ghost';
+        const fp = floorPointFromEvent(e);
+        if (fp) tryMoveGhost(fp.x, fp.z, true);
+      } else {
+        const fid = hitFurnitureAt(e);
+        if (fid) {
+          startPlacement(fid, { fresh: false });
+          drag.mode = 'ghost';
+          const fp = floorPointFromEvent(e);
+          if (fp) tryMoveGhost(fp.x, fp.z, true);
+        }
+      }
+    }
     canvas.setPointerCapture?.(e.pointerId);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+    if (drag.mode === 'ghost') {
+      if (state.placing && drag.moved > 2) {
+        const fp = floorPointFromEvent(e);
+        if (fp) tryMoveGhost(fp.x, fp.z, true);
+      }
+      return;
+    }
     if (drag.btn === 2 || drag.shift || drag.btn === 1) {
       if (state.placing) return;
       // 平移
@@ -248,8 +378,14 @@ function setupCameraControls() {
   });
   const endDrag = (e) => {
     if (!drag) return;
-    const moved = drag.moved, dur = performance.now() - drag.t;
-    const d = drag; drag = null;
+    const d = drag;
+    const moved = d.moved, dur = performance.now() - d.t;
+    drag = null;
+    if (d.mode === 'ghost') {
+      // 拖动结束：保留预览位置，等待「确认 / 旋转 / 取消」
+      if (state.placing && moved > 2) { const fp = floorPointFromEvent(e); if (fp) tryMoveGhost(fp.x, fp.z, true); }
+      return;
+    }
     if (moved < 7 && dur < 650 && e.button === 0) handleClickCanvas(e);
   };
   canvas.addEventListener('pointerup', endDrag);
@@ -283,15 +419,29 @@ function handleClickCanvas(e) {
     return;
   }
   if (state.phase === 'layout') {
-    // 点已摆家具进入移动
-    setRayFromEvent(e);
-    const hits = raycaster.intersectObjects(Object.values(furnitureMeshes).filter(m => m.visible), true);
-    for (const h of hits) {
-      let o = h.object, id = null;
-      while (o) { if (o.userData && o.userData.itemId) { id = o.userData.itemId; break; } o = o.parent; }
-      if (id) { startPlacement(id, { fresh: false }); return; }
-    }
+    // 点已摆家具进入移动（pointerdown 已优先处理，这里作兜底）
+    const id = hitFurnitureAt(e);
+    if (id) { startPlacement(id, { fresh: false }); return; }
   }
+  if (state.phase === 'night' && !state.panelOpen) {
+    if (state.active && state.active.pendingInteract) return;
+    movePlayerByClick(fp.x, fp.z);
+  }
+}
+function movePlayerByClick(wx, wz) {
+  if (state.phase !== 'night' || state.panelOpen) return;
+  if (state.active && state.active.pendingInteract) return;
+  wakeActor(parentActor);
+  parentActor.onArrive = null; parentActor.eventAnim = false; parentActor.faceFocus = null; parentActor.gesture = 0;
+  const near = findNearbyWalkable(state.grid, wx, wz, [[0, 0]], 3);
+  moveActorTo(parentActor, near.x, near.z, () => {
+    const ev = state.active;
+    if (ev && !state.panelOpen && state.phase === 'night' && !ev.pendingInteract) {
+      const d = Math.hypot(parentActor.x - ev.ringPos.x, parentActor.z - ev.ringPos.z);
+      if (d <= 1.05) openActionPanel();
+    }
+  });
+  sfx('click');
 }
 function resetCameraHome(snap = false) {
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
@@ -403,6 +553,7 @@ function disposeGhost() {
 }
 function startPlacement(itemId, { fresh = true } = {}) {
   if (state.phase !== 'layout') return;
+  if (!state.dockOpen) openDock();
   if (state.roomModal.open) { closeRoomModal(); updateHUD(); }
   const def = FURNITURE_BY_ID[itemId];
   if (!def) return;
@@ -425,9 +576,10 @@ function startPlacement(itemId, { fresh = true } = {}) {
   }
   const originLayout = cloneLayout(state.layout);
   const originWasPlaced = wasPlaced;
+  const baseEffects = evaluateLayout(originLayout, state.roomUses);
   // 从当前有效布局中移除该件（避免自碰撞 / 便于比较）
   state.layout[itemId] = { placed: false, x: -9, z: -9, rot: 0 };
-  state.placing = { itemId, x: snapCoord(x), z: snapCoord(z), rot: normDeg(rot), valid: false, reason: '', originLayout, originWasPlaced };
+  state.placing = { itemId, x: snapCoord(x), z: snapCoord(z), rot: normDeg(rot), valid: false, reason: '', originLayout, originWasPlaced, baseEffects };
   if (!originWasPlaced) state.stats.layoutEdits = state.stats.layoutEdits; // count on confirm only
   updateGhostValidity();
   buildGhost();
@@ -501,17 +653,19 @@ function updateGhostVisual() {
   const pcName = $('pc-item-name');
   if (pcName) pcName.textContent = `${def.icon} ${def.name} · ${pl.x.toFixed(1)}, ${pl.z.toFixed(1)} · ${pl.rot}°`;
 }
-function tryMoveGhost(wx, wz) {
+function tryMoveGhost(wx, wz, silent = false) {
   const pl = state.placing; if (!pl) return;
-  pl.x = clamp(snapCoord(wx), -5.4, 5.4);
-  pl.z = clamp(snapCoord(wz), -3.0, 3.0);
+  const nx = clamp(snapCoord(wx), -5.4, 5.4);
+  const nz = clamp(snapCoord(wz), -3.0, 3.0);
+  if (nx === pl.x && nz === pl.z) return;
+  pl.x = nx; pl.z = nz;
   updateGhostValidity();
   updateGhostVisual();
   updatePlacementUI();
   renderPreview();
   updateHUD();
   projectLabels();
-  sfx('click');
+  if (!silent) sfx('click');
 }
 function rotateGhost(dir) {
   const pl = state.placing; if (!pl) return;
@@ -663,8 +817,133 @@ function updateMuteBtn() {
   const b = $('btn-mute'); if (!b) return;
   let muted = false;
   try { muted = !!(window.AudioDirector && window.AudioDirector.isMuted && window.AudioDirector.isMuted()); } catch (e) { /* ignore */ }
-  b.textContent = muted ? '🔇' : '🔊';
+  b.textContent = muted ? '🔇 音乐静音' : '🔊 音乐开启';
   b.title = muted ? '音乐已静音（点击恢复）' : '音乐开启（点击静音）';
+}
+
+/* ================= 提示气泡（点击 / 悬停才显示说明） ================= */
+let tipAnchor = null;
+function positionTip(anchor) {
+  const tip = $('info-popover'); if (!tip || !anchor) return;
+  const r = anchor.getBoundingClientRect();
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let left = clamp(r.left + r.width / 2 - tw / 2, 8, Math.max(8, window.innerWidth - tw - 8));
+  let top = r.bottom + 6;
+  if (top + th > window.innerHeight - 8) top = Math.max(8, r.top - th - 6);
+  tip.style.left = `${left}px`; tip.style.top = `${top}px`;
+}
+function showTipFor(anchor) {
+  const tip = $('info-popover'); if (!tip || !anchor || !anchor.dataset.tip) return;
+  tip.innerHTML = anchor.dataset.tip;
+  tip.classList.remove('hidden');
+  tipAnchor = anchor;
+  positionTip(anchor);
+}
+function hideTip() {
+  const tip = $('info-popover'); if (!tip) return;
+  tip.classList.add('hidden');
+  tipAnchor = null;
+}
+function closeMoreMenu() { $('more-menu')?.classList.add('hidden'); }
+function toggleMoreMenu() {
+  const m = $('more-menu'); if (!m) return;
+  const willOpen = m.classList.contains('hidden');
+  if (willOpen) { hideTip(); m.classList.remove('hidden'); } else m.classList.add('hidden');
+}
+function initTips() {
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch') return;
+    const a = e.target.closest && e.target.closest('[data-tip]');
+    if (a) showTipFor(a);
+  });
+  document.addEventListener('pointerout', (e) => {
+    if (e.pointerType === 'touch' || !tipAnchor) return;
+    const a = e.target.closest && e.target.closest('[data-tip]');
+    if (a === tipAnchor) {
+      const to = e.relatedTarget;
+      if (!(to && tipAnchor.contains(to))) hideTip();
+    }
+  });
+  document.addEventListener('click', (e) => {
+    // 桌面鼠标由 hover 负责；触摸设备（无 hover）点击切换说明气泡
+    if (window.matchMedia('(hover: hover)').matches) return;
+    const a = e.target.closest && e.target.closest('.stat[data-tip], .member-card[data-tip]');
+    if (a) {
+      e.stopPropagation();
+      if (tipAnchor === a) hideTip(); else showTipFor(a);
+    } else if (tipAnchor && !(e.target.closest && e.target.closest('#info-popover'))) hideTip();
+  });
+  document.addEventListener('focusin', (e) => {
+    const a = e.target.closest && e.target.closest('.stat[data-tip]');
+    if (a && window.matchMedia('(hover:hover)').matches) showTipFor(a);
+  });
+  window.addEventListener('resize', hideTip);
+  window.addEventListener('scroll', hideTip, true);
+}
+
+/* ================= 家庭成员心情面板（手机下方 / 网页右侧） ================= */
+const MOOD_STATE_LABEL = { easy: '平静', normal: '疑惑', hard: '委屈', harder: '炸毛', insane: '冷战', demon: '暴走' };
+function updateMoodPanel() {
+  const panel = $('mood-panel'); if (!panel) return;
+  const show = state.phase === 'night';
+  panel.classList.toggle('hidden', !show);
+  if (!show) return;
+  const ev = state.active;
+  const houseEv = !!(ev && !ev.def.actor);
+  const sleepInfo = computeSleepInfo();
+  let html = '';
+  for (const id of ['parent', 'child', 'elder', 'dog']) {
+    const m = state.members[id] || { E: 50 };
+    const fk = faceKeyForE(m.E);
+    const st = MOOD_STATE_LABEL[fk] || '平静';
+    const alert = !!(ev && !houseEv && ev.def.member === id);
+    const low = m.E < 39;
+    const tip = `${MEMBER_SHORT[id]}：${st}（E ${Math.round(m.E)}）${id !== 'dog' && sleepInfo.memberInfo[id] ? `<br>床位：${sleepInfo.memberInfo[id].label}` : ''}${alert ? '<br>当前事件与该成员有关' : ''}`;
+    html += `<div class="member-card${alert ? ' alert' : ''}${low ? ' low' : ''}" data-tip="${tip.replace(/"/g, '&quot;')}">${alert ? '<span class="mc-flag">❗</span>' : ''}<span class="mc-face">${faceSVGByKey(fk)}</span><span class="mc-info"><span class="mc-name">${MEMBER_SHORT[id]}</span><span class="mc-state">${alert ? '需要处理' : st}</span></span></div>`;
+  }
+  panel.innerHTML = html;
+}
+
+/* ================= 睡觉安排弹窗 ================= */
+function openSleepModal() {
+  if (state.phase !== 'layout') return;
+  if (state.placing) cancelPlacement(true);
+  closeMoreMenu();
+  hideTip();
+  $('sleep-modal').classList.remove('hidden');
+  renderSleepModal();
+  sfx('click');
+}
+function closeSleepModal() { $('sleep-modal').classList.add('hidden'); }
+function renderSleepModal() {
+  const info = computeSleepInfo();
+  const counts = { bedDouble: info.groups.bedDouble.length, childBed: info.groups.childBed.length };
+  let html = `<div class="sleep-note">夜班开始时所有人躺在自己的床上（柴犬睡客厅）。超员会变拥挤：该成员初始心情 −15 / −25，事件解决奖励 ×0.75 / ×0.5。</div>`;
+  html += HUMAN_IDS.map((id) => {
+    const mi = info.memberInfo[id];
+    const chosen = state.sleepPlan[id];
+    const fk = faceKeyForE(50 - mi.startPenalty);
+    const stateTxt = mi.tier ? `${mi.label} · 初始心情 −${mi.startPenalty} · 解决奖励 ×${mi.mult}` : '舒适 · 心情与解决奖励正常';
+    const btn = (bid, label) => {
+      const dis = !info.placedBeds.includes(bid);
+      return `<button type="button" class="sm-btn${chosen === bid ? ' active' : ''}" data-sleep-member="${id}" data-sleep-bed="${bid}" ${dis ? 'disabled' : ''}>${USES.master.icon} ${label} ${counts[bid]}/${SLEEP_BEDS[bid].cap}</button>`;
+    };
+    const where = mi.isFloor ? '当前无可用床，只能睡地板' : `当前睡「${SLEEP_BEDS[mi.bedId].name}」${chosen !== mi.bedId ? '（原选床未摆放，已自动转移）' : ''}`;
+    return `<div class="sleep-member" style="min-width:0"><div class="sm-top"><span class="sm-face">${faceSVGByKey(fk)}</span>${MEMBER_SHORT[id]}<span style="margin-left:auto;font-size:10px;color:${mi.tier ? '#ffb3b3' : '#9df5c4'}">${stateTxt}</span></div><div class="sm-state">${where}</div><div class="sm-choice">${btn('bedDouble', '双人床')}${btn('childBed', '儿童床')}</div></div>`;
+  }).join('');
+  $('sleep-body').innerHTML = html;
+  const crowded = HUMAN_IDS.filter(id => info.memberInfo[id].tier > 0).length;
+  $('sleep-summary').textContent = crowded ? `⚠ ${crowded} 人床位拥挤：开局心情下降、解决奖励打折` : '✓ 今晚床位舒适';
+}
+function autoSleepPlan() {
+  state.sleepPlan = { parent: 'bedDouble', child: 'childBed', elder: 'bedDouble' };
+  renderSleepModal(); updateHUD(); renderPreview(); sfx('click');
+}
+function setSleepPlan(memberId, bedId) {
+  if (!HUMAN_IDS.includes(memberId) || !['bedDouble', 'childBed'].includes(bedId)) return;
+  if (!state.layout[bedId]?.placed) return;
+  state.sleepPlan[memberId] = bedId;
+  renderSleepModal(); updateHUD(); renderPreview(); sfx('click');
 }
 
 /* ================= HUD / 状态条 ================= */
@@ -674,87 +953,86 @@ function hBonusesText(eff) {
   for (const [tag, v] of Object.entries(eff.hBonus || {})) if (v) parts.push(`${TAG_NAMES[tag] || tag} +${v}（${(eff.hBonusSource[tag] || []).join('/')}）`);
   return parts;
 }
+const MEMBER_SHORT = { parent: '你', child: '孩子', elder: '奶奶', dog: '狗' };
 function updateHUD() {
+  if (!state.effects) return;
   const layoutPhase = state.phase === 'layout';
   const eff = layoutPhase && (state.placing || state.roomModal.open) ? previewEffects() : (state.effects || evaluateLayout(state.layout, state.roomUses));
   const sMax = eff.smax;
-  // H
-  $('val-h').textContent = signed(Math.round(state.H));
+  const H = Math.round(state.H);
+  $('val-h').textContent = signed(H);
   $('bar-h').style.width = `${clamp((state.H + 100) / 200 * 100, 0, 100)}%`;
   const hb = hBonusesText(eff);
-  $('note-h').textContent = hb.length ? `正向加成：${hb.slice(0, 1).join('')}${hb.length > 1 ? ` 等 ${hb.length} 项` : ''}` : 'H −100 ~ +100 · 无家具加成';
-  // S
   const sVal = layoutPhase ? sMax : Math.max(0, Math.round(state.S));
   $('val-s').textContent = fmtS(sVal);
   $('den-s').textContent = `/${sMax}`;
   $('bar-s').style.width = `${clamp(sVal / Math.max(1, sMax) * 100, 0, 100)}%`;
-  $('note-s').textContent = layoutPhase
-    ? (eff.smaxBonus ? `基础 480 + ${eff.smaxBonus}（${eff.smaxSource}）` : '基础 480 · 库存助眠枕可 +60')
-    : `本夜已睡 ${Math.max(0, sMax - sVal)} / ${sMax} min`;
-  // B
   const B = Math.round(state.B);
   $('val-b').textContent = B;
   $('bar-b').style.width = `${clamp(B / 150 * 100, 0, 100)}%`;
-  $('note-b').textContent = B >= 150 ? '💥 爆炸！住院重开红线' : B >= 130 ? '三档（130–150）危险！' : B >= 110 ? '二档（110–130）· 注意' : `一档（≤110）· 正常 80–120`;
   const sb = $('stat-b');
   sb.classList.toggle('warn', B >= 110 && B < 130);
   sb.classList.toggle('dead', B >= 130);
-  // M
   const Mmax = state.Mmax || BASE_BUDGET;
   const Mv = layoutPhase ? Mmax : Math.max(0, Math.round(state.M));
   $('val-m').textContent = Mv;
   $('den-m').textContent = `/${Mmax}`;
   $('bar-m').style.width = `${clamp(Mv / Mmax * 100, 0, 100)}%`;
-  $('note-m').textContent = layoutPhase ? `本夜预算 ¥${Mmax} · 起始` : `已花 ¥${Mmax - Mv}`;
   $('stat-m').classList.toggle('warn', !layoutPhase && Mv <= 20);
-  // stats counts
+  // 说明默认不显示：点击（手机）/ 悬停（桌面）数值卡才出现
+  const sleepInfo = computeSleepInfo();
+  const sleepLine = HUMAN_IDS.map(id => `${MEMBER_SHORT[id]}·${sleepInfo.memberInfo[id].label}`).join(' ');
+  $('stat-h').dataset.tip = `<b>家庭和谐 H：${signed(H)}</b>（−100 ~ +100，权重 40%）${hb.length ? `<br>正向加成：${hb.join('；')}` : '<br>暂无家具正向加成'}`;
+  $('stat-s').dataset.tip = layoutPhase
+    ? `<b>睡眠上限：${sMax}min</b><br>基础 480min${eff.smaxBonus ? ` + ${eff.smaxBonus}min（${eff.smaxSource}）` : '（无加成）'}<br>床位：${sleepLine}`
+    : `<b>睡眠：${sVal} / ${sMax}min</b><br>本夜已消耗 ${Math.max(0, sMax - sVal)}min<br>床位：${sleepLine}`;
+  $('stat-b').dataset.tip = `<b>家长血压：${B} / 150</b><br>正常 80–120；一档 ≤110 / 二档 110–130 / 三档 130–150<br>≥150 血压爆炸住院重开（唯一红线）`;
+  $('stat-m').dataset.tip = `<b>家庭预算：¥${Mv} / ¥${Mmax}</b><br>${layoutPhase ? '开夜前不消耗预算' : `本夜已花 ¥${Mmax - Mv}`}`;
+  // 计数（仅用于抽屉角标与验收信息）
   const items = Object.values(eff.items);
   const stock = items.filter(i => !i.placed).length;
   const active = items.filter(i => i.active).length;
-  const placedWrong = items.filter(i => i.placed && !i.active).length;
+  const wrong = items.filter(i => i.placed && !i.active).length;
+  $('chip-layout').textContent = `生效 ${active}/16 · 库存 ${stock}` + (wrong ? ` · 放错 ${wrong}` : '');
   const usesForChip = layoutPhase && state.roomModal.open ? livePreviewUses() : state.roomUses;
   const queue = state.phase === 'night' && state.night ? state.night.queue : queueFor(usesForChip, eff);
-  $('chip-layout').textContent = `生效 ${active}/16 · 库存 ${stock}` + (placedWrong ? ` · 放错 ${placedWrong}` : '');
-  $('chip-layout').classList.toggle('good', active >= 9 && placedWrong === 0);
-  $('chip-layout').classList.toggle('bad', placedWrong > 0);
   const totalEv = queue.length || 5;
-  let doneEv = 0, processedEv = 0;
+  let processedEv = 0;
   if (state.phase === 'night' && state.night) {
     processedEv = state.night.resolvedCount;
     $('chip-events').textContent = `本夜事件 ${processedEv}/${totalEv} 已处理`;
   } else if (state.phase === 'settle' && state.settle) {
     $('chip-events').textContent = `本夜事件 ${state.settle.records.length} 件已结算`;
-  } else {
-    const titles = queue.map(q => `${q.def.icon}${q.def.title} Lv${q.info.lv}`).join(' · ');
-    $('chip-events').textContent = `本夜事件 ${totalEv} 件：${titles}`;
-    $('chip-events').title = titles;
-  }
+  } else $('chip-events').textContent = `本夜事件 ${totalEv} 件`;
   const hotChip = $('chip-hot');
   hotChip.classList.toggle('hidden', !state.hot);
-  hotChip.textContent = state.hot ? `高压 · 伪人态（${state.threatReason || '威胁'}）` : '高压 · 伪人态';
-  // phase
-  if (layoutPhase) $('chip-phase').textContent = `布置阶段 · 22:00 · 免费改用途 ${state.useChangeLeft} 次`;
-  else if (state.phase === 'night') $('chip-phase').textContent = `夜班进行中 · 第 ${state.nightNo} 夜 · 已处理 ${processedEv}/${totalEv}`;
-  else $('chip-phase').textContent = `天亮结算 · 第 ${state.nightNo} 夜`;
-  // buttons
+  hotChip.textContent = state.hot ? `高压 · ${state.threatReason || '伪人态'}` : '高压 · 伪人态';
+  if (layoutPhase) $('chip-phase').textContent = '布置阶段 · 22:00';
+  else if (state.phase === 'night') $('chip-phase').textContent = `第 ${state.nightNo} 夜 · 已处理 ${processedEv}/${totalEv}`;
+  else $('chip-phase').textContent = `第 ${state.nightNo} 夜 · 天亮结算`;
+  // 按钮
   const bStart = $('btn-start');
   bStart.disabled = state.phase !== 'layout';
-  bStart.textContent = state.phase === 'layout' ? '🌙 开始夜班' : state.phase === 'night' ? '🌙 夜班进行中…' : '☀️ 已天亮';
-  $('btn-rooms').disabled = state.phase !== 'layout';
-  $('btn-recommend').disabled = state.phase !== 'layout';
+  bStart.textContent = state.phase === 'layout' ? '🌙 开始夜班' : state.phase === 'night' ? '夜班中…' : '已天亮';
+  for (const id of ['btn-sleep', 'btn-rooms', 'btn-recommend']) { const el = $(id); if (el) el.disabled = state.phase !== 'layout'; }
   $('btn-undo').disabled = state.phase !== 'layout' || !state.undoStack.length;
-  $('btn-undo').textContent = `↶ 撤销${state.undoStack.length ? ` (${state.undoStack.length})` : ''}`;
+  $('btn-undo').textContent = `↶${state.undoStack.length ? ` ${state.undoStack.length}` : ''}`;
+  $('btn-undo').title = `撤销（${state.undoStack.length}/20）`;
   $('btn-soft').textContent = `伪人强度：${state.uncanny === 'standard' ? '标准' : '柔和'}`;
-  $('top-title').textContent = state.phase === 'layout' ? 'H1 一居 · 5 室布置' : state.phase === 'night' ? `H1 一居 · 夜班 · 第 ${state.nightNo} 夜` : 'H1 一居 · 天亮结算';
+  const bWasd = $('btn-wasd'); if (bWasd) bWasd.textContent = `⌨️ WASD 移动：${state.wasd ? '开' : '关'}`;
+  $('top-title').textContent = state.phase === 'layout' ? 'H1 一居' : state.phase === 'night' ? `第 ${state.nightNo} 夜` : '天亮结算';
   document.body.dataset.phase = state.phase === 'night' ? 'night' : state.phase === 'settle' ? 'settle' : 'layout';
   document.body.dataset.hot = state.hot ? 'true' : 'false';
+  const fab = $('fab-badge'); if (fab) fab.textContent = stock;
   updateMuteBtn();
+  updateMoodPanel();
 }
 
 /* ================= 布置面板 UI ================= */
 function countFit(filter) {
   if (filter === 'all') return FURNITURE.length;
-  if (filter === 'inventory') return FURNITURE.filter(f => !state.layout[f.id].placed).length;
+  const placingId = state.placing ? state.placing.itemId : null;
+  if (filter === 'inventory') return FURNITURE.filter(f => !state.layout[f.id].placed && f.id !== placingId).length;
   return FURNITURE.filter(f => f.fit.includes(filter)).length;
 }
 function renderDockTabs() {
@@ -770,9 +1048,10 @@ function renderDockTabs() {
 function renderItemList() {
   const list = $('item-list'); if (!list) return;
   const f = state.dockFilter;
+  const placingId = state.placing ? state.placing.itemId : null;
   const defs = FURNITURE.filter((def) => {
     if (f === 'all') return true;
-    if (f === 'inventory') return !state.layout[def.id].placed;
+    if (f === 'inventory') return !state.layout[def.id].placed && def.id !== placingId;
     return def.fit.includes(f);
   });
   const eff = state.effects || evaluateLayout(state.layout, state.roomUses);
@@ -786,12 +1065,8 @@ function renderItemList() {
     }
     const selected = state.placing && state.placing.itemId === def.id;
     const cls = `item-card${p.placed ? (info.active ? ' placed-ok' : ' placed-warn') : ''}${selected ? ' selected' : ''}`;
-    const effectLine = p.placed && !info.active
-      ? `<span class="warn">⚠ ${info.reason || '放错房间不生效'}</span><br>${def.effectText}`
-      : def.effectText;
     return `<button type="button" class="${cls}" data-item="${def.id}" title="${p.placed ? '点击重新摆放 / 旋转' : '点击选择后在地板或预览位置摆放'}">
-      <div class="ic-top"><span class="ic-icon">${def.icon}</span><div><span class="ic-name">${def.name}</span><span class="ic-sub">${def.pid} · 适配 ${def.fit.map(x => USES[x].name).join(' / ')}</span></div><span class="ic-state ${stateCls}">${stateText}</span></div>
-      <div class="ic-effect">${effectLine}</div>
+      <div class="ic-top"><span class="ic-icon">${def.icon}</span><div><span class="ic-name">${def.name}</span></div><span class="ic-state ${stateCls}">${stateText}</span></div>
     </button>`;
   }).join('') || '<div class="panel-tip" style="padding:12px">该分类下没有家具</div>';
 }
@@ -805,6 +1080,7 @@ function updatePlacementUI() {
   }
   const selId = state.placing ? state.placing.itemId : null;
   $('item-list')?.querySelectorAll('.item-card').forEach((c) => c.classList.toggle('selected', c.dataset.item === selId));
+  if (state.dockOpen) updateDockMetrics();
 }
 function renderPreview() {
   const pe = previewEffects();
@@ -840,16 +1116,28 @@ function renderPreview() {
   const html = chips.map(c => `<span class="preview-chip ${c.cls}${prev[c.key] !== undefined && prev[c.key] !== c.html ? ' changed' : ''}" data-pkey="${c.key}">${c.html}</span>`).join('');
   $('preview-chips').innerHTML = html;
   state.prevPreview = keyVal;
-  const hint = $('preview-hint');
+
+  const base = state.placing ? (state.placing.baseEffects || state.effects) : state.effects;
+  const baseActive = base ? Object.values(base.items).filter(i => i.active).length : activeCount;
+  const stockCount = Object.values(effItems).filter(i => !i.placed).length;
+  let brief = `🛏 ${pe.smax}min`;
+  if (base && base.smax !== pe.smax) brief = `🛏 ${base.smax} → ${pe.smax}min`;
   if (state.roomModal.open) {
     const rm = state.roomModal;
-    hint.innerHTML = `预览中：把「${ROOM_BY_ID[rm.room].name}」改为「${USES[rm.pendingUse].name}」<b>（尚未生效）</b>`;
-  } else if (state.placing) {
-    const pl = state.placing;
-    hint.innerHTML = pl.valid ? `正在摆放「${FURNITURE_BY_ID[pl.itemId].name}」· 点地板移动 · ↺/↻ 旋转 45° · 预览实时更新` : `<span style="color:#ffadad">当前位置不可放置：${pl.reason || '换一处位置'}</span>`;
+    brief += ` · ${USES[rm.pendingUse].name} ${baseActive}→${activeCount}`;
+  } else if (baseActive !== activeCount) {
+    brief += ` · 生效 ${baseActive}→${activeCount}/16`;
   } else {
-    hint.innerHTML = '摆放 / 旋转 / 改用途会实时更新数值；绿=已生效，橙=放错房间不生效';
+    brief += ` · 生效 ${activeCount}/16`;
   }
+  if (wrongCount > 0) brief += ` · ⚠${wrongCount}`;
+  if (state.placing) {
+    const pl = state.placing;
+    brief += pl.valid ? ` · 摆放中：${FURNITURE_BY_ID[pl.itemId].name}` : ` · 不可放置`;
+  }
+  $('preview-brief').textContent = brief;
+  $('preview-summary').dataset.tip = chips.map(c => c.html).join('<br>');
+  if (state.dockOpen) updateDockMetrics();
 }
 
 /* ================= 房间用途弹窗 ================= */
@@ -963,59 +1251,27 @@ function initWorldLabels() {
     rc.appendChild(b);
     roomChipEls[room.id] = b;
   }
-  const ab = $('actor-badges');
-  ab.innerHTML = '';
-  const badgeDefs = [
-    { id: 'parent', face: false }, { id: 'child', face: true }, { id: 'elder', face: true }, { id: 'dog', face: true },
-  ];
-  for (const bd of badgeDefs) {
-    const el = document.createElement('div');
-    el.className = `actor-badge${bd.face ? '' : ' parent'}`; el.dataset.actor = bd.id;
-    ab.appendChild(el);
-    actorBadges[bd.id] = el;
-  }
   $('event-bubble').addEventListener('click', (e) => { e.stopPropagation(); goToEvent(); });
 }
 function renderRoomChipsStatic() {
-  const eff = state.effects || evaluateLayout(state.layout, state.roomUses);
+  const ev = state.active;
+  const houseEv = !!(ev && !ev.def.actor);
   for (const room of ROOMS) {
     const el = roomChipEls[room.id]; if (!el) continue;
     const use = USES[state.roomUses[room.id]];
-    let placedCnt = 0, activeCnt = 0;
-    for (const def of FURNITURE) {
-      const p = state.layout[def.id];
-      if (p.placed && p.x >= room.x0 && p.x <= room.x1 && p.z >= room.z0 && p.z <= room.z1) {
-        placedCnt++;
-        if (eff.items[def.id].active) activeCnt++;
-      }
-    }
-    const activeEv = state.active && state.active.roomId === room.id ? state.active : null;
+    const activeEv = ev && ev.roomId === room.id ? ev : null;
     const shortName = room.id === 'balcony' ? '阳台' : room.name;
     el.style.setProperty('--rc', use.color);
     el.classList.toggle('fixed', !room.editable);
-    el.classList.toggle('hot', !!activeEv);
+    el.classList.toggle('hot', !!activeEv && !houseEv);
+    el.classList.toggle('house-alert', !!activeEv && houseEv);
     el.classList.toggle('active-room', state.roomModal.open && state.roomModal.room === room.id);
-    const titleTxt = use.name.startsWith(shortName) ? `${use.icon} ${use.name}` : `${use.icon} ${shortName} → ${use.name}`;
-    el.innerHTML = `<b><span class="rc-dot" style="color:${use.color}"></span>${titleTxt}</b>
-      <small>生效 ${activeCnt} 件${placedCnt - activeCnt > 0 ? ` · <span style="color:#ffd98a">${placedCnt - activeCnt} 件无效</span>` : ''}</small>
-      <em>${room.editable ? (state.phase === 'layout' ? '点改用途' : '') : '固定用途'}</em>
-      ${activeEv ? `<span class="rc-badge">${activeEv.def.icon}</span>` : ''}`;
-    el.title = `${room.name}（当前用途：${use.name}）\n${use.desc}\n生效家具 ${activeCnt} 件 / 已摆 ${placedCnt} 件`;
-    if (activeEv) el.innerHTML += `<div class="rc-events">${activeEv.def.icon} ${activeEv.def.title}</div>`;
+    el.innerHTML = `<b><span class="rc-dot" style="color:${use.color}"></span>${use.icon} ${shortName}</b>${activeEv ? `<span class="rc-badge">${activeEv.def.icon}</span>` : ''}`;
+    el.title = `${room.name} · ${use.name}${room.editable ? '（布置阶段点击可改用途）' : '（固定）'}\n${use.desc}`;
   }
 }
 function updateActorBadges() {
-  const focusActor = state.active ? state.active.def.actor : null;
-  for (const a of Object.values(actors)) {
-    const el = actorBadges[a.id]; if (!el) continue;
-    const e = state.members[a.id]?.E ?? 50;
-    const fk = faceKeyForE(e);
-    const stage = { easy: '平静', normal: '疑惑', hard: '委屈', harder: '炸毛', insane: '冷战', demon: '暴走' }[fk] || '平静';
-    el.classList.toggle('focus', focusActor === a.id);
-    el.classList.toggle('hot', state.hot);
-    if (a.id === 'parent') { const pfk = state.hot ? (state.uncanny === 'soft' ? 'insane' : 'demon') : 'easy'; el.innerHTML = `<span class="ab-face">${faceSVGByKey(pfk)}</span><span class="ab-name">${state.hot ? '👀 你（伪人态）' : '🧑 你（家长）'}</span>`; }
-    else el.innerHTML = `<span class="ab-face">${faceSVGByKey(fk)}</span><span><span class="ab-name">${a.id === 'dog' ? '🐕 ' : ''}${a.name}</span> <span class="ab-sub">E${Math.round(e)} ${stage}</span></span>`;
-  }
+  updateMoodPanel();
 }
 function projectLabels() {
   // room chips
@@ -1023,27 +1279,23 @@ function projectLabels() {
     const el = roomChipEls[room.id]; if (!el) continue;
     const a = ROOM_ANCHORS[room.id];
     const p = projectToScreen(a.x, a.y, a.z);
-    el.style.left = `${clamp(p.x, 62, window.innerWidth - 62)}px`; el.style.top = `${clamp(p.y, 175, window.innerHeight - 150)}px`;
+    el.style.left = `${clamp(p.x, 56, window.innerWidth - 56)}px`; el.style.top = `${clamp(p.y, 132, window.innerHeight - 130)}px`;
     el.style.display = p.visible ? '' : 'none';
   }
-  // actor badges
-  for (const a of Object.values(actors)) {
-    const el = actorBadges[a.id]; if (!el) continue;
-    const p = projectToScreen(a.x, a.isDog ? 1.18 : 1.95, a.z);
-    el.style.left = `${clamp(p.x, 46, window.innerWidth - 46)}px`; el.style.top = `${clamp(p.y, 185, window.innerHeight - 120)}px`;
-    el.style.display = p.visible ? '' : 'none';
-  }
-  // event bubble
+  // event bubble（极简：标题 + 倒计时）
   const ev = state.active;
   const bubble = $('event-bubble');
   if (ev && !state.panelOpen && state.phase === 'night') {
     bubble.classList.remove('hidden');
     bubble.classList.toggle('hot', state.hot || ev.def.wild);
     const p = projectToScreen(ev.ringPos.x, 1.28, ev.ringPos.z);
-    const bMaxX = window.innerWidth <= 720 ? window.innerWidth - 112 : window.innerWidth - 310;
-    bubble.style.left = `${clamp(p.x, 112, Math.max(112, bMaxX))}px`; bubble.style.top = `${clamp(p.y, 200, window.innerHeight - 170)}px`;
+    const narrow = window.innerWidth <= 720;
+    const bMaxX = narrow ? window.innerWidth - 128 : window.innerWidth - 408;
+    const minY = narrow ? 120 : 180;
+    const maxY = narrow ? window.innerHeight - 190 : window.innerHeight - 170;
+    bubble.style.left = `${clamp(p.x, 122, Math.max(122, bMaxX))}px`; bubble.style.top = `${clamp(p.y, minY, maxY)}px`;
     const sec = Math.max(0, ev.timeLeft);
-    bubble.innerHTML = `<span class="wb-title">${ev.def.icon} ${ev.def.title}</span><span class="wb-sub">${USES[ev.roomUse].name} · Lv${ev.info.lv} · ${ev.info.steps - ev.stepIdx}/${ev.info.steps} 步 · ⏳ ${Math.ceil(sec)}s${ev.timeoutCount ? ` · 超时×${ev.timeoutCount}` : ''}</span>`;
+    bubble.innerHTML = `<span class="wb-title">${ev.def.icon} ${ev.def.title}</span><span class="wb-sub">⏳ ${Math.ceil(sec)}s · 点击前往</span>`;
   } else bubble.classList.add('hidden');
   // ghost tip
   const gt = $('ghost-tip');
@@ -1115,6 +1367,43 @@ function computeHotAndAudio() {
 
 function hideEventProps() { resetEventPropsVisual(); }
 function renderAllBuildUI() { renderDockTabs(); renderItemList(); updatePlacementUI(); renderPreview(); }
+function updateDockMetrics() {
+  const dock = $('build-dock'); if (!dock) return;
+  const h = Math.max(110, dock.offsetHeight || 0);
+  document.documentElement.style.setProperty('--dockH', `${h}px`);
+}
+function updateFurnitureFab() {
+  const fab = $('btn-furniture'); if (!fab) return;
+  const on = state.phase === 'layout' && state.dockOpen;
+  fab.classList.toggle('active', on);
+  fab.setAttribute('aria-expanded', on ? 'true' : 'false');
+}
+function openDock() {
+  if (state.phase !== 'layout') return;
+  state.dockOpen = true;
+  document.body.classList.add('dock-open');
+  updateDockMetrics();
+  updateFurnitureFab();
+}
+function closeDock() {
+  if (state.placing) cancelPlacement(true);
+  state.dockOpen = false;
+  document.body.classList.remove('dock-open');
+  updateDockMetrics();
+  updateFurnitureFab();
+}
+function toggleDock() {
+  if (state.phase !== 'layout') return;
+  if (state.dockOpen) closeDock(); else openDock();
+  sfx('click');
+}
+function toggleWasd() {
+  state.wasd = !state.wasd;
+  state.keys = {};
+  updateHUD();
+  toast(state.wasd ? '⌨️ WASD 移动已开启：夜班中点地板或按 WASD 移动' : '⌨️ WASD 移动已关闭：夜班中点击地板移动');
+  sfx('click');
+}
 function resetEventPropsVisual() {
   props.cold.visible = false;
   props.papers.visible = false;
@@ -1214,27 +1503,39 @@ function calcEventGeometry(ev) {
 function startNight() {
   if (state.phase !== 'layout') return;
   if (state.placing) cancelPlacement(true);
-  closeRoomModal();
+  state.dockOpen = false; document.body.classList.remove('dock-open');
+  updateDockMetrics(); updateFurnitureFab();
+  closeRoomModal(); closeSleepModal(); closeMoreMenu(); hideTip();
   $('settle-modal').classList.add('hidden');
   state.phase = 'night';
   state.nightNo++;
   state.panelOpen = false; state.active = null; state.settle = null;
-  state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
-  state.members = { parent: { E: 50 }, child: { E: 50 }, elder: { E: 50 }, dog: { E: 50 } };
+  document.body.classList.remove('panel-open');
+  state.keys = {};
   computeDerived();
+  const sleepInfo = computeSleepInfo();
+  state.members = {
+    parent: { E: clamp(50 - sleepInfo.memberInfo.parent.startPenalty, 0, 100) },
+    child: { E: clamp(50 - sleepInfo.memberInfo.child.startPenalty, 0, 100) },
+    elder: { E: clamp(50 - sleepInfo.memberInfo.elder.startPenalty, 0, 100) },
+    dog: { E: 50 },
+  };
+  state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
   state.S = state.effects.smax;
   state.roomModal.open = false;
   const q = queueFor(state.roomUses, state.effects);
   state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt: .9, finishAt: null };
   state.hot = false; state.hotTarget = 0; state.threatReason = '';
   hideEventProps(); resetEventPropsVisual();
-  placeActorsHome(true);
   resetCameraHome();
   computeHotAndAudio();
-  commitAll(); // sync furniture, effects, HUD, build UI
-  updateActorBadges(); renderRoomChipsStatic(); projectLabels();
-  updateEventCard();
-  toast(`🌙 夜班开始！本夜 ${q.length} 件事件（含 1 件离谱事件）· 点击事件卡或气泡前往现场`, 3600);
+  commitAll(); // sync furniture / effects / HUD / build UI
+  placeActorsHome(true);
+  putHumansToSleep(); // 夜间所有人躺在自己的床位上（柴犬睡客厅）
+  updateHUD(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard();
+  const crowded = HUMAN_IDS.filter(id => sleepInfo.memberInfo[id].tier > 0).length;
+  if (crowded > 0) toast(`🌙 夜班开始！${crowded} 人床位拥挤，初始心情下降、解决奖励打折；本夜 ${q.length} 件事件`, 3800);
+  else toast(`🌙 夜班开始！本夜 ${q.length} 件事件 · 点击地板可自由移动，事件靠事件卡或房间绿光定位`, 3600);
   sfx('click');
 }
 
@@ -1272,6 +1573,7 @@ function goToEvent() {
   const ev = state.active;
   if (!ev || state.phase !== 'night' || state.panelOpen || ev.pendingInteract) return;
   ev.pendingInteract = true;
+  state.keys = {};
   const dist = Math.hypot(parentActor.x - ev.playerSpot.x, parentActor.z - ev.playerSpot.z);
   if (dist > .9) state.stats.pickups++;
   updateEventCard();
@@ -1289,8 +1591,11 @@ function openActionPanel() {
   const ev = state.active;
   if (!ev || state.phase !== 'night') return;
   state.panelOpen = true;
+  state.keys = {};
+  document.body.classList.add('panel-open');
   $('event-card').classList.add('hidden');
   $('event-bubble').classList.add('hidden');
+  hideTip();
   renderActionPanel();
   $('action-panel').classList.remove('hidden');
   updateHUD(); updateActorBadges(); projectLabels();
@@ -1298,6 +1603,7 @@ function openActionPanel() {
 function closeActionPanel(leave = false) {
   if (!state.panelOpen) return;
   state.panelOpen = false;
+  document.body.classList.remove('panel-open');
   $('action-panel').classList.add('hidden');
   if (leave) {
     toast('已离开现场，事件倒计时继续…');
@@ -1322,8 +1628,7 @@ function renderActionPanel() {
   const use = USES[ev.roomUse];
   $('panel-eyebrow').textContent = `${use.icon} ${use.name} · ${def.wild ? '离谱事件' : '事件处置'} · Lv ${info.lv}（基础 ${def.baseLv}）`;
   $('panel-title').textContent = `${def.icon} ${def.title}`;
-  const fk = faceKeyForE(memberE);
-  $('panel-member').innerHTML = `${MEMBER_LABEL[def.member] || def.member} · E${Math.round(memberE)}`;
+  $('panel-member').innerHTML = `${MEMBER_LABEL[def.member] || def.member}`;
   $('panel-remain').textContent = remain > 0 ? `还需要 ${remain} 个动作解决` : '已解决';
   let pips = '';
   for (let i = 0; i < info.steps; i++) pips += `<span class="pip${i < ev.stepIdx ? ' done' : i === ev.stepIdx ? ' cur' : ''}">${i < ev.stepIdx ? '✓' : ''}</span>`;
@@ -1369,12 +1674,11 @@ function doAction(actionId) {
   state.stats.interactions++;
   blinkStat('val-h');
   const deltaTxt = `H ${signed(out.dH)} · B ${signed(out.dB)} · 睡眠 −${out.sleep}min · 预算 −¥${out.budget} · E ${signed(out.dE)}`;
-  const notesTxt = out.notes.length ? `（${out.notes.join('；')}）` : '';
 
   if (out.instantClose) {
     // 严厉批评：无视剩余步数，立即关闭
     ev.stepIdx = ev.info.steps;
-    toast(`💢 严厉批评：事件立即结束 · ${deltaTxt}${notesTxt}`, 3400);
+    toast(`💢 严厉批评：事件立即结束 · ${deltaTxt}`, 3400);
     finishEvent(ev, 'scold');
     return;
   }
@@ -1392,11 +1696,16 @@ function doAction(actionId) {
 
   if (closed) {
     const mode = out.ignore ? 'ignore' : 'solved';
-    toast(`${action.emoji} ${action.name}：${deltaTxt}${notesTxt}${extra} · 事件解决！`, 3400);
+    let bonusTxt = '';
+    if (mode === 'solved') {
+      const rb = resolutionBonusFor(ev.def.member);
+      bonusTxt = ` · 解决奖励 H+${rb.h} E+${rb.e}${rb.mult < 1 ? `（床位${rb.label} ×${rb.mult}）` : ''}`;
+    }
+    toast(`${action.emoji} ${action.name}：${deltaTxt}${extra} · 事件解决！${bonusTxt}`, 3600);
     finishEvent(ev, mode);
   } else {
     const remain = ev.info.steps - ev.stepIdx;
-    toast(`${action.emoji} ${action.name}：${deltaTxt}${notesTxt}${extra} · 还差 ${remain} 个动作`, 3400);
+    toast(`${action.emoji} ${action.name}：${deltaTxt}${extra} · 还差 ${remain} 个动作`, 3400);
     computeHotAndAudio();
     updateHUD(); renderActionPanel(); updateActorBadges(); renderRoomChipsStatic(); projectLabels();
     sfx('click');
@@ -1407,13 +1716,19 @@ function finishEvent(ev, mode) {
   const night = state.night;
   if (!night || state.active !== ev) return;
   ev.mode = mode;
+  let rb = null;
+  if (mode === 'solved') {
+    rb = resolutionBonusFor(ev.def.member);
+    applyDelta(rb.h, 0, 0, 0, rb.e, ev.def.member);
+  }
   night.records.push({
     uid: ev.uid, eventId: ev.def.id, title: ev.def.title, icon: ev.def.icon, roomId: ev.roomId, roomUse: ev.roomUse,
     baseLv: ev.def.baseLv, effLv: ev.info.lv, steps: ev.info.steps, stepIdx: ev.stepIdx, mode, timeoutCount: ev.timeoutCount,
-    lvMods: ev.info.lvMods.slice(),
+    lvMods: ev.info.lvMods.slice(), resolutionBonus: rb,
   });
   night.resolvedCount++;
   state.panelOpen = false;
+  document.body.classList.remove('panel-open');
   $('action-panel').classList.add('hidden');
   $('event-card').classList.add('hidden');
   $('event-bubble').classList.add('hidden');
@@ -1479,7 +1794,7 @@ function updateEventTimerUI() {
     const bubble = $('event-bubble');
     if (bubble && !bubble.classList.contains('hidden')) {
       const sub = bubble.querySelector('.wb-sub');
-      if (sub) sub.textContent = `${USES[ev.roomUse].name} · Lv${ev.info.lv} · ${ev.info.steps - ev.stepIdx}/${ev.info.steps} 步 · ⏳ ${cs}s${ev.timeoutCount ? ` · 超时×${ev.timeoutCount}` : ''}`;
+      if (sub) sub.textContent = `⏳ ${cs}s · 点击前往`;
     }
     // 事件卡进度与计时在气泡中同步
     const ecSteps = $('ec-steps');
@@ -1551,12 +1866,15 @@ function renderSettle() {
   for (const [tag, v] of Object.entries(eff.hBonus || {})) if (v) hb.push(`${TAG_NAMES[tag] || tag} +${v}（${(eff.hBonusSource[tag] || []).join('/')}）`);
   rows.push(`<div class="srow"><span>正向 H 加成</span><span>${hb.length ? `<span class="up">${hb.join('；')}</span>` : '<span class="muted">无</span>'}</span></div>`);
   if (wrongItems.length) rows.push(`<div class="srow"><span>放错不生效</span><span class="down">${wrongItems.map(d => `${d.icon}${d.name}`).join(' ')}</span></div>`);
+  const sleepInfo = computeSleepInfo();
+  rows.push(`<div class="srow"><span>睡觉安排</span><span>${HUMAN_IDS.map(id => `${MEMBER_SHORT[id]}·${sleepInfo.memberInfo[id].label}${sleepInfo.memberInfo[id].tier ? ` ×${sleepInfo.memberInfo[id].mult}` : ''}`).join(' · ')}</span></div>`);
   $('settle-layout').innerHTML = rows.join('');
-  // 事件 B/A 对照
+  // 事件处理与解决奖励
   const evRows = s.records.map(r => {
     const modTxt = r.lvMods && r.lvMods.length ? `（${r.lvMods.map(m => `${m.source} Lv${signed(m.value)}`).join('、')}）` : '';
     const diffCls = r.effLv < r.baseLv ? 'up' : r.effLv > r.baseLv ? 'down' : '';
-    return `<div class="srow"><span>${r.icon} ${r.title}${modTxt}</span><span>基础 Lv${r.baseLv} → <span class="${diffCls}">Lv${r.effLv}</span> · ${r.steps}步${r.mode === 'scold' ? ' · 8min 立即关闭' : ''} · ${MODE_LABEL[r.mode] || r.mode}${r.timeoutCount ? `（超时×${r.timeoutCount}）` : ''}</span></div>`;
+    const rb = r.resolutionBonus ? ` · 奖励 H+${r.resolutionBonus.h}/E+${r.resolutionBonus.e}${r.resolutionBonus.mult < 1 ? `（${r.resolutionBonus.label} ×${r.resolutionBonus.mult}）` : ''}` : '';
+    return `<div class="srow"><span>${r.icon} ${r.title}${modTxt}</span><span>基础 Lv${r.baseLv} → <span class="${diffCls}">Lv${r.effLv}</span> · ${r.steps}步 · ${MODE_LABEL[r.mode] || r.mode}${r.timeoutCount ? `（超时×${r.timeoutCount}）` : ''}${rb}</span></div>`;
   }).join('');
   $('settle-events').innerHTML = evRows || '<div class="muted">本夜没有记录</div>';
 }
@@ -1564,10 +1882,12 @@ function endNight() {
   if (state.phase !== 'night' || !state.night) return;
   const night = state.night;
   state.phase = 'settle';
-  state.panelOpen = false; state.active = null;
+  state.panelOpen = false; state.active = null; state.keys = {};
+  document.body.classList.remove('panel-open');
   $('action-panel').classList.add('hidden');
   $('event-card').classList.add('hidden');
   $('event-bubble').classList.add('hidden');
+  hideTip();
   resetEventPropsVisual();
   state.hot = false; state.hotTarget = 0; state.threatReason = '';
   state.S = Math.max(0, Math.round(state.S));
@@ -1586,7 +1906,10 @@ function endNight() {
 function goRedecorate() {
   if (state.phase !== 'settle') return;
   $('settle-modal').classList.add('hidden');
+  closeSleepModal(); closeMoreMenu(); hideTip();
   state.phase = 'layout'; state.settle = null; state.night = null; state.active = null; state.panelOpen = false;
+  state.keys = {};
+  document.body.classList.remove('panel-open');
   state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
   state.members = { parent: { E: 50 }, child: { E: 50 }, elder: { E: 50 }, dog: { E: 50 } };
   state.useChangeLeft = 1;
@@ -1596,19 +1919,21 @@ function goRedecorate() {
   computeHotAndAudio();
   commitAll();
   updateActorBadges(); renderRoomChipsStatic(); renderAllBuildUI(); projectLabels(); updateEventCard();
-  toast('↩ 回到布置：保留当前布局与房间用途，可继续调整后再次开夜');
+  toast('↩ 回到布置：保留当前布局、房间用途与睡觉安排');
   sfx('click');
 }
 function resetSlice() {
   if (state.placing) { state.layout = cloneLayout(state.placing.originLayout); state.placing = null; disposeGhost(); }
-  ['settle-modal', 'help-modal', 'room-modal', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
+  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
   state.phase = 'layout';
   state.layout = cloneLayout(DEFAULT_LAYOUT);
   state.roomUses = cloneUses(DEFAULT_ROOM_USES);
+  state.sleepPlan = { parent: 'bedDouble', child: 'childBed', elder: 'bedDouble' };
   state.useChangeLeft = 1; state.undoStack = [];
   state.H = 10; state.B = 90; state.M = BASE_BUDGET; state.Mmax = BASE_BUDGET; state.S = 0;
   state.members = { parent: { E: 50 }, child: { E: 50 }, elder: { E: 50 }, dog: { E: 50 } };
-  state.dockFilter = 'all'; state.placing = null;
+  state.dockFilter = 'all'; state.dockOpen = false; state.placing = null; state.keys = {};
+  document.body.classList.remove('panel-open', 'dock-open');
   state.roomModal = { open: false, room: 'living', pendingUse: 'living' };
   state.panelOpen = false; state.active = null; state.night = null; state.settle = null;
   state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
@@ -1619,6 +1944,7 @@ function resetSlice() {
   commitAll();
   computeHotAndAudio();
   updateActorBadges(); renderRoomChipsStatic(); updateEventCard(); projectLabels();
+  updateDockMetrics(); updateFurnitureFab(); hideTip();
   toast('↺ 已重置：恢复默认布局与 4 件库存家具');
   sfx('click');
 }
@@ -1657,6 +1983,21 @@ function updateAtmosphere(dt, t) {
   hotLightA.intensity = hot * (11 + Math.sin(t * 3.1) * 3);
   hotLightB.intensity = hot * (7 + Math.sin(t * 2.3 + 1) * 2);
   renderer.toneMappingExposure = lerp(1.06, 1.0, nm) + hot * .05;
+  // 房屋事件（无成员 actor）：对应房间发出诡异绿光
+  const houseEv = state.phase === 'night' && state.active && !state.active.def.actor ? state.active : null;
+  if (houseEv) {
+    const room = ROOM_BY_ID[houseEv.roomId] || ROOM_BY_ID.living;
+    const w = room.x1 - room.x0 - .1, d = room.z1 - room.z0 - .1;
+    const cx = (room.x0 + room.x1) / 2, cz = (room.z0 + room.z1) / 2;
+    roomGlowPlane.visible = true; roomGlowLight.visible = true;
+    roomGlowPlane.scale.set(w, d, 1);
+    roomGlowPlane.position.set(cx, .045, cz);
+    roomGlowPlane.material.opacity = (.105 + Math.sin(t * 3.3) * .035) + hot * .05;
+    roomGlowLight.position.set(cx, 1.25, cz);
+    roomGlowLight.intensity = 5.2 + Math.sin(t * 4.1) * 1.8 + hot * 2.2;
+  } else {
+    roomGlowPlane.visible = false; roomGlowLight.visible = false;
+  }
   if (photo.extra.visible) {
     photo.light.intensity = 2.6 + hot * 2.4 + Math.sin(t * 27) * 1.1;
     if (photo.mat && photo.mat.color) photo.mat.color.setRGB(1, .82, .82);
@@ -1710,7 +2051,42 @@ function updateActors(dt, t) {
   const hotStare = state.hotSmooth * (state.uncanny === 'standard' ? 1 : .18);
   for (const a of Object.values(actors)) {
     const root = a.root, p = a.parts;
+    // 躺在床上：横向平躺，不做行走 / 待机动作
+    if (!a.isDog && a.sleeping) {
+      root.position.set(a.x, a.sleepY || .6, a.z);
+      root.rotation.order = 'YXZ';
+      root.rotation.x = -Math.PI / 2; root.rotation.y = a.yaw; root.rotation.z = 0;
+      const ks = Math.min(1, dt * 10);
+      const rigS = p.rig;
+      if (rigS) rigS.position.y = lerp(rigS.position.y, rigS.userData.baseY ?? 0, ks);
+      for (const key of ['leftArm', 'rightArm']) if (p[key]) p[key].rotation.x = lerp(p[key].rotation.x, .12, ks);
+      for (const key of ['leftLeg', 'rightLeg']) if (p[key]) p[key].rotation.x = lerp(p[key].rotation.x, 0, ks);
+      if (p.head) { p.head.rotation.x = lerp(p.head.rotation.x, 0, ks); p.head.rotation.y = lerp(p.head.rotation.y, 0, ks); }
+      continue;
+    }
     let moving = false;
+    // 电脑端 WASD 自由移动（设置里开启；夜班且未打开处置面板）
+    if (a.id === 'parent' && state.phase === 'night' && !state.panelOpen && state.wasd && !(state.active && state.active.pendingInteract)) {
+      const kx = (state.keys.d ? 1 : 0) - (state.keys.a ? 1 : 0);
+      const kz = (state.keys.w ? 1 : 0) - (state.keys.s ? 1 : 0);
+      if (kx || kz) {
+        wakeActor(a);
+        if (a.path.length) { a.path = []; a.onArrive = null; }
+        const ct = Math.cos(cam.curTheta), st = Math.sin(cam.curTheta);
+        let dx = kx * ct - kz * st;
+        let dz = -kx * st - kz * ct;
+        const len = Math.hypot(dx, dz) || 1;
+        dx /= len; dz /= len;
+        const step = a.speed * dt;
+        const nx = a.x + dx * step, nz = a.z + dz * step;
+        if (cellWalkableAt(state.grid, nx, nz)) { a.x = nx; a.z = nz; }
+        else if (cellWalkableAt(state.grid, nx, a.z)) { a.x = nx; }
+        else if (cellWalkableAt(state.grid, a.x, nz)) { a.z = nz; }
+        a.yaw = lerpAngle(a.yaw, Math.atan2(dx, dz), Math.min(1, dt * 10));
+        a.walkPhase += dt * a.speed * 2.5;
+        a.eventAnim = false; moving = true;
+      }
+    }
     if (a.path.length) {
       moving = true;
       const wp = a.path[0];
@@ -1726,6 +2102,8 @@ function updateActors(dt, t) {
       }
     }
     root.position.x = a.x; root.position.z = a.z; root.rotation.y = a.yaw;
+    root.position.y = lerp(root.position.y, 0, Math.min(1, dt * 10));
+    root.rotation.x = lerp(root.rotation.x, 0, Math.min(1, dt * 10));
     const activeActor = !!(ev && ev.def.actor === a.id && a.eventAnim && !moving);
     const k = Math.min(1, dt * 11);
 
@@ -1844,24 +2222,47 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 function bindEvents() {
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', () => { resize(); updateDockMetrics(); });
   $('btn-rooms').addEventListener('click', () => openRoomModal('living'));
+  $('btn-sleep').addEventListener('click', openSleepModal);
+  $('btn-sleep-close').addEventListener('click', closeSleepModal);
+  $('sleep-modal').addEventListener('click', (e) => { if (e.target === $('sleep-modal')) closeSleepModal(); });
+  $('sleep-body').addEventListener('click', (e) => {
+    const b = e.target.closest('.sm-btn'); if (!b || b.disabled) return;
+    setSleepPlan(b.dataset.sleepMember, b.dataset.sleepBed);
+  });
+  $('btn-sleep-auto').addEventListener('click', autoSleepPlan);
   $('btn-recommend').addEventListener('click', applyRecommended);
   $('btn-undo').addEventListener('click', undoLast);
   $('btn-soft').addEventListener('click', toggleSoft);
+  $('btn-wasd').addEventListener('click', toggleWasd);
   $('btn-start').addEventListener('click', startNight);
+  $('btn-more').addEventListener('click', (e) => { e.stopPropagation(); toggleMoreMenu(); });
+  document.addEventListener('click', (e) => {
+    if (!(e.target.closest && (e.target.closest('#more-menu') || e.target.closest('#btn-more')))) closeMoreMenu();
+  });
+  $('btn-furniture').addEventListener('click', toggleDock);
+  $('preview-summary').addEventListener('click', () => {
+    const bar = $('preview-bar'); if (!bar) return;
+    const ex = bar.classList.toggle('expanded');
+    $('preview-toggle-label').textContent = ex ? '收起 ▴' : '详情 ▾';
+    updateDockMetrics();
+    sfx('click');
+  });
   let resetArmed = false, resetTimer = 0;
   $('btn-reset').addEventListener('click', () => {
     const b = $('btn-reset');
-    if (resetArmed) { resetArmed = false; clearTimeout(resetTimer); b.classList.remove('danger-armed'); b.textContent = '↺'; resetSlice(); }
-    else {
-      resetArmed = true; b.classList.add('danger-armed'); b.textContent = '再点重置';
-      toast('再次点击 ↺ 将重置切片（恢复默认布局 / 4 件库存 / 指标）', 2200);
-      resetTimer = setTimeout(() => { resetArmed = false; b.classList.remove('danger-armed'); b.textContent = '↺'; }, 2600);
+    if (resetArmed) {
+      resetArmed = false; clearTimeout(resetTimer); b.classList.remove('danger-armed'); b.textContent = '↺ 重置切片';
+      closeMoreMenu(); resetSlice();
+    } else {
+      resetArmed = true; b.classList.add('danger-armed'); b.textContent = '↺ 再点一次确认重置';
+      toast('再次点击「重置」将恢复默认布局 / 4 件库存 / 指标', 2200);
+      resetTimer = setTimeout(() => { resetArmed = false; b.classList.remove('danger-armed'); b.textContent = '↺ 重置切片'; }, 2600);
     }
   });
   $('btn-mute').addEventListener('click', () => { try { window.AudioDirector?.toggleMute(); } catch (e) { /* ignore */ } updateMuteBtn(); });
-  $('btn-help').addEventListener('click', openHelp);
+  $('btn-help').addEventListener('click', () => { closeMoreMenu(); openHelp(); });
   $('btn-help-close').addEventListener('click', closeHelp);
   $('help-modal').addEventListener('click', (e) => { if (e.target === $('help-modal')) closeHelp(); });
   // dock tabs
@@ -1887,7 +2288,11 @@ function bindEvents() {
   $('btn-zoom-in').addEventListener('click', () => { cam.home.dist = clamp(cam.home.dist * .89, 6.8, 18.5); sfx('click'); });
   $('btn-cam-home').addEventListener('click', () => { resetCameraHome(); toast('⌂ 已回到全屋视角'); sfx('click'); });
   // event card
-  $('btn-go').addEventListener('click', goToEvent);
+  $('btn-go').addEventListener('click', (e) => { e.stopPropagation(); goToEvent(); });
+  $('event-card').addEventListener('click', (e) => {
+    if (e.target.closest('#btn-go')) return;
+    goToEvent();
+  });
   $('event-bubble').addEventListener('click', (e) => { e.stopPropagation(); goToEvent(); });
   // action panel
   $('btn-leave').addEventListener('click', () => closeActionPanel(true));
@@ -1916,14 +2321,29 @@ function bindEvents() {
   $('btn-restart-slice').addEventListener('click', resetSlice);
   // keyboard
   window.addEventListener('keydown', (e) => {
+    const k = (e.key || '').toLowerCase();
     if (e.key === 'Escape') {
       if (!$('help-modal').classList.contains('hidden')) closeHelp();
-      else if (state.roomModal.open) { closeRoomModal(); renderPreview(); }
+      else if (!$('sleep-modal').classList.contains('hidden')) closeSleepModal();
+      else if (state.roomModal.open) closeRoomModal();
+      else if (!$('more-menu').classList.contains('hidden')) closeMoreMenu();
       else if (state.placing) cancelPlacement(false);
       else if (state.panelOpen) closeActionPanel(true);
-    } else if (state.placing && (e.key === 'r' || e.key === 'R')) { rotateGhost(e.shiftKey ? -1 : 1); }
-    else if (state.placing && (e.key === 'Enter')) { commitPlacement(); }
+      return;
+    }
+    if (state.placing && (e.key === 'r' || e.key === 'R')) { rotateGhost(e.shiftKey ? -1 : 1); return; }
+    if (state.placing && e.key === 'Enter') { commitPlacement(); return; }
+    if (state.wasd && state.phase === 'night' && !state.panelOpen && ['w', 'a', 's', 'd'].includes(k)) {
+      if (state.active && state.active.pendingInteract) return;
+      state.keys[k] = true;
+      e.preventDefault();
+    }
   });
+  window.addEventListener('keyup', (e) => {
+    const k = (e.key || '').toLowerCase();
+    if (state.keys) delete state.keys[k];
+  });
+  window.addEventListener('blur', () => { state.keys = {}; });
 }
 
 /* ================= 动画主循环 ================= */
@@ -1950,7 +2370,11 @@ function animate(now) {
 function boot() {
   setupCameraControls();
   initWorldLabels();
+  initTips();
   bindEvents();
+  if (typeof ResizeObserver !== 'undefined') {
+    try { new ResizeObserver(() => updateDockMetrics()).observe($('build-dock')); } catch (e) { /* ignore */ }
+  }
   resize();
   resetCameraHome(true);
   computeDerived();
@@ -1960,19 +2384,22 @@ function boot() {
   syncRoomColors();
   placeActorsHome(true);
   state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.nightMix = 0;
+  document.body.classList.remove('dock-open', 'panel-open');
   syncAudioScene();
   updateHUD();
   renderAllBuildUI();
   renderRoomChipsStatic();
   updateActorBadges();
   projectLabels();
+  updateDockMetrics();
+  updateFurnitureFab();
   lastT = performance.now();
   requestAnimationFrame(animate);
   requestAnimationFrame(() => {
     setTimeout(() => { $('loading-cover').classList.add('done'); }, 220);
   });
   // 调试钩子（仅本地验收用，不参与游戏逻辑）
-  window.__p2b = { state, actors, startNight, spawnNextEvent, endNight, resetSlice, applyRecommended, openRoomModal, startPlacement, commitPlacement, rotateGhost, goToEvent, openActionPanel, doAction, renderActionPanel, evaluateLayout, queueFor, computeDerived };
+  window.__p2b = { state, actors, startNight, spawnNextEvent, endNight, resetSlice, applyRecommended, openRoomModal, startPlacement, commitPlacement, rotateGhost, goToEvent, openActionPanel, doAction, renderActionPanel, evaluateLayout, queueFor, computeDerived, computeSleepInfo, putHumansToSleep, setSleepPlan, movePlayerByClick, toggleDock, toggleWasd };
 }
 boot();
 
