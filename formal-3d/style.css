@@ -234,6 +234,17 @@ body.hot #fx-vignette {
 .slot-btn b { display: block; font-size: 12px; font-weight: 900; }
 .slot-btn span { display: block; font-size: 9px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
 
+.rotate-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .08);
+}
+.angle-box { display: flex; align-items: baseline; gap: 5px; font-size: 10px; color: var(--muted); white-space: nowrap; }
+.angle-box b { font-size: 15px; font-weight: 900; color: var(--gold); font-variant-numeric: tabular-nums; min-width: 38px; text-align: right; }
+.angle-box small { font-size: 9px; color: #7f90b5; margin-left: 2px; }
+.rotate-actions { display: flex; gap: 6px; flex: 1; justify-content: flex-end; }
+.rotate-actions .btn { padding: 7px 11px; font-size: 11.5px; border-color: rgba(255, 209, 102, .34); }
+.rotate-actions .btn:hover { border-color: var(--gold); background: rgba(255, 209, 102, .12); }
+
 /* ---------- 成功弹窗 ---------- */
 .success-modal {
   position: fixed; inset: 0; z-index: 45; display: flex; align-items: center; justify-content: center;

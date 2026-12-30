@@ -114,11 +114,18 @@
         <div class="eyebrow">🛋 摆放模式</div>
         <h2>选择沙发的摆放位置</h2>
       </div>
-      <button type="button" id="btn-place-done" class="btn btn-primary btn-small">✓ 完成摆放</button>
-    </div>
-    <div class="place-hint">点击房间里的发光摆放点，或直接点击地板自由摆放（0.2m 吸附）。事件发生点会跟着沙发走。</div>
-    <div id="slot-buttons" class="slot-buttons"></div>
-  </section>
+          <button type="button" id="btn-place-done" class="btn btn-primary btn-small">✓ 完成摆放</button>
+        </div>
+        <div class="place-hint">点击房间里的发光摆放点，或直接点击地板自由摆放（0.2m 吸附）；下方可每次旋转 45°。事件发生点会跟着沙发走。</div>
+        <div id="slot-buttons" class="slot-buttons"></div>
+        <div class="rotate-row">
+          <div class="angle-box">当前朝向 <b id="sofa-angle">0°</b><small>每次旋转 45°</small></div>
+          <div class="rotate-actions">
+            <button type="button" id="btn-rot-left" class="btn">↺ 左转 45°</button>
+            <button type="button" id="btn-rot-right" class="btn">↻ 右转 45°</button>
+          </div>
+        </div>
+      </section>
 
   <div id="success-modal" class="success-modal hidden" role="dialog" aria-label="事件解决">
     <div class="success-card">

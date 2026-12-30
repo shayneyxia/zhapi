@@ -34,6 +34,7 @@ const refs = {
   actionPanel: $('action-panel'), panelTitle: $('panel-title'), panelRemain: $('panel-remain'),
   panelPips: $('panel-pips'), actionGrid: $('action-grid'), btnLeave: $('btn-leave'),
   placeBar: $('place-bar'), slotButtons: $('slot-buttons'), btnPlaceDone: $('btn-place-done'),
+  sofaAngle: $('sofa-angle'), btnRotLeft: $('btn-rot-left'), btnRotRight: $('btn-rot-right'),
   successModal: $('success-modal'), successStats: $('success-stats'),
   btnAgain: $('btn-again'), btnSuccessPlace: $('btn-success-place'),
   btnTrigger: $('btn-trigger'), btnPlace: $('btn-place'), btnReset: $('btn-reset'),
@@ -52,7 +53,7 @@ const initialState = () => ({
   event: null, eventStats: { actions: 0, sleep: 0, budget: 0 },
   panelOpen: false, placement: false, successOpen: false, resolved: false,
   pendingInteract: false, happyT: 0,
-  sofaKey: 'wall', sofaLabel: SOFA_SLOTS.wall.name,
+  sofaKey: 'wall', sofaLabel: SOFA_SLOTS.wall.name, sofaAngleDeg: 0, sofaRotated: false,
   threatTarget: 0,
   lastAction: null,
 });
@@ -199,10 +200,79 @@ function sofaPoint(lx, ly, lz) {
   sofa.updateMatrixWorld(true);
   return sofa.localToWorld(new THREE.Vector3(lx, ly, lz));
 }
-function getDogEventPos() { return sofaPoint(0.55, 0, 0.96); }
+
+/* 沙发旋转与站位：沙发可每次转 45°，站位要跟着朝向自动选在房间内可站立的一侧 */
+function normDeg(d) {
+  return (((Math.round(d / 45) * 45) % 360) + 360) % 360;
+}
+function sofaExtents(rotRad) {
+  const c = Math.abs(Math.cos(rotRad)), s = Math.abs(Math.sin(rotRad));
+  return { hx: 1.36 * c + 0.50 * s, hz: 1.36 * s + 0.50 * c };
+}
+function clampSofaCenter(x, z, rotRad) {
+  const { hx, hz } = sofaExtents(rotRad);
+  const minX = -4.1 + hx + 0.06, maxX = 4.14 - hx - 0.06;
+  const minZ = -3.0 + hz + 0.06, maxZ = 3.08 - hz - 0.06;
+  return {
+    x: clamp(x, Math.min(minX, maxX), Math.max(minX, maxX)),
+    z: clamp(z, Math.min(minZ, maxZ), Math.max(minZ, maxZ)),
+  };
+}
+const WALK_SPOT = {
+  minX: ROOM_BOUNDS.minX + 0.42, maxX: ROOM_BOUNDS.maxX - 0.42,
+  minZ: ROOM_BOUNDS.minZ + 0.42, maxZ: ROOM_BOUNDS.maxZ - 0.42,
+};
+function localSpotInRoom(lx, lz, player) {
+  const p = sofaPoint(lx, 0, lz);
+  if (p.x < WALK_SPOT.minX || p.x > WALK_SPOT.maxX || p.z < WALK_SPOT.minZ || p.z > WALK_SPOT.maxZ) return null;
+  if (player) {
+    if (Math.abs(lx) < 1.68 && Math.abs(lz) < 0.78) return null;
+  } else if (Math.abs(lx) < 1.40 && Math.abs(lz) < 0.52) return null;
+  return p;
+}
+function pickSofaSpot(candidates, opts = {}) {
+  const { player = false, avoid = null, minDist = 0.78 } = opts;
+  const pick = (avoidPoint) => {
+    for (const [lx, lz] of candidates) {
+      const p = localSpotInRoom(lx, lz, player);
+      if (!p) continue;
+      if (avoidPoint && Math.hypot(p.x - avoidPoint.x, p.z - avoidPoint.z) < minDist) continue;
+      return p;
+    }
+    return null;
+  };
+  let p = pick(avoid);
+  if (!p && avoid) p = pick(null);
+  if (p) return p;
+  // 极端角落兜底：选一个能站/能捣乱的候选并夹到可行走范围
+  for (const [lx, lz] of candidates) {
+    if (player && Math.abs(lx) < 1.68 && Math.abs(lz) < 0.78) continue;
+    if (!player && Math.abs(lx) < 1.40 && Math.abs(lz) < 0.52) continue;
+    return clampToRoom(sofaPoint(lx, 0, lz));
+  }
+  return clampToRoom(sofaPoint(0, 0, 1.2));
+}
+const DOG_EVENT_SPOTS = [
+  [0.55, 1.02], [-0.55, 1.02], [0, 1.08],
+  [1.68, 0.24], [-1.68, 0.24], [1.68, -0.3], [-1.68, -0.3],
+  [0.55, -1.02], [-0.55, -1.02],
+];
+const PLAYER_STAND_SPOTS = [
+  [-0.85, 1.18], [0.85, 1.18],
+  [-1.82, 0.28], [1.82, 0.28], [-1.82, -0.3], [1.82, -0.3],
+  [-0.85, -1.12], [0.85, -1.12],
+];
+const DOG_IDLE_SPOTS = [
+  [-0.25, 1.48], [0.25, 1.48],
+  [-1.68, 0.2], [1.68, 0.2],
+  [-0.25, -1.0], [0.25, -1.0],
+];
+function getDogEventPos() { return pickSofaSpot(DOG_EVENT_SPOTS, { player: false }); }
 function getDogChewLookPos() { return sofaPoint(0.38, 0.42, -0.25); }
-function getPlayerStandPos() { return sofaPoint(-0.8, 0, 1.12); }
-function getDogIdlePos() { return sofaPoint(-0.25, 0, 1.55); }
+function getPlayerStandPos() {
+  return pickSofaSpot(PLAYER_STAND_SPOTS, { player: true, avoid: getDogEventPos(), minDist: 0.8 });
+}
+function getDogIdlePos() { return pickSofaSpot(DOG_IDLE_SPOTS, { player: false }); }
 
 dogHome.copy(getDogIdlePos());
 dog.position.copy(dogHome);
@@ -440,7 +510,7 @@ function updateLabelsText() {
   for (const k of Object.keys(slotNames)) {
     const el = refs.labels.pads[k];
     if (!el) continue;
-    el.textContent = `${slotNames[k]}${state.sofaKey === k ? ' ✓' : ''}`;
+    el.textContent = `${slotNames[k]}${state.sofaKey === k && !state.sofaRotated ? ' ✓' : ''}`;
   }
 }
 
@@ -664,17 +734,23 @@ function goToEvent() {
 }
 
 /* ---------------- 摆放模式 ---------------- */
+function computeSofaLabel() {
+  const base = state.sofaKey === 'custom' ? '自由摆放' : (SOFA_SLOTS[state.sofaKey]?.name || SOFA_SLOTS.wall.name);
+  return state.sofaRotated ? `${base} · ${state.sofaAngleDeg}°` : base;
+}
 function updateSlotActive() {
+  const isActive = (key) => key === state.sofaKey && !state.sofaRotated;
   for (const btn of refs.slotButtons.querySelectorAll('[data-slot]')) {
-    btn.classList.toggle('active', btn.dataset.slot === state.sofaKey);
+    btn.classList.toggle('active', isActive(btn.dataset.slot));
   }
   for (const p of padGroups) {
-    const active = p.key === state.sofaKey;
+    const active = isActive(p.key);
     p.ringMat.color.setHex(active ? 0x34e08a : 0xffd166);
     p.innerMat.color.setHex(active ? 0xd9fff5 : 0xfff0bd);
     p.ringMat.opacity = active ? 1 : 0.9;
     p.discMat.opacity = active ? 0.24 : 0.14;
   }
+  if (refs.sofaAngle) refs.sofaAngle.textContent = `${state.sofaAngleDeg}°`;
 }
 function initSlotButtons() {
   refs.slotButtons.innerHTML = Object.values(SOFA_SLOTS).map((s) =>
@@ -685,18 +761,20 @@ function initSlotButtons() {
     if (btn) placeSofaAtSlot(btn.dataset.slot);
   });
 }
-function startSofaTween(pos, rot, followDog) {
+function startSofaTween(pos, rot, followDog, dur = 0.4) {
   sofaTween = {
     p0: sofa.position.clone(), r0: sofa.rotation.y,
     p1: new THREE.Vector3(pos[0], pos[1], pos[2]), r1: rot,
-    t: 0, dur: 0.4, followDog: !!followDog,
+    t: 0, dur, followDog: !!followDog,
   };
 }
 function placeSofaAtSlot(key, silent = false) {
   const slot = SOFA_SLOTS[key];
   if (!slot) return;
   state.sofaKey = key;
-  state.sofaLabel = slot.name;
+  state.sofaAngleDeg = normDeg(slot.rotation * 180 / Math.PI);
+  state.sofaRotated = false;
+  state.sofaLabel = computeSofaLabel();
   startSofaTween(slot.position, slot.rotation, !state.event);
   updateSlotActive();
   updateHUD();
@@ -713,17 +791,43 @@ function getDogIdlePosFromSlot(slot) {
   return new THREE.Vector3(-0.25, 0, 1.55).applyMatrix4(m);
 }
 function placeSofaFree(point) {
-  const x = clamp(Math.round(point.x / 0.2) * 0.2, -2.75, 2.75);
-  // 沙发朝 +Z，前侧需要留出玩家站位（1.2m）与可通行空间，避免贴到镜头前边界
-  const z = clamp(Math.round(point.z / 0.2) * 0.2, -2.35, 1.55);
+  const rotRad = state.sofaAngleDeg * Math.PI / 180;
+  let x = Math.round(point.x / 0.2) * 0.2;
+  let z = Math.round(point.z / 0.2) * 0.2;
+  // 朝向 0° 时前侧要留出站位；任何角度都按旋转后的外接矩形夹在房间地板内
+  if (state.sofaAngleDeg === 0) z = Math.min(z, 1.55);
+  let c = clampSofaCenter(x, z, rotRad);
+  x = Math.round(c.x / 0.2) * 0.2;
+  z = Math.round(c.z / 0.2) * 0.2;
+  c = clampSofaCenter(x, z, rotRad);
+  x = c.x; z = c.z;
   state.sofaKey = 'custom';
-  state.sofaLabel = '自由摆放';
-  startSofaTween([x, 0, z], 0, !state.event);
+  state.sofaRotated = state.sofaAngleDeg !== 0;
+  state.sofaLabel = computeSofaLabel();
+  startSofaTween([x, 0, z], rotRad, !state.event);
   updateSlotActive();
   updateHUD();
   updateLabelsText();
-  if (!state.event) dogHome.set(x - 0.25, 0, z + 1.55);
-  toast(`🛋 沙发自由摆放在 (${x.toFixed(1)}, ${z.toFixed(1)})`, 'good', 1800);
+  toast(`🛋 沙发自由摆放在 (${x.toFixed(1)}, ${z.toFixed(1)})${state.sofaAngleDeg ? ` · 朝向 ${state.sofaAngleDeg}°` : ''}`, 'good', 1800);
+}
+function rotateSofa(deltaDeg) {
+  if (!state.placement) return;
+  const targetDeg = normDeg(state.sofaAngleDeg + deltaDeg);
+  const targetRad = targetDeg * Math.PI / 180;
+  const basePos = sofaTween ? sofaTween.p1 : sofa.position;
+  const c = clampSofaCenter(basePos.x, basePos.z, targetRad);
+  const moved = Math.hypot(c.x - basePos.x, c.z - basePos.z) > 0.06;
+  state.sofaAngleDeg = targetDeg;
+  if (moved) state.sofaKey = 'custom';
+  const baseDeg = state.sofaKey === 'custom' ? 0 : normDeg(SOFA_SLOTS[state.sofaKey].rotation * 180 / Math.PI);
+  state.sofaRotated = targetDeg !== baseDeg;
+  state.sofaLabel = computeSofaLabel();
+  startSofaTween([c.x, 0, c.z], targetRad, !state.event, 0.26);
+  updateSlotActive();
+  updateHUD();
+  updateLabelsText();
+  const dirText = deltaDeg < 0 ? '逆时针' : '顺时针';
+  toast(`🔄 沙发${dirText}旋转 45° → 朝向 ${targetDeg}°${moved ? '（已自动向内避让）' : ''}`, 'info', 1500);
 }
 function enterPlacement() {
   if (state.panelOpen) return;
@@ -737,7 +841,7 @@ function enterPlacement() {
   updateHint();
   updateLabelsText();
   setBodyState();
-  toast('🛋 摆放模式：点击发光摆放点，或直接点击地板自由摆放', 'info', 2300);
+  toast('🛋 摆放模式：选点或点地板摆放，可每次旋转 45°', 'info', 2300);
 }
 function exitPlacement(silent = false) {
   if (!state.placement) return;
@@ -773,7 +877,7 @@ function resetAll(auto = false) {
   document.documentElement.style.setProperty('--hot', '0');
   sofaTween = null;
   applySofaSlotInitial('wall');
-  state.sofaKey = 'wall'; state.sofaLabel = SOFA_SLOTS.wall.name;
+  state.sofaKey = 'wall'; state.sofaAngleDeg = 0; state.sofaRotated = false; state.sofaLabel = SOFA_SLOTS.wall.name;
   dogHome.copy(getDogIdlePos());
   dog.position.copy(dogHome); dog.rotation.y = 0.25;
   player.position.set(-2.25, 0, 0.75); player.rotation.y = 0.35;
@@ -864,6 +968,8 @@ refs.canvas.addEventListener('pointerup', (e) => {
 refs.btnTrigger.addEventListener('click', () => { if (!state.event) triggerEvent(); });
 refs.btnPlace.addEventListener('click', () => { if (state.placement) exitPlacement(); else enterPlacement(); });
 refs.btnPlaceDone.addEventListener('click', () => exitPlacement());
+refs.btnRotLeft.addEventListener('click', () => rotateSofa(-45));
+refs.btnRotRight.addEventListener('click', () => rotateSofa(45));
 refs.btnReset.addEventListener('click', () => resetAll(true));
 refs.btnGo.addEventListener('click', goToEvent);
 refs.btnLeave.addEventListener('click', closeActionPanel);
@@ -1013,7 +1119,7 @@ function updatePlayer(dt, t) {
     }
     if (gesture.t >= gesture.dur) gesture.type = null;
   }
-  // 伪人凝视：高压或面板打开时，玩家转头盯着镜头（假笑恒定）
+  // 伪人凝视：只让主角（玩家）在高压/面板打开时转头盯着镜头（假笑恒定）；捣乱成员专心捣乱
   const stare = clamp(hotSmooth, 0, 1) * (state.panelOpen || !moving ? 1 : 0.25);
   if (!moving || state.panelOpen) {
     updateHeadStare(P.head, stare, dt);
@@ -1065,11 +1171,15 @@ function updateDog(dt, t) {
   const wagSpeed = state.event ? 4.5 : state.happyT > 0 ? 12 : 7.5;
   D.tail.rotation.z = 0.25 + Math.sin(t * wagSpeed) * (state.event ? 0.16 : 0.28);
   D.rig.rotation.z = state.event ? Math.sin(t * 15) * 0.028 : 0;
-  // 伪人凝视：事件高压时狗头也转过来盯着镜头（身体仍在沙发旁啃）
-  if (hotSmooth > 0.25 && !moving) {
-    updateHeadStare(D.head, clamp(hotSmooth, 0, 1), dt);
+  // 捣乱者专心捣乱：不回头凝视镜头，只对着沙发小幅啃咬/晃动；只有主角会转头看镜头
+  if (state.event && !moving) {
+    D.head.rotation.x = lerp(D.head.rotation.x, 0.07 + Math.sin(t * 16) * 0.075, Math.min(1, dt * 10));
+    D.head.rotation.y = lerp(D.head.rotation.y, Math.sin(t * 8) * 0.045, Math.min(1, dt * 10));
+    D.head.rotation.z = 0;
   } else {
-    D.head.quaternion.slerp(IDENTITY_Q, Math.min(1, dt * 5));
+    D.head.rotation.x = lerp(D.head.rotation.x, moving ? 0 : Math.sin(t * 2.1) * 0.025, Math.min(1, dt * 6));
+    D.head.rotation.y = lerp(D.head.rotation.y, 0, Math.min(1, dt * 6));
+    D.head.rotation.z = lerp(D.head.rotation.z, 0, Math.min(1, dt * 6));
   }
 }
 
@@ -1079,8 +1189,13 @@ function updateSofa(dt, t) {
     const k = clamp(sofaTween.t / sofaTween.dur, 0, 1);
     const e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
     sofa.position.lerpVectors(sofaTween.p0, sofaTween.p1, e);
-    sofa.rotation.y = lerp(sofaTween.r0, sofaTween.r1, e);
+    // 旋转走最短角（315° → 0° 应顺时针转 45°，而不是倒转 315°）
+    const dRot = Math.atan2(Math.sin(sofaTween.r1 - sofaTween.r0), Math.cos(sofaTween.r1 - sofaTween.r0));
+    sofa.rotation.y = sofaTween.r0 + dRot * e;
     if (k >= 1) {
+      sofa.position.copy(sofaTween.p1);
+      sofa.rotation.y = sofaTween.r1;
+      sofa.updateMatrixWorld(true);
       if (sofaTween.followDog && !state.event) dogHome.copy(getDogIdlePos());
       sofaTween = null;
     }
@@ -1102,7 +1217,7 @@ function updateSofa(dt, t) {
 function updatePadsAndRing(dt, t) {
   if (state.placement) {
     padGroups.forEach((p, i) => {
-      const active = p.key === state.sofaKey;
+      const active = p.key === state.sofaKey && !state.sofaRotated;
       const s = 1 + Math.sin(t * 3.2 + i * 1.3) * (active ? 0.075 : 0.045);
       p.group.scale.setScalar(s);
       p.ring.rotation.z = t * (active ? 0.9 : 0.45);
@@ -1181,7 +1296,9 @@ window.__zhapi3d = {
       event: state.event ? { ...state.event } : null,
       eventStats: { ...state.eventStats },
       sofaKey: state.sofaKey, sofaLabel: state.sofaLabel,
+      sofaAngleDeg: state.sofaAngleDeg, sofaRotated: state.sofaRotated,
       sofaPosition: sofa.position.toArray(),
+      sofaRotationY: sofa.rotation.y,
       playerPosition: player.position.toArray(),
       dogPosition: dog.position.toArray(),
       panelOpen: state.panelOpen, placement: state.placement, successOpen: state.successOpen,
