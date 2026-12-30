@@ -7,7 +7,7 @@ import {
   buildNavGrid, findGridPath, findNearbyWalkable, cellWalkableAt, worldToCellIndex,
   faceKeyForE, overallFaceKey, scoreStats, BASE_BUDGET, GRID, NAV_PAD,
   roomInterior, PLACE_GRID, makeRng, getNightContext,
-  CHARACTERS, CHARACTER_BY_CID, FAMILY_TEMPLATES, TEMPLATE_BY_ID,
+  CHARACTERS, CHARACTER_BY_CID, FAMILY_TEMPLATES, TEMPLATE_BY_ID, HOUSE_TIERS,
 } from './core.mjs';
 import {
   buildHouse, buildParent, buildParentLady, buildPartner, buildChild, buildTeen, buildBaby,
@@ -1161,6 +1161,38 @@ function applyFamilyTemplate(id, opts = {}) {
   }
 }
 
+/* ================= 户型图鉴 H1–H4 ================= */
+function closeLayoutModal() { $('layout-modal')?.classList.add('hidden'); }
+function openLayoutModal() {
+  closeMoreMenu(); hideTip();
+  renderLayoutModal();
+  $('layout-modal').classList.remove('hidden');
+  sfx('click');
+}
+function renderLayoutModal() {
+  const list = $('layout-list'); if (!list) return;
+  list.innerHTML = HOUSE_TIERS.map((t) => {
+    const cols = Math.max(...t.rows.map(r => r.length));
+    const cells = t.rows.flat().map((c) => {
+      if (!c) return '<div class="fp-cell empty">—（缺格）</div>';
+      let cls = 'fp-cell';
+      if (c.includes('书房')) cls += ' study';
+      else if (c.includes('弹性房')) cls += ' extra';
+      else if (c.includes('客房')) cls += ' guest';
+      return `<div class="${cls}">${c}</div>`;
+    }).join('');
+    return `<div class="layout-item ${t.playable ? 'current' : 'future'}">
+      <div class="layout-item-head"><b>${t.icon} ${t.id} ${t.name}</b><span class="li-tag ${t.playable ? 'ok' : ''}">${t.playable ? '当前可玩' : '规划中 · 3D 待接入'}</span><span class="li-tag">${t.tag}</span><span class="li-price">${t.price}</span></div>
+      <div class="li-grid">${t.gridText} · ${t.roomsN} 格</div>
+      <div class="floorplan" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cells}</div>
+      <div class="li-metrics"><span><b>¥${t.budget}</b>每夜预算</span><span><b>${t.income}</b>结算收益</span><span><b>${t.carry}</b>携带槽</span></div>
+      <div class="li-feature">${t.feature}</div>
+      <ul class="li-notes">${t.notes.map(n => `<li>${n}</li>`).join('')}</ul>
+      <div class="li-foot">${t.playable ? '<button type="button" class="btn btn-small" data-layout-close="1">当前场景就是 H1 一居</button>' : '<button type="button" class="btn btn-small" disabled>3D 场景切换待接入</button>'}</div>
+    </div>`;
+  }).join('');
+}
+
 /* ================= 资产验收台：事件试演 / 场景道具 / 角色宠物 ================= */
 const QA_PLAN_LABEL = { listen: '倾听', reason: '讲道理', solve: '动手解决', humor: '幽默', gift: '花预算', prep: '提前准备', chores: '家务', er: '送医', allnight: '通宵', help: '请外援' };
 const FIXED_SCENE_PROPS = [
@@ -1407,7 +1439,7 @@ function applySpouseTitle(title) {
 }
 function resetGameState() {
   if (state.placing) { state.layout = cloneLayout(state.placing.originLayout); state.placing = null; disposeGhost(); }
-  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
+  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'layout-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
   state.phase = 'layout';
   state.layout = cloneLayout(DEFAULT_LAYOUT);
   state.roomUses = cloneUses(DEFAULT_ROOM_USES);
@@ -2170,7 +2202,7 @@ function toggleWasd() {
   sfx('click');
 }
 function anyOverlayOpen() {
-  return ['help-modal', 'sleep-modal', 'room-modal', 'settle-modal', 'more-menu', 'family-modal', 'qa-modal'].some((id) => {
+  return ['help-modal', 'sleep-modal', 'room-modal', 'settle-modal', 'more-menu', 'family-modal', 'qa-modal', 'layout-modal'].some((id) => {
     const el = $(id); return el && !el.classList.contains('hidden');
   });
 }
@@ -2739,7 +2771,7 @@ function goRedecorate() {
 }
 function resetSlice() {
   if (state.placing) { state.layout = cloneLayout(state.placing.originLayout); state.placing = null; disposeGhost(); }
-  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
+  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'layout-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
   state.assetPreview = null; state.pendingPreviewEvent = null; state.previewSnapshot = null; state.showcaseAll = false;
   state.tutorial = null; state.pendingTutorial = false; hideTutorialCard();
   state.stats = freshStats();
@@ -3083,6 +3115,12 @@ function bindEvents() {
     if (getSavedGame()) { continueFromSave(); startTutorialNight(); }
     else beginNewGame({ identity: 'lord', structure: 'single', spouse: '伴侣', templateId: 'default' }, true);
   });
+  $('btn-home-layouts').addEventListener('click', openLayoutModal);
+  $('btn-layouts').addEventListener('click', openLayoutModal);
+  $('btn-layout-close').addEventListener('click', closeLayoutModal);
+  $('layout-modal').addEventListener('click', (e) => {
+    if (e.target === $('layout-modal') || e.target.closest('[data-layout-close]')) closeLayoutModal();
+  });
   $('btn-home-help').addEventListener('click', () => openHelp());
   $('btn-home-reset').addEventListener('click', resetSaveFromHome);
   $('btn-setup-cancel').addEventListener('click', cancelSetup);
@@ -3236,7 +3274,8 @@ function bindEvents() {
     const k = (e.key || '').toLowerCase();
     if (e.key === 'Escape') {
       if (state.screen === 'setup') { cancelSetup(); return; }
-      if (!$('help-modal').classList.contains('hidden')) closeHelp();
+      if (!$('layout-modal').classList.contains('hidden')) closeLayoutModal();
+      else if (!$('help-modal').classList.contains('hidden')) closeHelp();
       else if (!$('qa-modal').classList.contains('hidden')) closeQAModal();
       else if (!$('family-modal').classList.contains('hidden')) closeFamilyModal();
       else if (!$('sleep-modal').classList.contains('hidden')) closeSleepModal();

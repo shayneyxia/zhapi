@@ -660,6 +660,38 @@ export const FAMILY_TEMPLATES = [
 ];
 export const TEMPLATE_BY_ID = Object.fromEntries(FAMILY_TEMPLATES.map((t) => [t.id, t]));
 
+/* ---------------- 4 档户型（H1 当前可玩；H2–H4 为正式版方案预览） ---------------- */
+export const HOUSE_TIERS = [
+  {
+    id: 'H1', name: '一居', tag: '初始户型', icon: '🏠', playable: true, roomsN: 5, gridText: '2 × 3 缺 1 · 约 48㎡',
+    price: '初始拥有', budget: 160, income: '×1.00', carry: 2,
+    feature: '5 格：主卧 / 次卧 / 厨房 / 客厅 / 阳台·卫浴；当前 3D 切片的可玩样板间。',
+    notes: ['4 间房可免费改用途（主卧/次卧/厨房/客厅）', '阳台固定为宠物与晾晒区', '24 件家具、默认摆好 12 件'],
+    rows: [['🛏 主卧', '🛏 次卧', '🍳 厨房'], ['🛋 客厅', '🚿 阳台', '']],
+  },
+  {
+    id: 'H2', name: '两居', tag: '第 6 格解锁', icon: '🏡', playable: false, roomsN: 6, gridText: '2 × 3 全开 · 约 68㎡',
+    price: '¥15,000', budget: 180, income: '×1.10', carry: 3,
+    feature: '第 6 格按家庭模板自动命名：儿童房 / 老人房 / 宠物房 / 婴儿房，对应事件 Lv−1。',
+    notes: ['6 格全部开房，无空置格', '多一间弹性房，可承接第 6 类用途', '预算 160 → 180，结算收益 ×1.10，携带槽 2 → 3'],
+    rows: [['🛏 主卧', '🛏 次卧', '🍳 厨房'], ['🛋 客厅', '🚿 阳台', '🧸 第 6 格 · 弹性房']],
+  },
+  {
+    id: 'H3', name: '两居·大', tag: '第 7 格 · 书房', icon: '🏘️', playable: false, roomsN: 7, gridText: '2 × 4 缺 1 · 约 84㎡',
+    price: '¥8,000（升级差价）', budget: 200, income: '×1.15', carry: 3,
+    feature: '第 7 格固定为「书房」：学习 / 情绪事件 Lv−1；房屋档位 ≥3 起事件 Lv+1、阶段 +1（封顶 4 步）。',
+    notes: ['书房承接学习 / 情绪 / 加班阅读类事件', '事件难度与阶段数同步上调，长线更耐玩', '预算 200，收益 ×1.15'],
+    rows: [['🛏 主卧', '🛏 次卧', '🍳 厨房', '📚 第 7 格 · 书房'], ['🛋 客厅', '🚿 阳台', '🧸 第 6 格 · 弹性房', '']],
+  },
+  {
+    id: 'H4', name: '三居', tag: '第 8 格 · 客房', icon: '🏚️', playable: false, roomsN: 8, gridText: '2 × 4 全开 · 约 102㎡',
+    price: '¥40,000（累计）', budget: 220, income: '×1.20', carry: 4,
+    feature: '第 8 格「客房」：每夜预算再 +10；事件最多 4 步；阳台外车位可停放代步车（3D 可见）。',
+    notes: ['8 格全开：主卧 / 次卧 / 厨房 / 书房 / 客厅 / 阳台 / 弹性房 / 客房', '预算 220（客房另 +10），收益 ×1.20，携带槽 4', '三居是正式版 60–80 夜的长线目标'],
+    rows: [['🛏 主卧', '🛏 次卧', '🍳 厨房', '📚 书房'], ['🛋 客厅', '🚿 阳台', '🧸 第 6 格 · 弹性房', '🛏 第 8 格 · 客房']],
+  },
+];
+
 function normalizeCalendarNight(nightNo) { return (((nightNo - 1) % 24) + 24) % 24 + 1; }
 
 function buildNightMods(seasons, affixes) {

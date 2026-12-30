@@ -215,6 +215,39 @@ body[data-screen="setup"] #tutorial-card,body[data-screen="setup"] #btn-furnitur
   .setup-card{width:96vw;padding:12px 11px}
   .tutorial-card{left:8px;right:8px;top:118px;width:auto}
 }
+/* ===== 户型图鉴 H1–H4 ===== */
+.layout-card{width:min(900px,96vw);max-height:90vh}
+.layout-note{font-size:11px;line-height:1.6;color:#b8c9dd;background:rgba(20,28,42,.78);border:1px solid rgba(140,170,205,.22);border-radius:10px;padding:7px 9px}
+.layout-note b{color:#bff5d8}
+.layout-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;overflow:auto;padding:2px 1px 4px}
+.layout-item{border:1px solid rgba(140,170,205,.24);background:rgba(15,22,35,.8);border-radius:13px;padding:10px 11px;display:flex;flex-direction:column;gap:7px}
+.layout-item.current{border-color:rgba(127,224,168,.7);background:rgba(20,48,40,.72);box-shadow:0 0 0 1px rgba(127,224,168,.22) inset}
+.layout-item.future{border-style:dashed}
+.layout-item-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.layout-item-head b{font-size:14px;display:flex;align-items:center;gap:5px}
+.layout-item-head .li-tag{font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(120,155,200,.16);border:1px solid rgba(120,155,200,.28);color:#c5d6ea}
+.layout-item-head .li-tag.ok{background:rgba(80,200,140,.18);border-color:rgba(110,230,170,.5);color:#c9f8df}
+.layout-item-head .li-price{margin-left:auto;font-size:11px;font-weight:800;color:#ffe2a6}
+.layout-item .li-grid{font-size:10.5px;color:#9fb4cc}
+.floorplan{display:grid;gap:4px}
+.fp-cell{min-height:38px;border-radius:8px;border:1px solid rgba(140,170,205,.26);background:rgba(22,31,48,.86);display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;font-weight:700;line-height:1.25;padding:4px 3px;color:#dbe7f6}
+.fp-cell.extra{border-color:rgba(255,209,102,.45);background:rgba(64,49,20,.6);color:#ffe6b0}
+.fp-cell.study{border-color:rgba(150,190,255,.55);background:rgba(26,42,72,.8);color:#d8e7ff}
+.fp-cell.guest{border-color:rgba(255,150,190,.5);background:rgba(56,26,42,.7);color:#ffd8e8}
+.fp-cell.empty{border-style:dashed;background:rgba(14,19,29,.4);color:#6f8198;font-weight:600}
+.layout-item .li-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.layout-item .li-metrics span{font-size:10px;padding:3px 5px;border-radius:7px;background:rgba(120,155,200,.1);border:1px solid rgba(120,155,200,.16);text-align:center;color:#c2d3e7}
+.layout-item .li-metrics b{display:block;font-size:11px;color:#fff2dc}
+.layout-item .li-feature{font-size:11px;line-height:1.55;color:#bccde1}
+.layout-item .li-notes{margin:0;padding-left:15px;font-size:10.5px;line-height:1.55;color:#95abc4}
+.layout-item .li-foot{display:flex;justify-content:flex-end;margin-top:auto}
+.layout-item .li-foot .btn{padding:4px 9px;font-size:11px}
+@media (max-width:720px){
+  .layout-list{grid-template-columns:1fr}
+  .layout-card{width:96vw;padding:11px 10px}
+  .fp-cell{min-height:34px;font-size:9.5px}
+}
+
 /* ===== 资产验收台 / 试演 ===== */
 .preview-banner{position:fixed;left:50%;top:112px;transform:translateX(-50%);z-index:46;display:flex;align-items:center;gap:10px;max-width:94vw;padding:7px 9px 7px 12px;border-radius:12px;background:rgba(38,26,12,.94);border:1px solid rgba(255,200,90,.75);box-shadow:0 10px 30px rgba(0,0,0,.55);color:#ffe7b0;font-size:12px;font-weight:800}
 .preview-banner.hidden{display:none!important}
