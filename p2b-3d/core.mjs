@@ -434,12 +434,12 @@ export const ACTIONS = [
     sleep: 30, budget: 12, dH: 12, dB: 8, dE: 8, desc: '动手解决 / 修好现场（材料费 ¥12）',
   },
   {
-    id: 'chores', name: '一起做家务', emoji: '🧹', role: 'chores', tags: ['chores'],
-    sleep: 20, budget: 0, dH: 8, dB: 2, dE: 4, desc: '一起收拾残局；洗碗机 / 燃气灶可减耗',
+    id: 'humor', name: '幽默化解', emoji: '😄', role: 'humor', tags: ['humor', 'emotion'],
+    sleep: 15, budget: 0, dH: 5, dB: -2, dE: 5, desc: '开个玩笑缓和气氛',
   },
   {
-    id: 'prep', name: '提前备书包', emoji: '🎒', role: 'prep', tags: ['prep', 'study'],
-    sleep: 20, budget: 8, dH: 4, dB: 0, dE: 4, desc: '提前准备学习用品；儿童书桌可减耗',
+    id: 'reason', name: '共情 + 讲道理', emoji: '💬', role: 'reason', tags: ['reason', 'talk'],
+    sleep: 20, budget: 0, dH: 8, dB: 3, dE: 8, desc: '把事情摊开来讲道理',
   },
   {
     id: 'scold', name: '严厉批评', emoji: '💢', role: 'scold', tags: ['special'],
@@ -447,9 +447,41 @@ export const ACTIONS = [
     instantClose: true,
   },
   {
+    id: 'money', name: '花钱摆平', emoji: '💸', role: 'gift', tags: ['gift'],
+    sleep: 15, budget: 55, dH: 6, dB: -2, dE: 5, desc: '花 ¥55 解决；同夜第 2 次起收益减半',
+  },
+  {
+    id: 'help', name: '请外援', emoji: '🤝', role: 'help', tags: ['help'],
+    sleep: 25, budget: 40, dH: 8, dB: -5, dE: 5, desc: '花 ¥40 请人搭把手；每夜限 1 次', perNight: 1,
+  },
+  {
     id: 'ignore', name: '冷处理', emoji: '🙈', role: 'ignore', tags: ['special'],
     sleep: 0, budget: 0, dH: -4, dB: 3, dE: -8, desc: '0 消耗兜底：30% 事件直接消失，否则推进 1 步',
     ignore: true,
+  },
+  {
+    id: 'er', name: '送医 / 夜间急诊', emoji: '🚑', role: 'er', tags: ['er', 'medical'],
+    sleep: 90, budget: 120, dH: 15, dB: 8, dE: 10, desc: '送医院 / 夜间急诊（¥120）；很花时间与预算',
+  },
+  {
+    id: 'prep', name: '提前备书包', emoji: '🎒', role: 'prep', tags: ['prep', 'study'],
+    sleep: 20, budget: 8, dH: 4, dB: 0, dE: 4, desc: '提前准备学习用品；儿童书桌可减耗',
+  },
+  {
+    id: 'chores', name: '一起做家务', emoji: '🧹', role: 'chores', tags: ['chores'],
+    sleep: 20, budget: 0, dH: 8, dB: 2, dE: 4, desc: '一起收拾残局；洗碗机 / 燃气灶可减耗',
+  },
+  {
+    id: 'allnight', name: '通宵陪护', emoji: '🕯️', role: 'allnight', tags: ['allnight', 'care'],
+    sleep: 120, budget: 0, dH: 20, dB: 5, dE: 20, desc: '通宵守着对方；非常消耗睡眠',
+  },
+  {
+    id: 'breathe', name: '深呼吸', emoji: '🌬️', role: 'utility', tags: ['utility'], kind: 'utility', noClose: true, perNight: 2,
+    sleep: 15, budget: 0, dH: 0, dB: -10, dE: 0, desc: '不关闭事件；降血压（B 下限 80）；每夜 2 次',
+  },
+  {
+    id: 'overtime', name: '熬夜加班', emoji: '🌙', role: 'utility', tags: ['utility'], kind: 'utility', noClose: true, perNight: 1,
+    sleep: 60, budget: -60, dH: -2, dB: 5, dE: 0, desc: '不关闭事件；睡眠换 +¥60 预算；每夜 1 次',
   },
 ];
 export const ACTION_BY_ID = Object.fromEntries(ACTIONS.map(a => [a.id, a]));
@@ -1285,7 +1317,7 @@ export function effectiveEventInfo(def, dynamicRoomUse, effects) {
 export const GAIN_COEF = { 1: 1.0, 2: 0.65, 3: 0.50, 4: 0.42 };
 export const TIME_COEF = { 1: 1.0, 2: 0.65, 3: 0.52, 4: 0.45 };
 
-export function computeActionOutcome(action, evInfo, effects) {
+export function computeActionOutcome(action, evInfo, effects, opts = {}) {
   const night = effects?.night || null;
   const applyNightMods = (out) => {
     if (night) {
@@ -1309,6 +1341,18 @@ export function computeActionOutcome(action, evInfo, effects) {
     out.dH = Math.round(out.dH); out.dB = Math.round(out.dB); out.dE = Math.round(out.dE);
     return out;
   };
+  // 实用动作：不关闭事件、不推进步数，直接结算数值
+  if (action.kind === 'utility' || action.noClose) {
+    const out = {
+      actionId: action.id, sleep: action.sleep || 0, budget: action.budget || 0,
+      dH: action.dH || 0, dB: action.dB || 0, dE: action.dE || 0,
+      instantClose: false, ignore: false, noClose: true, utility: true,
+      notes: [], hiddenMatch: false, hiddenAbsurd: false,
+    };
+    if (action.id === 'breathe') out.notes.push('不关闭事件 · B 下限 80');
+    if (action.id === 'overtime') out.notes.push('不关闭事件 · 用睡眠换 +¥60 预算');
+    return applyNightMods(out);
+  }
   if (action.id === 'scold') {
     return applyNightMods({
       actionId: 'scold', sleep: 8, budget: 0, dH: -10, dB: 7, dE: -15,
@@ -1345,8 +1389,15 @@ export function computeActionOutcome(action, evInfo, effects) {
     notes.push(`${effects.actionSleepMinSource.study || '家具'} 睡眠 ${mod}min`);
   }
   sleep = Math.max(4, sleep);
+  const tags = evInfo.tags || [];
   const hiddenMatch = !!(action.role && evInfo.plan && evInfo.plan.includes(action.role));
-  const hiddenMult = hiddenMatch ? 1.3 : 1.0;
+  // 隐藏离谱判定：非健康事件送急诊 / 通宵陪护 → ×0.5 且额外受罚（界面不提示）
+  const hiddenAbsurd = (action.id === 'er' || action.id === 'allnight') && !tags.includes('health');
+  let hiddenMult = hiddenMatch ? 1.3 : hiddenAbsurd ? 0.5 : 1.0;
+  if (action.id === 'money' && (opts.moneyUses || 0) >= 1) {
+    hiddenMult *= 0.5;
+    notes.push('花钱摆平：同夜第 2 次起收益减半');
+  }
   const scaleGain = (val, positiveIsGood) => {
     if (!val) return 0;
     const isPositive = positiveIsGood ? val > 0 : val < 0;
@@ -1355,6 +1406,10 @@ export function computeActionOutcome(action, evInfo, effects) {
   let dH = scaleGain(action.dH, true);
   let dB = scaleGain(action.dB, false);
   let dE = scaleGain(action.dE, true);
+  if (hiddenAbsurd) {
+    dH -= 3; dB += 2; dE -= 4;
+    notes.push('离谱判定：额外 H−3 / B+2 / E−4');
+  }
   let hBonusApplied = 0;
   if (dH > 0 && evInfo.hBonus > 0) {
     hBonusApplied = evInfo.hBonus;
@@ -1364,7 +1419,7 @@ export function computeActionOutcome(action, evInfo, effects) {
   return applyNightMods({
     actionId: action.id, sleep, budget,
     dH, dB, dE,
-    instantClose: false, ignore: false, notes, hiddenMatch, hiddenAbsurd: false, hBonusApplied,
+    instantClose: false, ignore: false, notes, hiddenMatch, hiddenAbsurd, hBonusApplied,
   });
 }
 

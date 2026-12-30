@@ -1805,10 +1805,10 @@ function updateTutorialCard() {
   $('tc-progress').textContent = [0, 1, 2].map((i) => (i < done ? '✓' : (state.active && i === activeIdx) ? '●' : '○')).join(' ');
 }
 function openHomeOverlay() { showScreen('home'); resetCameraHome(true); updateHomeContinue(); }
-function goHomeFromGame() {
+function goHomeFromGame(force = false) {
   if (state.assetPreview) exitAssetPreview(true);
   if (state.phase === 'night') {
-    if (!window.confirm('夜班进行中，返回首页将放弃本夜（已保存的布局 / 家庭会保留）。确定返回？')) return;
+    if (!force && !window.confirm('夜班进行中，返回首页将放弃本夜（已保存的布局 / 家庭会保留）。确定返回？')) return;
     state.nightNo = Math.max(0, state.nightNo - 1);
     state.phase = 'layout'; state.night = null; state.active = null; state.panelOpen = false; state.keys = {};
     $('action-panel')?.classList.add('hidden'); $('event-card')?.classList.add('hidden'); $('event-bubble')?.classList.add('hidden');
@@ -1827,10 +1827,23 @@ function goHomeFromGame() {
   }
   if (state.phase === 'layout') saveProgress();
   closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu(); hideTip();
+  closeHelp(); closeLayoutModal(); closeAllMetaModals();
+  document.body.classList.remove('panel-open');
+  $('action-panel')?.classList.add('hidden'); $('event-card')?.classList.add('hidden'); $('event-bubble')?.classList.add('hidden');
+  $('settle-modal')?.classList.add('hidden');
   showScreen('home');
   resetCameraHome(true);
   syncAudioScene(); updateHUD(); updateActorBadges(); projectLabels(); renderRoomChipsStatic();
   sfx('click');
+}
+// 任何场合一键退出回主页（不弹确认，跨过所有弹窗 / 向导 / 夜班 / 结算 / 预览）
+function quickHome() {
+  if (state.assetPreview) exitAssetPreview(true);
+  if (state.screen === 'setup') { cancelSetup(); showScreen('home'); updateHomeContinue(); return; }
+  goHomeFromGame(true);
+  closeAllMetaModals(); closeHelp(); closeLayoutModal();
+  showScreen('home');
+  updateHomeContinue();
 }
 function hideTutorialCard() { $('tutorial-card')?.classList.add('hidden'); }
 function continueFromSave(slot = activeSlot) {
@@ -2433,7 +2446,7 @@ function closeHelp() { $('help-modal').classList.add('hidden'); }
 
 /* ================= 夜班事件流程 ================= */
 const MEMBER_LABEL = { parent: '🧑 家长', partner: '🧑‍🤝‍🧑 伴侣', child: '🧒 孩子', teen: '🧑‍🎓 大宝（青少年）', baby: '👶 二宝（婴儿）', elder: '👵 奶奶', elderY: '👴 爷爷', dog: '🐕 柴犬', cat: '🐈‍⬛ 黑猫', gpig: '🐹 荷兰猪（三只）', parrot: '🦜 鹦鹉', fish: '🐟 金鱼' };
-const ROLE_LABEL = { listen: '倾听', solve: '动手', chores: '家务', prep: '准备', scold: '应急', ignore: '兜底' };
+const ROLE_LABEL = { listen: '倾听', solve: '动手', humor: '气氛', reason: '讲理', scold: '应急', gift: '花钱', help: '外援', ignore: '兜底', er: '急诊', prep: '准备', chores: '家务', allnight: '陪护', utility: '实用' };
 const MODE_LABEL = { solved: '✅ 解决', scold: '💢 批评止损', ignore: '🙈 冷处理', timeout: '⏰ 超时失控' };
 
 function applyDelta(dH, dB, dS, dM, dE, memberId) {
@@ -2675,7 +2688,7 @@ function startNight() {
     const roomId = EDITABLE_ROOM_IDS.find(r => baseUse(state.roomUses[r]) === baseUse(def.use)) || 'living';
     q.push({ eventId: def.id, def, roomId, roomUse: state.roomUses[roomId], info: effectiveEventInfo(def, state.roomUses[roomId], state.effects), bigNight: true });
   }
-  state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt, finishAt: null, ctx, mode: state.mode };
+  state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt, finishAt: null, ctx, mode: state.mode, actionUses: {} };
   state.hotIdle = 0;
   state.hot = false; state.hotTarget = 0; state.threatReason = '';
   hideEventProps(); resetEventPropsVisual();
@@ -2774,9 +2787,28 @@ function actionDeltaHTML(out) {
   if (out.dH) arr.push(`<span class="delta ${out.dH > 0 ? 'pos' : 'neg'}">H ${signed(out.dH)}</span>`);
   if (out.dB) arr.push(`<span class="delta ${out.dB < 0 ? 'pos' : 'neg'}">B ${signed(out.dB)}</span>`);
   arr.push(`<span class="delta neg">S −${out.sleep}min</span>`);
-  if (out.budget) arr.push(`<span class="delta neg">¥−${out.budget}</span>`);
+  if (out.budget) arr.push(`<span class="delta ${out.budget < 0 ? 'pos' : 'neg'}">${out.budget < 0 ? `预算 +¥${-out.budget}` : `预算 −¥${out.budget}`}</span>`);
   if (out.dE) arr.push(`<span class="delta ${out.dE > 0 ? 'pos' : 'neg'}">E ${signed(out.dE)}</span>`);
   return arr.join('');
+}
+// 实用动作受当前数值约束：深呼吸最低降到 B=80
+function stateAdjustedOutcome(out, action) {
+  if (action.id !== 'breathe') return out;
+  const drop = Math.min(Math.abs(out.dB), Math.max(0, state.B - 80));
+  return { ...out, dB: -drop };
+}
+function actionUseLimit(action) {
+  if (action.perNight) return action.perNight;
+  return 0;
+}
+function actionUsedCount(action) {
+  return (state.night && state.night.actionUses && state.night.actionUses[action.id]) || 0;
+}
+function actionBudgetText(out) {
+  return out.budget < 0 ? `+¥${-out.budget}` : `¥${out.budget}`;
+}
+function deltaSummary(out) {
+  return `H ${signed(out.dH)} · B ${signed(out.dB)} · 睡眠 −${out.sleep}min · ${out.budget < 0 ? `预算 +¥${-out.budget}` : `预算 −¥${out.budget}`} · E ${signed(out.dE)}`;
 }
 function renderActionPanel() {
   const ev = state.active; if (!ev) return;
@@ -2799,19 +2831,27 @@ function renderActionPanel() {
   if (def.wild) mods.push(`<span class="tag wild">⚠ 离谱事件（在场保持高压伪人态）</span>`);
   if (ev.timeoutCount > 0) mods.push(`<span class="tag wild">⏰ 已超时 ×${ev.timeoutCount}</span>`);
   $('panel-mods').innerHTML = mods.join('');
-  // 动作卡
+  // 动作卡：12 个处置动作 + 2 个实用动作
+  const moneyUses = actionUsedCount(ACTION_BY_ID.money);
   const html = ACTIONS.map((action) => {
-    const out = computeActionOutcome(action, info, state.effects);
-    const noSleep = out.sleep > state.S, noBudget = out.budget > state.M;
-    const expensive = noSleep || noBudget;
+    const base = computeActionOutcome(action, info, state.effects, { moneyUses });
+    const out = stateAdjustedOutcome(base, action);
+    const limit = actionUseLimit(action);
+    const used = actionUsedCount(action);
+    const exhausted = limit > 0 && used >= limit;
+    const noSleep = out.sleep > state.S;
+    const noBudget = out.budget > 0 && out.budget > state.M;
+    const blocked = exhausted || noSleep || noBudget;
     const notes = out.notes.map(n => `<div class="ac-note">✦ ${n}</div>`).join('');
-    return `<button type="button" class="action-card${expensive ? ' expensive' : ''}" data-action="${action.id}">
+    const limitTxt = limit > 0 ? `<span class="ac-limit${exhausted ? ' out' : ''}">${exhausted ? `已用完 ${used}/${limit}` : `本夜 ${used}/${limit}`}</span>` : '';
+    const warn = exhausted ? `本夜次数已用完（${limit} 次）` : `${noSleep ? '睡眠不足 ' : ''}${noBudget ? '预算不足' : ''}`;
+    return `<button type="button" class="action-card${action.kind === 'utility' ? ' utility' : ''}${blocked ? ' expensive' : ''}" data-action="${action.id}"${exhausted ? ' disabled' : ''}>
       <div class="ac-top"><span class="ac-icon">${action.emoji}</span><span class="ac-name">${action.name}</span><span class="ac-role">${ROLE_LABEL[action.role] || ''}</span></div>
       <div class="ac-tags">${action.desc}</div>
-      <div class="ac-cost"><span class="${out.sleep ? '' : 'zero'}">⏱ ${out.sleep}min</span><span class="${out.budget ? '' : 'zero'}">¥${out.budget}</span></div>
+      <div class="ac-cost"><span class="${out.sleep ? '' : 'zero'}">⏱ ${out.sleep}min</span><span class="${out.budget ? '' : 'zero'}">${actionBudgetText(out)}</span>${limitTxt}</div>
       <div class="ac-delta">${actionDeltaHTML(out)}</div>
       ${notes}
-      ${expensive ? `<div class="ac-warn">${noSleep ? '睡眠不足 ' : ''}${noBudget ? '预算不足' : ''}</div>` : ''}
+      ${blocked ? `<div class="ac-warn">${warn}</div>` : ''}
     </button>`;
   }).join('');
   $('action-grid').innerHTML = html;
@@ -2822,11 +2862,20 @@ function doAction(actionId) {
   const ev = state.active;
   if (!ev || !state.panelOpen || state.phase !== 'night') return;
   const action = ACTION_BY_ID[actionId]; if (!action) return;
-  const out = computeActionOutcome(action, ev.info, state.effects);
-  if (out.sleep > state.S || out.budget > state.M) {
+  const night = state.night;
+  if (!night) return;
+  const limit = actionUseLimit(action);
+  if (limit > 0 && actionUsedCount(action) >= limit) {
+    toast(`本夜「${action.name}」已用完（限 ${limit} 次）`);
+    sfx('absurd'); return;
+  }
+  const base = computeActionOutcome(action, ev.info, state.effects, { moneyUses: actionUsedCount(ACTION_BY_ID.money) });
+  const out = stateAdjustedOutcome(base, action);
+  if (out.sleep > state.S || (out.budget > 0 && out.budget > state.M)) {
     toast('⏱ 睡眠或 💰 预算不足，换一个动作吧');
     sfx('absurd'); return;
   }
+  night.actionUses[action.id] = (night.actionUses[action.id] || 0) + 1;
   applyDelta(out.dH, out.dB, -out.sleep, -out.budget, out.dE, ev.def.member);
   if (state.B >= 150) {
     state.bloodCrash = true;
@@ -2838,7 +2887,17 @@ function doAction(actionId) {
   parentActor.gesture = .65;
   state.stats.interactions++;
   blinkStat('val-h');
-  const deltaTxt = `H ${signed(out.dH)} · B ${signed(out.dB)} · 睡眠 −${out.sleep}min · 预算 −¥${out.budget} · E ${signed(out.dE)}`;
+  const deltaTxt = deltaSummary(out);
+
+  // 实用动作：不推进步数、不关闭事件，当前面板保持打开
+  if (out.utility || action.noClose) {
+    const extraTxt = action.id === 'breathe' ? (out.dB === 0 ? ' · 血压已在下限' : '') : '';
+    toast(`${action.emoji} ${action.name}：${deltaTxt}${extraTxt} · 事件仍在，继续处置`, 3000);
+    computeHotAndAudio();
+    updateHUD(); renderActionPanel(); updateActorBadges();
+    sfx('click');
+    return;
+  }
 
   if (out.instantClose) {
     // 严厉批评：无视剩余步数，立即关闭
@@ -4023,6 +4082,7 @@ function bindEvents() {
     if (fin) { beginNewGame(setupDraft(), fin.dataset.setupFinish === 'tutorial'); }
   });
   $('btn-home-back').addEventListener('click', () => { closeMoreMenu(); goHomeFromGame(); });
+  $('btn-quick-home')?.addEventListener('click', quickHome);
   $('btn-replay-tutorial').addEventListener('click', () => { closeMoreMenu(); startTutorialNight(); });
   $('btn-settle-home').addEventListener('click', goHomeFromGame);
   $('qa-modal').addEventListener('click', (e) => {

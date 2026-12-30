@@ -456,3 +456,22 @@ body[data-phase="night"] .toast{bottom:92px}
   .col-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .col-wild{grid-template-columns:1fr}
 }
+
+/* ---------- 任何场合一键回主页 ---------- */
+.quick-home{position:fixed!important;left:12px;top:10px;z-index:120!important;display:inline-flex;align-items:center;gap:4px;
+  padding:6px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.28);background:rgba(14,17,25,.9);color:#eef4fb;
+  font-size:12px;font-weight:800;line-height:1.2;box-shadow:0 6px 18px rgba(0,0,0,.5);backdrop-filter:blur(8px);cursor:pointer;white-space:nowrap}
+.quick-home:hover{background:rgba(36,44,62,.96);border-color:rgba(255,255,255,.45)}
+body[data-screen="home"] .quick-home{display:none!important}
+body:not([data-screen="home"]) #top-ui .top-row{padding-left:84px}
+
+/* ---------- 14 动作卡：实用动作 / 次数标记 ---------- */
+.action-card.utility{border-style:dashed;background:rgba(18,24,36,.88)}
+.action-card.utility .ac-role{color:#9ad7ff;border-color:rgba(120,190,255,.35)}
+.action-card:disabled{opacity:.45;cursor:not-allowed}
+.action-card .ac-limit{font-size:9.5px;font-weight:800;color:#ffd166;background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.3);border-radius:999px;padding:0 5px;white-space:nowrap}
+.action-card .ac-limit.out{color:#ff9d9d;background:rgba(255,90,90,.12);border-color:rgba(255,120,120,.3)}
+@media (max-width:560px){
+  .quick-home{left:8px;top:8px;padding:5px 9px;font-size:11px}
+  body:not([data-screen="home"]) #top-ui .top-row{padding-left:72px}
+}

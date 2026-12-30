@@ -151,6 +151,22 @@ ok(out.hiddenMatch === true && out.dH > 0 && out.sleep >= 4, '对症行为隐藏
 const out2 = c.computeActionOutcome(c.ACTION_BY_ID.scold, evInfo, effAll);
 ok(out2.instantClose === true && out2.dH === -10 && out2.sleep === 8, '严厉批评固定 8min/H−10 立即关闭');
 
+// 完整 14 动作（12 处置 + 2 实用）
+const ACT_IDS = ['empathy', 'diy', 'humor', 'reason', 'scold', 'money', 'help', 'ignore', 'er', 'prep', 'chores', 'allnight', 'breathe', 'overtime'];
+ok(c.ACTIONS.length === 14 && ACT_IDS.every(id => c.ACTION_BY_ID[id]), '恢复完整 14 个动作（12 处置 + 2 实用）');
+ok(c.ACTION_BY_ID.help.perNight === 1 && c.ACTION_BY_ID.breathe.noClose === true && c.ACTION_BY_ID.overtime.noClose === true, '请外援/深呼吸/熬夜加班次数与不关闭标记');
+const money1 = c.computeActionOutcome(c.ACTION_BY_ID.money, evInfo, effAll, { moneyUses: 0 });
+const money2 = c.computeActionOutcome(c.ACTION_BY_ID.money, evInfo, effAll, { moneyUses: 1 });
+ok(money1.dH > money2.dH && money2.notes.some(n => n.includes('第 2 次')), '花钱摆平同夜第 2 次起收益减半');
+const oEr = c.computeActionOutcome(c.ACTION_BY_ID.er, evInfo, effAll);
+ok(oEr.hiddenAbsurd === true && oEr.dH < c.computeActionOutcome(c.ACTION_BY_ID.er, { ...evInfo, tags: ['health'] }, effAll).dH, '非健康事件送急诊判离谱并受罚');
+const oNight = c.computeActionOutcome(c.ACTION_BY_ID.allnight, evInfo, effAll);
+ok(oNight.hiddenAbsurd === true, '非健康事件通宵陪护判离谱');
+const oBreath = c.computeActionOutcome(c.ACTION_BY_ID.breathe, evInfo, effAll);
+ok(oBreath.utility === true && oBreath.noClose === true && oBreath.dB === -10 && oBreath.sleep === 15, '深呼吸 15min/B−10 且不关闭事件');
+const oOT = c.computeActionOutcome(c.ACTION_BY_ID.overtime, evInfo, effAll);
+ok(oOT.utility === true && oOT.budget === -60 && oOT.sleep === 60 && oOT.dH === -2 && oOT.dB === 5, '熬夜加班 60min 换 +¥60 预算且不关闭事件');
+
 // 静态文件断言
 const app = fs.readFileSync(new URL('../app.mjs', import.meta.url), 'utf8');
 ok((app.match(/SLOT_COUNT = 4/g) || []).length === 1, '4 存档槽常量');
@@ -169,6 +185,10 @@ ok(app.includes('function settleRoastLine') && !app.includes('权重：和谐 40
 ok(!html.includes('存档槽') && !app.includes('存档槽'), '玩家界面统一使用「存档」');
 ok((html.match(/class="help-step"/g) || []).length === 6, '玩法说明精简为 6 条');
 ok(!html.includes('home-scene-hint') && !html.includes('setup-lead'), '首页与向导冗余说明已移除');
+ok(html.includes('id="btn-quick-home"') && app.includes('function quickHome') && app.includes('btn-quick-home') && app.includes('goHomeFromGame(true)'), '任何场合一键退出回主页入口与逻辑已接入');
+const cssClean = fs.readFileSync(new URL('../clean-ui.css', import.meta.url), 'utf8');
+ok(cssClean.includes('.quick-home') && cssClean.includes('body[data-screen="home"] .quick-home{display:none'), '快捷主页按钮在所有页面/弹窗之上且首页隐藏');
+ok(app.includes('action-card') && app.includes('action.kind === \'utility\'') && app.includes('actionUsedCount') && app.includes('state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt, finishAt: null, ctx, mode: state.mode, actionUses: {} }'), '14 动作面板渲染与每夜次数记录已接线');
 
 console.log(fail ? ('FAILED ' + fail) : 'ALL FORMAL REGRESSION PASS');
 process.exit(fail ? 1 : 0);
