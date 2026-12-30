@@ -6,7 +6,7 @@ import {
   buildNightQueue, effectiveEventInfo, computeActionOutcome, GAIN_COEF, TIME_COEF,
   buildNavGrid, findGridPath, findNearbyWalkable, cellWalkableAt, worldToCellIndex,
   faceKeyForE, overallFaceKey, scoreStats, BASE_BUDGET, GRID, NAV_PAD,
-  roomInterior, PLACE_GRID,
+  roomInterior, PLACE_GRID, makeRng,
 } from './core.mjs';
 import {
   buildHouse, buildParent, buildChild, buildElder, buildDog, buildFurniture, buildEventProps,
@@ -66,8 +66,9 @@ const state = {
   members: { parent: { E: 50 }, child: { E: 50 }, elder: { E: 50 }, dog: { E: 50 } },
   dockFilter: 'all',
   dockOpen: false,
-  wasd: false,
+  wasd: true,
   keys: {},
+  queueSeed: (Date.now() & 0x7fffffff) || 1,
   sleepPlan: { parent: 'bedDouble', child: 'childBed', elder: 'bedDouble' },
   placing: null, // { itemId, x, z, rot, valid, reason, originLayout, wasPlaced }
   roomModal: { open: false, room: 'living', pendingUse: 'living' },
@@ -505,11 +506,12 @@ function livePreviewUses() {
 function previewEffects() {
   return evaluateLayout(livePreviewLayout(), livePreviewUses());
 }
+function freshQueueSeed() { return ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) & 0x7fffffff) || 1; }
 function queueFor(uses, effects) {
-  const raw = buildNightQueue(uses);
+  const raw = buildNightQueue(uses, makeRng(state.queueSeed));
   return raw.map((q) => {
     const def = EVENTS[q.eventId];
-    const roomId = def.id === 'wild_photo' ? 'living' : q.roomId;
+    const roomId = q.roomId;
     const roomUse = uses[roomId] || def.use;
     const info = effectiveEventInfo(def, roomUse, effects);
     return { eventId: def.id, def, roomId, roomUse, info };
@@ -1040,7 +1042,7 @@ function updateHUD() {
   $('btn-undo').textContent = `↶${state.undoStack.length ? ` ${state.undoStack.length}` : ''}`;
   $('btn-undo').title = `撤销（${state.undoStack.length}/20）`;
   $('btn-soft').textContent = `伪人强度：${state.uncanny === 'standard' ? '标准' : '柔和'}`;
-  const bWasd = $('btn-wasd'); if (bWasd) bWasd.textContent = `⌨️ WASD 移动：${state.wasd ? '开' : '关'}`;
+  const bWasd = $('btn-wasd'); if (bWasd) bWasd.textContent = `⌨️ 键盘移动（WASD/方向键）：${state.wasd ? '开' : '关'}`;
   $('top-title').textContent = state.phase === 'layout' ? 'H1 一居' : state.phase === 'night' ? `第 ${state.nightNo} 夜` : '天亮结算';
   document.body.dataset.phase = state.phase === 'night' ? 'night' : state.phase === 'settle' ? 'settle' : 'layout';
   document.body.dataset.hot = state.hot ? 'true' : 'false';
@@ -1409,8 +1411,22 @@ function toggleWasd() {
   state.wasd = !state.wasd;
   state.keys = {};
   updateHUD();
-  toast(state.wasd ? '⌨️ WASD 移动已开启：夜班中点地板或按 WASD 移动' : '⌨️ WASD 移动已关闭：夜班中点击地板移动');
+  toast(state.wasd ? '⌨️ 键盘移动已开启：左手 WASD / ↑←↓→ 移动，右手鼠标选择处置方法' : '⌨️ 键盘移动已关闭：夜班中点击地板移动');
   sfx('click');
+}
+function anyOverlayOpen() {
+  return ['help-modal', 'sleep-modal', 'room-modal', 'settle-modal', 'more-menu'].some((id) => {
+    const el = $(id); return el && !el.classList.contains('hidden');
+  });
+}
+function moveDirOfKey(key) {
+  switch (key) {
+    case 'w': case 'arrowup': return 'w';
+    case 'a': case 'arrowleft': return 'a';
+    case 's': case 'arrowdown': return 's';
+    case 'd': case 'arrowright': return 'd';
+    default: return null;
+  }
 }
 function resetEventPropsVisual() {
   props.cold.visible = false;
@@ -1427,22 +1443,20 @@ function resetEventPropsVisual() {
 function setupEventProps(ev) {
   resetEventPropsVisual();
   const def = ev.def;
-  if (def.id === 'dog_chew') {
+  const prop = def.prop !== undefined ? def.prop : (def.use === 'kitchen' ? 'cold' : null);
+  if (prop === 'fluff') {
     const sofa = furnitureMeshes.sofa;
     if (sofa && sofa.userData.fluff) sofa.userData.fluff.visible = true;
-  } else if (def.id === 'kitchen_food' || def.use === 'kitchen') {
-    const p = state.layout.fridge;
-    const fx = p && p.placed ? p.x : ev.focus.x;
-    const fz = p && p.placed ? p.z : ev.focus.z;
-    props.cold.position.set(fx, 0, fz + .1);
+  } else if (prop === 'cold') {
+    props.cold.position.set(ev.focus.x, 0, ev.focus.z + .1);
     props.cold.visible = true;
-  } else if (def.id === 'elder_night') {
+  } else if (prop === 'dim') {
     props.dim.position.set(ev.ringPos.x, 1.05, ev.ringPos.z);
     props.dim.visible = true;
-  } else if (def.id === 'homework') {
+  } else if (prop === 'papers') {
     props.papers.position.set(ev.ringPos.x, .05, ev.ringPos.z);
     props.papers.visible = true;
-  } else if (def.id === 'wild_photo') {
+  } else if (prop === 'photo') {
     photo.extra.visible = true;
     photo.light.intensity = 3.2;
   }
@@ -1497,9 +1511,7 @@ function calcEventGeometry(ev) {
       cand = { x: state.grid.x0 + idx.c * state.grid.cell, z: state.grid.z0 + idx.r * state.grid.cell };
     } else cand = findNearbyWalkable(state.grid, tx, tz, [[0, 0]], 2);
     if (!cand) continue;
-    const inEvRoom = def.id === 'wild_photo'
-      ? (cand.x < 1.9 && cand.z > -.1)
-      : (cand.x >= room.x0 && cand.x <= room.x1 && cand.z >= room.z0 && cand.z <= room.z1);
+    const inEvRoom = cand.x >= room.x0 && cand.x <= room.x1 && cand.z >= room.z0 && cand.z <= room.z1;
     const sameActor = actorSpot && Math.hypot(cand.x - actorSpot.x, cand.z - actorSpot.z) < .5;
     const dist = Math.hypot(cand.x - focus.x, cand.z - focus.z);
     const score = (inEvRoom ? 6 : 0) + (sameActor ? -12 : 0) - Math.abs(dist - 1.4) * 1.4 + (dx >= 0 ? .2 : 0);
@@ -1897,6 +1909,7 @@ function goRedecorate() {
   state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
   state.members = { parent: { E: 50 }, child: { E: 50 }, elder: { E: 50 }, dog: { E: 50 } };
   state.useChangeLeft = 1;
+  state.queueSeed = freshQueueSeed();
   resetEventPropsVisual();
   placeActorsHome(true);
   resetCameraHome();
@@ -1922,6 +1935,7 @@ function resetSlice() {
   state.panelOpen = false; state.active = null; state.night = null; state.settle = null;
   state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
   state.nightNo = 0;
+  state.queueSeed = freshQueueSeed();
   state.stats = { layoutEdits: 0, layoutEditsBeforeStart: 0, layoutEditsAfterStart: 0, useChanges: 0, undoUsed: 0, pickups: 0, interactions: 0, timeouts: 0, firstNightDone: false };
   state.prevPreview = {};
   resetEventPropsVisual(); resetCameraHome(true);
@@ -2049,8 +2063,8 @@ function updateActors(dt, t) {
       continue;
     }
     let moving = false;
-    // 电脑端 WASD 自由移动（设置里开启；夜班且未打开处置面板）
-    if (a.id === 'parent' && state.phase === 'night' && !state.panelOpen && state.wasd && !(state.active && state.active.pendingInteract)) {
+    // 电脑端键盘自由移动（左手 WASD / 方向键；夜班且未打开处置面板/二级页面）
+    if (a.id === 'parent' && state.phase === 'night' && !state.panelOpen && state.wasd && !anyOverlayOpen() && !(state.active && state.active.pendingInteract)) {
       const kx = (state.keys.d ? 1 : 0) - (state.keys.a ? 1 : 0);
       const kz = (state.keys.w ? 1 : 0) - (state.keys.s ? 1 : 0);
       if (kx || kz) {
@@ -2315,17 +2329,19 @@ function bindEvents() {
       else if (state.panelOpen) closeActionPanel(true);
       return;
     }
-    if (state.placing && (e.key === 'r' || e.key === 'R')) { rotateGhost(e.shiftKey ? -1 : 1); return; }
+    if (state.placing && (k === 'r' || k === 'e')) { rotateGhost(e.shiftKey && k === 'r' ? -1 : 1); return; }
+    if (state.placing && k === 'q') { rotateGhost(-1); return; }
     if (state.placing && e.key === 'Enter') { commitPlacement(); return; }
-    if (state.wasd && state.phase === 'night' && !state.panelOpen && ['w', 'a', 's', 'd'].includes(k)) {
+    const dir = moveDirOfKey(k);
+    if (dir && state.wasd && state.phase === 'night' && !state.panelOpen && !anyOverlayOpen()) {
       if (state.active && state.active.pendingInteract) return;
-      state.keys[k] = true;
+      state.keys[dir] = true;
       e.preventDefault();
     }
   });
   window.addEventListener('keyup', (e) => {
-    const k = (e.key || '').toLowerCase();
-    if (state.keys) delete state.keys[k];
+    const dir = moveDirOfKey((e.key || '').toLowerCase());
+    if (state.keys) { delete state.keys[dir || (e.key || '').toLowerCase()]; }
   });
   window.addEventListener('blur', () => { state.keys = {}; });
 }

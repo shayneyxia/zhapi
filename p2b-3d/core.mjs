@@ -226,40 +226,160 @@ export const EVENTS = {
     member: 'dog', actor: 'dog', anchor: 'sofa', tags: ['living', 'pet', 'emotion'],
     plan: ['solve', 'chores'],
     short: '柴犬正在和沙发较劲，棉絮已经飞出来了。',
-    wildText: null,
+    wildText: null, prop: 'fluff',
+  },
+  child_tv: {
+    id: 'child_tv', use: 'living', title: '孩子半夜偷看电视', icon: '📺', wild: false, baseLv: 4,
+    member: 'child', actor: 'child', anchor: 'tv', anchorAlt: 'sofa', tags: ['living', 'emotion', 'night'],
+    plan: ['listen', 'prep'],
+    short: '电视亮着蓝光，孩子裹着被子装睡，遥控器还死死攥在手里。',
+    wildText: null, prop: null,
+  },
+  sofa_spill: {
+    id: 'sofa_spill', use: 'living', title: '沙发上的神秘污渍', icon: '🧽', wild: false, baseLv: 3,
+    member: null, actor: null, anchor: 'sofa', tags: ['living', 'chores', 'dirt'],
+    plan: ['chores', 'solve'],
+    short: '沙发上多了一摊温热的黏渍，凑近还能闻到一股说不出的甜味。',
+    wildText: null, prop: null,
+  },
+  wall_knock: {
+    id: 'wall_knock', use: 'living', title: '墙里传来三下敲击', icon: '🔨', wild: false, baseLv: 4,
+    member: null, actor: null, anchor: 'photo', anchorAlt: 'sofa', tags: ['living', 'noise', 'emotion'],
+    plan: ['listen', 'solve'],
+    short: '墙里传来三下敲击，停两秒，又敲三下——空心的墙后不该有节奏。',
+    wildText: null, prop: 'dim',
   },
   kitchen_food: {
     id: 'kitchen_food', use: 'kitchen', title: '冰箱门大开，食材全遭殃', icon: '🧊', wild: false, baseLv: 5,
     member: 'parent', actor: null, anchor: 'fridge', tags: ['food', 'chores', 'health'],
     plan: ['solve', 'chores'],
     short: '半夜冰箱自己弹开，冷气混着一股怪味漫出来……',
-    wildText: null,
+    wildText: null, prop: 'cold',
+  },
+  stove_dry: {
+    id: 'stove_dry', use: 'kitchen', title: '锅烧干了', icon: '🍳', wild: false, baseLv: 4,
+    member: null, actor: null, anchor: 'stove', anchorAlt: 'fridge', tags: ['kitchen', 'health', 'dirt'],
+    plan: ['solve', 'chores'],
+    short: '灶上那口锅已经烧得发红，锅底发出细小的噼啪声，厨房里全是焦味。',
+    wildText: null, prop: null,
+  },
+  dining_mess: {
+    id: 'dining_mess', use: 'kitchen', title: '餐桌上的剩菜山', icon: '🍽️', wild: false, baseLv: 3,
+    member: null, actor: null, anchor: 'dining', tags: ['kitchen', 'chores', 'dirt'],
+    plan: ['chores', 'solve'],
+    short: '晚饭的碗碟在桌上垒成了塔，最顶上那碗汤还在慢慢往外淌。',
+    wildText: null, prop: null,
+  },
+  fridge_note: {
+    id: 'fridge_note', use: 'kitchen', title: '冰箱上的陌生便签', icon: '📝', wild: false, baseLv: 4,
+    member: null, actor: null, anchor: 'fridge', tags: ['kitchen', 'emotion'],
+    plan: ['listen', 'chores'],
+    short: '冰箱门上贴着便签：「今晚别开最下面那层。」字迹和你的一模一样。',
+    wildText: null, prop: 'dim',
   },
   elder_night: {
     id: 'elder_night', use: 'master', title: '老人起夜找不到药', icon: '👵', wild: false, baseLv: 5,
     member: 'elder', actor: 'elder', anchor: 'nightstand', anchorAlt: 'bedDouble', tags: ['night', 'emotion', 'health'],
     plan: ['listen', 'prep'],
     short: '走廊灯没开，奶奶扶着墙在床头柜边摸来摸去。',
-    wildText: null,
+    wildText: null, prop: 'dim',
+  },
+  parent_insomnia: {
+    id: 'parent_insomnia', use: 'master', title: '家长睁眼到天亮', icon: '🛌', wild: false, baseLv: 4,
+    member: 'parent', actor: null, anchor: 'bedDouble', anchorAlt: 'nightstand', tags: ['night', 'emotion', 'health'],
+    plan: ['listen', 'prep'],
+    short: '你明明已经躺下，脑子却还在过明天早上的会——越躺越清醒，天快亮了。',
+    wildText: null, prop: 'dim',
+  },
+  elder_pills: {
+    id: 'elder_pills', use: 'master', title: '奶奶分不清药片', icon: '💊', wild: false, baseLv: 5,
+    member: 'elder', actor: 'elder', anchor: 'nightstand', anchorAlt: 'bedDouble', tags: ['night', 'health', 'emotion'],
+    plan: ['listen', 'prep'],
+    short: '床头柜上摊着七八板药，奶奶举着两粒白色药片认真问你：「是一样的吧？」',
+    wildText: null, prop: 'dim',
+  },
+  pillow_missing: {
+    id: 'pillow_missing', use: 'master', title: '枕头又不见了', icon: '🛏️', wild: false, baseLv: 3,
+    member: null, actor: null, anchor: 'bedDouble', anchorAlt: 'sleepPillow', tags: ['night', 'emotion'],
+    plan: ['chores', 'listen'],
+    short: '双人床上只剩一个枕头，另一个被叠得整整齐齐塞进了衣柜最上层。',
+    wildText: null, prop: null,
   },
   homework: {
     id: 'homework', use: 'second', title: '孩子作业写不完', icon: '🧒', wild: false, baseLv: 5,
     member: 'child', actor: 'child', anchor: 'childDesk', tags: ['study', 'emotion'],
     plan: ['prep', 'listen'],
     short: '台灯下作业本摊开着，孩子握着笔一动不动地盯着你。',
-    wildText: null,
+    wildText: null, prop: 'papers',
+  },
+  child_tantrum: {
+    id: 'child_tantrum', use: 'second', title: '孩子不肯睡觉', icon: '🧒', wild: false, baseLv: 4,
+    member: 'child', actor: 'child', anchor: 'childBed', tags: ['night', 'emotion'],
+    plan: ['listen', 'prep'],
+    short: '孩子把被子蒙过头顶，只露出一只眼睛盯着门口：「再讲一个。」',
+    wildText: null, prop: 'dim',
+  },
+  child_sick: {
+    id: 'child_sick', use: 'second', title: '孩子半夜发烧', icon: '🌡️', wild: false, baseLv: 5,
+    member: 'child', actor: 'child', anchor: 'childBed', tags: ['health', 'night'],
+    plan: ['listen', 'solve'],
+    short: '孩子的额头烫得吓人，体温计在黑暗里「滴」了一声。',
+    wildText: null, prop: 'dim',
+  },
+  uniform_missing: {
+    id: 'uniform_missing', use: 'second', title: '校服又不见了', icon: '👕', wild: false, baseLv: 4,
+    member: 'child', actor: 'child', anchor: 'childDesk', anchorAlt: 'childBed', tags: ['study', 'emotion'],
+    plan: ['prep', 'chores'],
+    short: '明天要穿的校服只剩一只袖子挂在椅背上，另一只不知去了哪里。',
+    wildText: null, prop: 'papers',
   },
   wild_photo: {
     id: 'wild_photo', use: 'living', title: '离谱：全家福里多了一个人', icon: '🖼️', wild: true, baseLv: 6,
     member: 'parent', actor: null, anchor: 'photo', tags: ['living', 'emotion', 'wild'],
     plan: ['listen', 'solve'],
     short: '全家都说那是「小叔」——可相框里多出来的那个人，正跟着镜头一起假笑。',
-    wildText: '全家都说那是「小叔」……你也在看吗？',
+    wildText: '全家都说那是「小叔」……你也在看吗？', prop: 'photo',
+  },
+  wild_speaker: {
+    id: 'wild_speaker', use: 'living', title: '离谱：智能音箱说你「不是人」', icon: '🔊', wild: true, baseLv: 6,
+    member: null, actor: null, anchor: 'tv', anchorAlt: 'sofa', tags: ['living', 'noise', 'emotion', 'wild'],
+    plan: ['listen', 'prep'],
+    short: '智能音箱半夜给全家挨个算命，轮到你时停了 3 秒：「你……不是人吧。」',
+    wildText: '音箱正用你的声音，继续往下念。', prop: 'cold',
+  },
+  wild_fridge: {
+    id: 'wild_fridge', use: 'kitchen', title: '离谱：冰箱自己下单 20 斤水饺', icon: '🥟', wild: true, baseLv: 6,
+    member: null, actor: null, anchor: 'fridge', tags: ['kitchen', 'food', 'wild'],
+    plan: ['solve', 'chores'],
+    short: '冰箱半夜自己下单，20 斤「全家福馅」速冻水饺堆满厨房，每包都印着全家假笑合影。',
+    wildText: '冰箱门缝里，又滚出来一包水饺。', prop: 'cold',
+  },
+  wild_essay: {
+    id: 'wild_essay', use: 'second', title: '离谱：作文《我的伪人爸爸》全校朗读', icon: '📖', wild: true, baseLv: 6,
+    member: 'child', actor: 'child', anchor: 'childDesk', tags: ['study', 'emotion', 'wild'],
+    plan: ['listen', 'prep'],
+    short: '孩子的作文《我的伪人爸爸》被老师当范文全校朗读，他正认真问你「伪人」是什么意思。',
+    wildText: '作文本上的字，正一行一行自己往下写。', prop: 'papers',
+  },
+  wild_granny: {
+    id: 'wild_granny', use: 'living', title: '离谱：奶奶把广场舞队领进客厅', icon: '💃', wild: true, baseLv: 6,
+    member: 'elder', actor: 'elder', anchor: 'sofa', tags: ['living', 'social', 'noise', 'wild'],
+    plan: ['listen', 'chores'],
+    short: '奶奶把广场舞队领进客厅，音响开到最大，门缝里挤着几张跟着节拍假笑的脸。',
+    wildText: '门外的舞步声，和屋里完全同步了。', prop: 'dim',
+  },
+  wild_fish: {
+    id: 'wild_fish', use: 'living', title: '离谱：金鱼用泡泡拼出 SOS', icon: '🐟', wild: true, baseLv: 6,
+    member: null, actor: null, anchor: 'tv', anchorAlt: 'sofa', tags: ['living', 'pet', 'wild'],
+    plan: ['listen', 'solve'],
+    short: '电视柜上凭空多出一只鱼缸，金鱼把泡泡排成箭头，一下一下指向你。',
+    wildText: '电视屏幕里，也有一条鱼在敲玻璃。', prop: 'cold',
   },
 };
 export const EVENT_BY_USE = {
   living: 'dog_chew', kitchen: 'kitchen_food', master: 'elder_night', second: 'homework',
 };
+export const EVENT_POOL_SIZE = Object.keys(EVENTS).length;
 
 /* ---------------- 几何 / OBB ---------------- */
 // 摆放网格与墙边余量：房间边界均为 0.1m 的整数倍，0.05m 吸附 + 0.1m 余量可让任意一侧稳定贴墙
@@ -458,14 +578,51 @@ export function hBonusForEvent(tags, effects) {
 }
 
 /* ---------------- 夜班事件队列 / 有效 Lv ---------------- */
-export function buildNightQueue(roomUses) {
+export function makeRng(seed = 1) {
+  let a = (seed >>> 0) || 1;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+export function buildNightQueue(roomUses, rng = Math.random) {
+  const normalByUse = {}, wildByUse = {};
+  for (const def of Object.values(EVENTS)) {
+    const bucket = def.wild ? wildByUse : normalByUse;
+    (bucket[def.use] ||= []).push(def.id);
+  }
+  const used = new Set();
+  const pick = (pool) => {
+    if (!pool || !pool.length) return null;
+    const avail = pool.filter((id) => !used.has(id));
+    const arr = avail.length ? avail : pool;
+    const id = arr[Math.min(arr.length - 1, Math.floor(rng() * arr.length))];
+    used.add(id);
+    return id;
+  };
+  const roomOfUse = (use) => EDITABLE_ROOM_IDS.find((rid) => roomUses[rid] === use) || null;
   const queue = [];
   let i = 0;
   for (const rid of EDITABLE_ROOM_IDS) {
     const use = roomUses[rid];
-    const evId = EVENT_BY_USE[use];
+    const evId = pick(normalByUse[use]);
     if (evId) queue.push({ eventId: evId, roomId: rid });
-    if (i === 0) queue.push({ eventId: 'wild_photo', roomId: rid });
+    if (i === 0) {
+      // 每夜保底 1 件离谱事件：只在当晚仍有对应房间用途的离谱事件中随机
+      const wildUses = Object.keys(wildByUse).filter((u) => roomOfUse(u));
+      let wildId = 'wild_photo', wildRoom = roomOfUse('living') || rid;
+      if (wildUses.length) {
+        const allWild = wildUses.flatMap((u) => wildByUse[u]);
+        const availWild = allWild.filter((id) => !used.has(id));
+        const pool = availWild.length ? availWild : allWild;
+        wildId = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
+        wildRoom = roomOfUse(EVENTS[wildId].use) || rid;
+        used.add(wildId);
+      }
+      queue.push({ eventId: wildId, roomId: wildRoom });
+    }
     i += 1;
   }
   return queue;
