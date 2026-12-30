@@ -1266,7 +1266,7 @@ function renderRoomChipsStatic() {
     el.classList.toggle('hot', !!activeEv && !houseEv);
     el.classList.toggle('house-alert', !!activeEv && houseEv);
     el.classList.toggle('active-room', state.roomModal.open && state.roomModal.room === room.id);
-    el.innerHTML = `<b><span class="rc-dot" style="color:${use.color}"></span>${use.icon} ${shortName}</b>${activeEv ? `<span class="rc-badge">${activeEv.def.icon}</span>` : ''}`;
+    el.innerHTML = `<b><span class="rc-dot" style="color:${use.color}"></span>${use.icon} ${shortName}</b>`;
     el.title = `${room.name} · ${use.name}${room.editable ? '（布置阶段点击可改用途）' : '（固定）'}\n${use.desc}`;
   }
 }
@@ -1282,21 +1282,8 @@ function projectLabels() {
     el.style.left = `${clamp(p.x, 56, window.innerWidth - 56)}px`; el.style.top = `${clamp(p.y, 132, window.innerHeight - 130)}px`;
     el.style.display = p.visible ? '' : 'none';
   }
-  // event bubble（极简：标题 + 倒计时）
-  const ev = state.active;
-  const bubble = $('event-bubble');
-  if (ev && !state.panelOpen && state.phase === 'night') {
-    bubble.classList.remove('hidden');
-    bubble.classList.toggle('hot', state.hot || ev.def.wild);
-    const p = projectToScreen(ev.ringPos.x, 1.28, ev.ringPos.z);
-    const narrow = window.innerWidth <= 720;
-    const bMaxX = narrow ? window.innerWidth - 128 : window.innerWidth - 408;
-    const minY = narrow ? 120 : 180;
-    const maxY = narrow ? window.innerHeight - 190 : window.innerHeight - 170;
-    bubble.style.left = `${clamp(p.x, 122, Math.max(122, bMaxX))}px`; bubble.style.top = `${clamp(p.y, minY, maxY)}px`;
-    const sec = Math.max(0, ev.timeLeft);
-    bubble.innerHTML = `<span class="wb-title">${ev.def.icon} ${ev.def.title}</span><span class="wb-sub">⏳ ${Math.ceil(sec)}s · 点击前往</span>`;
-  } else bubble.classList.add('hidden');
+  // 事件提示去重：不再渲染场景气泡；定位仅靠房间轻微脉冲（房屋事件为诡异绿光）
+  $('event-bubble').classList.add('hidden');
   // ghost tip
   const gt = $('ghost-tip');
   if (state.placing && ghostMesh) {
@@ -1787,19 +1774,8 @@ function updateEventTimerUI() {
   const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
   const tEl = $('ec-timer');
   if (tEl) { tEl.textContent = `${m}:${String(s).padStart(2, '0')}`; tEl.classList.toggle('danger', sec <= 15); }
-  const bar = $('ec-timer-bar'); if (bar) bar.style.width = `${clamp(sec / ev.patience * 100, 0, 100)}%`;
-  const cs = Math.ceil(sec);
-  if (cs !== ev._lastSec) {
-    ev._lastSec = cs;
-    const bubble = $('event-bubble');
-    if (bubble && !bubble.classList.contains('hidden')) {
-      const sub = bubble.querySelector('.wb-sub');
-      if (sub) sub.textContent = `⏳ ${cs}s · 点击前往`;
-    }
-    // 事件卡进度与计时在气泡中同步
-    const ecSteps = $('ec-steps');
-    if (ecSteps) ecSteps.textContent = `还需要 ${Math.max(0, ev.info.steps - ev.stepIdx)} 个动作解决`;
-  }
+  const go = $('btn-go');
+  if (go && !ev.pendingInteract) go.textContent = '前往';
 }
 function updateEventCard() {
   const card = $('event-card');
@@ -1808,25 +1784,12 @@ function updateEventCard() {
   card.classList.remove('hidden');
   card.classList.toggle('wild', !!ev.def.wild);
   card.classList.toggle('hot', state.hot);
-  $('ec-badge').textContent = `${USES[ev.roomUse].icon} ${USES[ev.roomUse].name}事件${ev.def.wild ? ' · 离谱' : ''}`;
-  $('ec-title').textContent = `${ev.def.icon} ${ev.def.title}`;
-  $('ec-sub').textContent = ev.def.wild && state.hot ? ev.def.wildText : ev.def.short;
-  const tags = [];
-  tags.push(`<span class="tag lv">Lv ${ev.info.lv}（基础 ${ev.def.baseLv}）</span>`);
-  tags.push(`<span class="tag">${ev.info.steps} 步事件</span>`);
-  for (const m of ev.info.lvMods) tags.push(`<span class="tag">🏷 ${m.source} Lv${signed(m.value)}</span>`);
-  if (ev.info.hBonus > 0) tags.push(`<span class="tag bonus">💛 ${ev.info.hBonusSources.join('/')} H +${ev.info.hBonus}</span>`);
-  if (ev.def.wild) tags.push('<span class="tag wild">⚠ 离谱事件</span>');
-  if (ev.timeoutCount > 0) tags.push(`<span class="tag wild">⏰ 超时 ×${ev.timeoutCount}</span>`);
-  $('ec-tags').innerHTML = tags.join('');
-  const remain = Math.max(0, ev.info.steps - ev.stepIdx);
-  $('ec-steps').textContent = `还需要 ${remain} 个动作解决`;
-  let pips = '';
-  for (let i = 0; i < ev.info.steps; i++) pips += `<span class="pip${i < ev.stepIdx ? ' done' : i === ev.stepIdx ? ' cur' : ''}">${i < ev.stepIdx ? '✓' : ''}</span>`;
-  $('ec-pips').innerHTML = pips;
+  const icon = $('ec-icon'); if (icon) icon.textContent = ev.def.icon;
+  card.setAttribute('aria-label', `事件：${ev.def.title}，剩余 ${Math.ceil(ev.timeLeft)} 秒，点击前往`);
+  card.title = `${ev.def.title}（${USES[ev.roomUse].name}）`;
   const go = $('btn-go');
   go.disabled = !!ev.pendingInteract;
-  go.textContent = ev.pendingInteract ? '🏃 赶往现场…' : '🏃 前往处理';
+  go.textContent = ev.pendingInteract ? '赶路…' : '前往';
   updateEventTimerUI();
 }
 

@@ -131,19 +131,9 @@
   </div>
 
   <aside id="event-card" class="event-card hidden" aria-live="polite">
-    <div class="ec-top">
-      <span class="ec-badge" id="ec-badge">客厅事件</span>
-      <span id="ec-timer">01:10</span>
-    </div>
-    <div class="ec-title" id="ec-title">🐕 狗啃沙发！</div>
-    <div class="ec-sub hidden" id="ec-sub"></div>
-    <div class="ec-tags hidden" id="ec-tags"></div>
-    <div class="ec-progress">
-      <span id="ec-steps">还需要 2 个动作解决</span>
-      <span class="pips" id="ec-pips"></span>
-    </div>
-    <div class="timer-track"><i id="ec-timer-bar"></i></div>
-    <button type="button" id="btn-go" class="btn btn-primary btn-wide">🏃 前往处理</button>
+    <span class="ec-icon" id="ec-icon">🐕</span>
+    <span id="ec-timer">01:10</span>
+    <button type="button" id="btn-go" class="btn btn-primary">前往</button>
   </aside>
 
   <aside id="mood-panel" class="mood-panel hidden" aria-label="家庭成员心情"></aside>
@@ -228,7 +218,7 @@
           <div class="help-step"><b>1 · 家具抽屉与拖动</b><span>点击左下角 🛋️ 家具图标展开 / 收起抽屉；点库存家具或已摆家具进入摆放，直接在地板或家具上按住拖动，↺/↻ 旋转，✓ 确认；再次点家具图标收起抽屉。</span></div>
           <div class="help-step"><b>2 · 数值变化怎么看</b><span>HUD 只显示当前数值与进度条；点击（手机）或鼠标悬停（桌面）数值卡片，查看「基础 480 + 30（双人床）」等说明。本夜预估默认只显示摘要，点摘要展开详情。</span></div>
           <div class="help-step"><b>3 · 睡觉安排</b><span>点顶部「🛏 睡觉安排」设置谁睡双人床 / 儿童床（可多人同床）。床位超员会变拥挤：成员初始心情下降，事件解决奖励打折（×0.75 / ×0.5）；夜班开始时所有人躺在自己的床位上。</span></div>
-          <div class="help-step"><b>4 · 夜班与自由移动</b><span>夜间点地板任意位置，主角自动寻路前往；在 ⋯ 设置里打开「WASD 移动」后电脑端可用 WASD 直接移动。手机下方 / 网页右侧显示家庭成员心情，出问题的成员会高亮；无成员的房屋事件会让对应房间发出诡异绿光，点击事件卡或直接走到现场处理。</span></div>
+          <div class="help-step"><b>4 · 夜班与自由移动</b><span>夜间点地板任意位置，主角自动寻路前往；在 ⋯ 设置里打开「WASD 移动」后电脑端可用 WASD 直接移动。手机下方 / 网页右侧显示家庭成员心情，出问题的成员会高亮；无成员的房屋事件会让对应房间发出诡异绿光；事件只保留底部一条「图标 + 倒计时 + 前往」极简事件条，也可直接点击地板或走到现场处理。</span></div>
         </div>
         <div id="help-live" class="help-live"></div>
       </div>
