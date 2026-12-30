@@ -10,7 +10,7 @@ import {
   CHARACTERS, CHARACTER_BY_CID, FAMILY_TEMPLATES, TEMPLATE_BY_ID, CUSTOM_TEMPLATE_ID, CUSTOM_MEMBERS, CUSTOM_MEMBER_GROUPS, normalizeRoster, matchFamilyTemplate, flexUseForRoster, HOUSE_TIERS,
   setHouseTier, baseUse, FLEX_USES, FURNITURE_PRICES, STARTER_OWNED, FUNCTION_ITEMS, HOME_UPGRADES,
   BIG_ITEMS, ACHIEVEMENTS, DEFAULT_SETTINGS, SHOP_ITEMS, EXTRA_FURNITURE,
-  SHOP_DIFF_SIZE, shopDifficultyFor, shopDiffInfo, shopPrereqMet as shopCorePrereqMet, rollShopBatch,
+  SHOP_DIFF_SIZE, DAILY_SHOP_SIZE, shopDifficultyFor, shopDiffInfo, shopPrereqMet as shopCorePrereqMet, rollShopBatch,
 } from './core.mjs';
 import {
   buildHouse, buildParent, buildParentLady, buildPartner, buildChild, buildTeen, buildBaby,
@@ -135,7 +135,8 @@ const state = {
   daily: { date: '', seed: 0, best: 0, done: false },
   endless: { active: false, night: 0, bp: 90, best: 0 },
   shopFilter: 'all',
-  shopStock: { key: '', diff: 0, size: 0, ids: [], rerollCount: 0, rerollsLeft: 1 },
+  shopStock: { key: '', day: 0, diff: 0, size: DAILY_SHOP_SIZE, ids: [] },
+  shopAvailable: false,
   hotIdle: 0,
   uiOpen: null,
 };
@@ -1585,11 +1586,11 @@ function applyMetaFromSave(s) {
   state.endless = { active: false, night: 0, bp: 90, best: 0, ...(s.endless || {}) };
   const st = s.shopStock && typeof s.shopStock === 'object' ? s.shopStock : {};
   state.shopStock = {
-    key: String(st.key || ''), diff: Number(st.diff) || 0, size: Number(st.size) || 0,
+    key: String(st.key || ''), day: Math.max(0, Number(st.day) || 0),
+    diff: Number(st.diff) || 0, size: DAILY_SHOP_SIZE,
     ids: Array.isArray(st.ids) ? st.ids.filter(id => SHOP_ITEMS.some(it => it.id === id)) : [],
-    rerollCount: Math.max(0, Number(st.rerollCount) || 0),
-    rerollsLeft: Math.max(0, Number(st.rerollsLeft ?? 1)),
   };
+  state.shopAvailable = false;
 }
 function mergeMetaOnly() {
   try {
@@ -1759,7 +1760,8 @@ function resetMetaForNewSlot() {
   state.nightsDone = 0; state.singleNights = 0;
   state.daily = { date: '', seed: 0, best: 0, done: false };
   state.endless = { active: false, night: 0, bp: 90, best: 0 };
-  state.shopStock = { key: '', diff: 0, size: 0, ids: [], rerollCount: 0, rerollsLeft: 1 };
+  state.shopStock = { key: '', day: 0, diff: 0, size: DAILY_SHOP_SIZE, ids: [] };
+  state.shopAvailable = false;
   state.settings = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
   state.hotIdle = 0;
 }
@@ -2183,7 +2185,7 @@ function updateHUD() {
   // 按钮
   const bStart = $('btn-start');
   bStart.disabled = state.phase !== 'layout';
-  bStart.textContent = state.phase === 'layout' ? '🌙 开始夜班' : state.phase === 'night' ? '夜班中…' : '已天亮';
+  bStart.textContent = state.phase === 'layout' ? '☀️ 开始值班' : state.phase === 'night' ? '值班中…' : '已天亮';
   for (const id of ['btn-sleep', 'btn-rooms', 'btn-recommend', 'btn-family', 'btn-qa']) { const el = $(id); if (el) el.disabled = state.phase !== 'layout'; }
   updatePreviewBanner();
   updateTutorialCard();
@@ -3148,7 +3150,13 @@ function renderSettle() {
   ];
   $('settle-stats').innerHTML = cards.map(c => `<div class="ss-card${c.warn ? ' warn' : ''}"><small>${c.t}</small><b>${c.v}</b></div>`).join('');
   const bR = $('btn-redecorate');
-  if (bR) bR.textContent = (s.mode === 'daily' || (s.mode === 'endless' && s.endlessFailed)) ? '↩ 退出' : s.mode === 'endless' ? '🌙 下一夜' : '↩ 回布置';
+  if (bR) bR.textContent = (s.mode === 'daily' || (s.mode === 'endless' && s.endlessFailed)) ? '🏠 返回首页' : '🏠 回家 · 下一关';
+  const bShop = $('btn-settle-shop');
+  if (bShop) {
+    const canShop = state.shopAvailable && s.mode !== 'daily' && !(s.mode === 'endless' && s.endlessFailed);
+    bShop.classList.toggle('hidden', !canShop);
+    bShop.disabled = !canShop;
+  }
 }
 function endNight() {
   if (state.phase !== 'night' || !state.night) return;
@@ -3222,6 +3230,7 @@ function endNight() {
   };
   state.bloodCrash = false;
   state.night = null;
+  state.shopAvailable = !(wasDaily || (wasEndless && collapsed));
   placeActorsHome(true);
   computeHotAndAudio(); syncAudioScene();
   renderSettle();
@@ -3241,6 +3250,8 @@ function goRedecorate() {
     return;
   }
   $('settle-modal').classList.add('hidden');
+  $('shop-modal')?.classList.add('hidden');
+  state.shopAvailable = false;
   closeSleepModal(); closeMoreMenu(); hideTip();
   state.phase = 'layout'; state.settle = null; state.night = null; state.active = null; state.panelOpen = false;
   state.keys = {}; state.tutorial = null; state.pendingTutorial = false; hideTutorialCard();
@@ -3260,7 +3271,7 @@ function goRedecorate() {
     $('btn-redecorate').textContent = '🌙 继续下一夜（无尽）';
     state.H = 10; state.B = clamp(state.endless.bp || 90, 80, 149); state.Mmax = budgetBase(); state.M = state.Mmax; updateHUD();
   }
-  toast('↩ 回到布置');
+  toast('🏠 已回家：调整布局与家人床位，点「开始值班」进入下一关');
   sfx('click');
 }
 function resetSlice() {
@@ -3672,39 +3683,47 @@ function shopAllOwnedIds() {
   if (state.car) ids.add('car');
   return [...ids];
 }
+function shopDayNumber() {
+  // 每过完一局（第 N 夜天亮）算新的一天；同一天内货架固定 4 件，不做「换一批」
+  return Math.max(1, Number(state.nightsDone) || 1);
+}
 function shopStockKey() {
-  const n = state.phase === 'layout' ? state.nightNo + 1 : state.nightNo;
+  const day = shopDayNumber();
   const extra = state.mode === 'daily' ? `:${state.daily?.date || ''}` : '';
-  return `${state.mode}${extra}:N${n}:H${state.houseTier}:D${state.nightsDone}`;
+  return `${state.mode}${extra}:DAY${day}`;
 }
 function ensureShopStock(force = false) {
   const key = shopStockKey();
-  const diff = shopDifficultyFor(state.houseTier, state.nightsDone);
+  const day = shopDayNumber();
   const cur = state.shopStock || {};
-  const valid = Array.isArray(cur.ids) && cur.ids.length > 0 && cur.ids.every(id => SHOP_ITEMS.some(it => it.id === id));
-  if (!force && cur.key === key && cur.diff === diff && valid) return;
-  const seed = hashStr(`shop|${state.slotId}|${key}|base`);
-  const ids = rollShopBatch({ ownedIds: shopAllOwnedIds(), houseTier: state.houseTier, nightsDone: state.nightsDone, seed });
-  const size = SHOP_DIFF_SIZE[Math.max(0, Math.min(SHOP_DIFF_SIZE.length - 1, diff - 1))];
-  state.shopStock = { key, diff, size, ids, rerollCount: 0, rerollsLeft: 1 };
+  const valid = Array.isArray(cur.ids) && cur.ids.length === DAILY_SHOP_SIZE && cur.ids.every(id => SHOP_ITEMS.some(it => it.id === id));
+  if (!force && cur.key === key && cur.day === day && cur.size === DAILY_SHOP_SIZE && valid) return;
+  const diff = shopDifficultyFor(state.houseTier, state.nightsDone);
+  const seed = hashStr(`daily-shop|${state.slotId}|${state.mode}|${day}|d${diff}`);
+  const ids = rollShopBatch({ ownedIds: shopAllOwnedIds(), houseTier: state.houseTier, nightsDone: state.nightsDone, seed, size: DAILY_SHOP_SIZE });
+  state.shopStock = { key, day, diff, size: DAILY_SHOP_SIZE, ids };
 }
 function shopShelfItems() {
   ensureShopStock();
   return state.shopStock.ids.map(id => SHOP_ITEMS.find(it => it.id === id)).filter(Boolean);
 }
-function rerollShopStock() {
+function openShopFromSettle() {
+  if (state.phase !== 'settle' || !state.settle) { toast('🛒 每局结算后可逛一次商店，先开始值班吧', 2400); return; }
+  if (state.mode === 'daily' || (state.mode === 'endless' && state.settle.endlessFailed)) return;
+  if (!state.shopAvailable) { toast('🛒 这一局已经逛过商店了，回家准备下一关吧', 2200); return; }
+  state.shopAvailable = false;
+  $('settle-modal').classList.add('hidden');
+  closeMoreMenu(); hideTip(); closeAllMetaModals();
   ensureShopStock();
-  const cur = state.shopStock;
-  if ((cur.rerollsLeft || 0) <= 0) { toast('🎲 本期免费换一批已用完；完成本夜后货架自动刷新', 2200); sfx('absurd'); return; }
-  if (state.placing) cancelPlacement(true);
-  const n = (cur.rerollCount || 0) + 1;
-  const seed = hashStr(`shop|${state.slotId}|${cur.key}|reroll${n}`);
-  const ids = rollShopBatch({ ownedIds: shopAllOwnedIds(), houseTier: state.houseTier, nightsDone: state.nightsDone, seed });
-  state.shopStock = { ...cur, ids, rerollCount: n, rerollsLeft: Math.max(0, (cur.rerollsLeft || 1) - 1) };
-  if (state.screen === 'game' && state.mode === 'normal' && state.phase === 'layout') saveProgress(); else mergeMetaOnly();
   renderShopModal();
-  sfx('select');
-  toast('🎲 已换一批本期商品', 1800);
+  $('shop-modal').classList.remove('hidden');
+  sfx('click');
+}
+function leaveShopToHome() {
+  const shop = $('shop-modal'); if (!shop || shop.classList.contains('hidden')) return;
+  shop.classList.add('hidden');
+  state.shopAvailable = false;
+  if (state.phase === 'settle') goRedecorate();
 }
 function shopItemOwned(it) {
   if (it.shopCategory === 'big') {
@@ -3731,17 +3750,17 @@ function renderShopModal() {
   }).join('');
   const shelfEl = $('shop-shelf');
   if (shelfEl) {
-    const left = state.shopStock.rerollsLeft || 0;
+    const day = state.shopStock.day || shopDayNumber();
     shelfEl.innerHTML = `<div class="shop-diff">
-      <span class="sd-icon">${diffInfo.icon}</span>
-      <div class="sd-main"><b>${diffInfo.id} · ${diffInfo.name}</b><span>${shelf.length} 件 · 每夜刷新</span></div>
-      <button type="button" class="btn btn-small ${left > 0 ? 'btn-primary' : ''}" data-shop-reroll="1" ${left > 0 ? '' : 'disabled'}>🎲 换一批 ${left}/1</button>
+      <span class="sd-icon">🛒</span>
+      <div class="sd-main"><b>今日货架 · ${shelf.length} 件</b><span>第 ${day} 天 · 每天轮换 · 每局结算后可逛一次</span></div>
+      <span class="shop-fixed-tag">固定 ${DAILY_SHOP_SIZE} 件</span>
     </div>`;
   }
   const list = $('shop-list'); if (!list) return;
   const items = shelf.filter(it => state.shopFilter === 'all' || it.shopCategory === state.shopFilter);
   if (!items.length) {
-    list.innerHTML = `<div class="shop-empty">${shelf.length ? '本类暂无商品' : '都已拥有，等下一夜刷新'}</div>`;
+    list.innerHTML = `<div class="shop-empty">${shelf.length ? '本类暂无商品' : '今日货架已售罄，下一局结算再来'}</div>`;
   } else list.innerHTML = items.map((it) => {
     const owned = shopItemOwned(it);
     const prereq = shopPrereqMet(it);
@@ -3773,16 +3792,15 @@ function renderShopModal() {
         const on = state.carried.includes(it.id);
         return `<button type="button" class="carry-chip${on ? '' : ' off'}" data-shop-carry="${it.id}">${on ? '🎒' : '➕'} ${it.icon} ${it.name}${on ? ' ✕' : ''}</button>`;
       }).join('') : '<span class="muted">暂无功能道具</span>'}</div>
-      <div class="carry-summary"><div>成员 ${state.roster.length} · ${currentTier().icon} ${currentTier().id} · 预算 ¥${budgetBase()}</div><div>存款 ¥${state.money}</div></div>
-      <button type="button" class="btn btn-small btn-ghost" data-shop-recommend="1">✨ 推荐布局</button>`;
+      <div class="carry-summary"><div>成员 ${state.roster.length} · ${currentTier().icon} ${currentTier().id} · 预算 ¥${budgetBase()}</div><div>存款 ¥${state.money}</div></div>`;
   }
 }
 function buyShopItem(id) {
-  if (state.phase !== 'layout') { toast('请在布置阶段打开商店购买'); return; }
+  if (state.phase !== 'settle') { toast('🛒 商店只在每局结算后开放一次，买完回家准备下一关'); return; }
   ensureShopStock();
   const it = SHOP_ITEMS.find(x => x.id === id); if (!it) return;
   if (shopItemOwned(it)) { toast('已经拥有该商品'); return; }
-  if (!state.shopStock.ids.includes(id)) { toast('本期货架没有该商品；换一批或等下一夜刷新', 2400); sfx('absurd'); return; }
+  if (!state.shopStock.ids.includes(id)) { toast('今日货架没有该商品，明天轮换后再来', 2400); sfx('absurd'); return; }
   if (!shopPrereqMet(it)) { toast('🔒 需按 H1 → H2 → H3 → H4 顺序升级户型'); sfx('absurd'); return; }
   if (state.money < it.price) { toast(`💰 余额不足：还差 ¥${it.price - state.money}（完成夜班赚取工资）`, 2600); sfx('absurd'); return; }
   if (state.placing) cancelPlacement(true);
@@ -4032,7 +4050,6 @@ function initFormalUI() {
   $('btn-home-achievements')?.addEventListener('click', () => openMetaModal('achievements-modal'));
   $('btn-home-collection')?.addEventListener('click', () => openMetaModal('collection-modal'));
   $('btn-home-settings')?.addEventListener('click', () => openMetaModal('settings-modal'));
-  $('btn-shop-menu')?.addEventListener('click', () => openMetaModal('shop-modal'));
   $('btn-achievements-menu')?.addEventListener('click', () => openMetaModal('achievements-modal'));
   $('btn-collection-menu')?.addEventListener('click', () => openMetaModal('collection-modal'));
   $('btn-settings-menu')?.addEventListener('click', () => openMetaModal('settings-modal'));
@@ -4045,7 +4062,8 @@ function initFormalUI() {
     const cl = e.target.closest && e.target.closest('[data-close-meta]');
     if (cl) { closeMetaModal(cl.dataset.closeMeta); return; }
     if (e.target.matches && e.target.matches('.modal')) {
-      if (e.target.id === 'slots-modal' || e.target.id === 'shop-modal' || e.target.id === 'achievements-modal' || e.target.id === 'collection-modal' || e.target.id === 'settings-modal' || e.target.id === 'share-modal') { e.target.classList.add('hidden'); }
+      if (e.target.id === 'shop-modal') { leaveShopToHome(); return; }
+      if (e.target.id === 'slots-modal' || e.target.id === 'achievements-modal' || e.target.id === 'collection-modal' || e.target.id === 'settings-modal' || e.target.id === 'share-modal') { e.target.classList.add('hidden'); }
     }
     const cont = e.target.closest && e.target.closest('[data-slot-continue]');
     if (cont) { closeMetaModal('slots-modal'); continueFromSave(Number(cont.dataset.slotContinue)); return; }
@@ -4066,16 +4084,12 @@ function initFormalUI() {
       if (slot === activeSlot) { resetMetaForNewSlot(); resetGameState(); setHouseTier(1); rebuildHouseVisual(1); carMesh.visible = false; showScreen('home'); }
       renderSlotsModal(); updateHomeContinue(); toast(`🗑 已删除存档 ${slot}`, 2000); return;
     }
-    const sreroll = e.target.closest && e.target.closest('[data-shop-reroll]');
-    if (sreroll) { rerollShopStock(); return; }
     const stab = e.target.closest && e.target.closest('[data-shop-tab]');
     if (stab) { state.shopFilter = stab.dataset.shopTab; renderShopModal(); return; }
     const sbuy = e.target.closest && e.target.closest('[data-shop-buy]');
     if (sbuy) { buyShopItem(sbuy.dataset.shopBuy); return; }
     const scarry = e.target.closest && e.target.closest('[data-shop-carry]');
     if (scarry) { toggleCarryItem(scarry.dataset.shopCarry); return; }
-    const srec = e.target.closest && e.target.closest('[data-shop-recommend]');
-    if (srec) { applyRecommended(); renderShopModal(); return; }
     const qset = e.target.closest && e.target.closest('[data-setting-quality]');
     if (qset) { state.settings.quality = qset.dataset.settingQuality; applySettingsToRuntime(); mergeMetaOnly(); renderSettingsModal(); toast(`画质：${state.settings.quality}`, 1600); return; }
     const uset = e.target.closest && e.target.closest('[data-setting-uncanny]');
@@ -4149,7 +4163,8 @@ function bindEvents() {
   $('btn-home-back').addEventListener('click', () => { closeMoreMenu(); goHomeFromGame(); });
   $('btn-quick-home')?.addEventListener('click', quickHome);
   $('btn-replay-tutorial').addEventListener('click', () => { closeMoreMenu(); startTutorialNight(); });
-  $('btn-settle-home').addEventListener('click', goHomeFromGame);
+  $('btn-settle-shop')?.addEventListener('click', openShopFromSettle);
+  $('btn-shop-leave')?.addEventListener('click', leaveShopToHome);
   $('qa-modal').addEventListener('click', (e) => {
     if (e.target === $('qa-modal')) { closeQAModal(); return; }
     const tab = e.target.closest('[data-qa-tab]');
@@ -4286,7 +4301,6 @@ function bindEvents() {
   $('btn-room-apply').addEventListener('click', applyRoomUseChange);
   // settle modal
   $('btn-redecorate').addEventListener('click', goRedecorate);
-  $('btn-restart-slice').addEventListener('click', resetSlice);
   // keyboard
   window.addEventListener('keydown', (e) => {
     const k = (e.key || '').toLowerCase();
@@ -4294,7 +4308,7 @@ function bindEvents() {
       if (state.screen === 'setup') { cancelSetup(); return; }
       const metaModals = ['slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'settings-modal', 'share-modal'];
       const openMeta = metaModals.find(id => { const el = $(id); return el && !el.classList.contains('hidden'); });
-      if (openMeta) { closeMetaModal(openMeta); return; }
+      if (openMeta) { if (openMeta === 'shop-modal') leaveShopToHome(); else closeMetaModal(openMeta); return; }
       if (!$('layout-modal').classList.contains('hidden')) closeLayoutModal();
       else if (!$('help-modal').classList.contains('hidden')) closeHelp();
       else if (!$('qa-modal').classList.contains('hidden')) closeQAModal();

@@ -329,6 +329,7 @@ export const SHOP_DIFFS = [
   { level: 6, id: 'D6', name: '豪宅人生', desc: '大户型人家的日常', shelf: 16, icon: '🏘️' },
 ];
 export const SHOP_DIFF_SIZE = SHOP_DIFFS.map(d => d.shelf);
+export const DAILY_SHOP_SIZE = 4; // 每局结算后的今日货架固定 4 件，每天轮换
 export function shopDifficultyFor(houseTier = 1, nightsDone = 0) {
   const t = Math.max(1, Math.min(4, Number(houseTier) || 1));
   const stage = Math.min(2, Math.max(0, Math.floor((Number(nightsDone) || 0) / 8)));
