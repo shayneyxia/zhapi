@@ -10,7 +10,7 @@ import {
   CHARACTERS, CHARACTER_BY_CID, FAMILY_TEMPLATES, TEMPLATE_BY_ID, CUSTOM_TEMPLATE_ID, CUSTOM_MEMBERS, CUSTOM_MEMBER_GROUPS, normalizeRoster, matchFamilyTemplate, flexUseForRoster, HOUSE_TIERS,
   setHouseTier, baseUse, FLEX_USES, FURNITURE_PRICES, STARTER_OWNED, FUNCTION_ITEMS, HOME_UPGRADES,
   BIG_ITEMS, ACHIEVEMENTS, DEFAULT_SETTINGS, SHOP_ITEMS, EXTRA_FURNITURE,
-  SHOP_DIFF_SIZE, DAILY_SHOP_SIZE, shopDifficultyFor, shopDiffInfo, shopPrereqMet as shopCorePrereqMet, rollShopBatch,
+  SHOP_DIFF_SIZE, DAILY_SHOP_SIZE, shopDifficultyFor, shopDiffInfo, shopPrereqMet as shopCorePrereqMet, rollShopBatch, rollDailyShop,
 } from './core.mjs';
 import {
   buildHouse, buildParent, buildParentLady, buildPartner, buildChild, buildTeen, buildBaby,
@@ -3677,7 +3677,7 @@ function downloadBlob(blob, filename) {
 }
 
 /* ---- 商店：按难度分批随机货架 ---- */
-const SHOP_TABS = [['all', '全部'], ['function', '🎒 功能道具'], ['upgrade', '🏠 家装'], ['big', '🏡 大件'], ['furniture', '🪑 家具']];
+const SHOP_TABS = [['all', '全部'], ['function', '🎒 功能道具'], ['upgrade', '🏠 家装'], ['furniture', '🪑 家具']];
 function shopAllOwnedIds() {
   const ids = new Set([...(state.owned || []), ...(state.upgrades || [])]);
   if (state.car) ids.add('car');
@@ -3700,7 +3700,7 @@ function ensureShopStock(force = false) {
   if (!force && cur.key === key && cur.day === day && cur.size === DAILY_SHOP_SIZE && valid) return;
   const diff = shopDifficultyFor(state.houseTier, state.nightsDone);
   const seed = hashStr(`daily-shop|${state.slotId}|${state.mode}|${day}|d${diff}`);
-  const ids = rollShopBatch({ ownedIds: shopAllOwnedIds(), houseTier: state.houseTier, nightsDone: state.nightsDone, seed, size: DAILY_SHOP_SIZE });
+  const ids = rollDailyShop({ ownedIds: shopAllOwnedIds(), houseTier: state.houseTier, nightsDone: state.nightsDone, seed });
   state.shopStock = { key, day, diff, size: DAILY_SHOP_SIZE, ids };
 }
 function shopShelfItems() {
@@ -3736,8 +3736,32 @@ function shopItemOwned(it) {
   return state.owned.includes(it.id);
 }
 function shopPrereqMet(it) { return shopCorePrereqMet(it, state.houseTier); }
+function renderShopPermanent() {
+  const el = $('shop-permanent'); if (!el) return;
+  const tier = currentTier();
+  const lockTxt = { house_2: '需当前 H1 一居', house_3: '需先换两居', house_4: '需先升级两居·大' };
+  const cards = BIG_ITEMS.map((it) => {
+    const owned = shopItemOwned(it);
+    const prereq = shopPrereqMet(it);
+    const can = !owned && prereq && state.money >= it.price;
+    let action;
+    if (owned) action = '<span class="shop-owned">✅ 已拥有 · 本存档限购 1 次</span>';
+    else if (!prereq) action = `<span class="shop-lock">🔒 ${lockTxt[it.id] || '需先满足前置'}</span>`;
+    else action = `<button type="button" class="btn btn-small ${can ? 'btn-primary' : ''}" data-shop-buy="${it.id}" ${can ? '' : 'disabled'}>${can ? '购买' : '余额不足'} ¥${it.price}</button>`;
+    return `<div class="sp-card${owned ? ' owned' : ''}${!owned && !prereq ? ' locked' : ''}">
+      <div class="sp-ico">${it.icon || '🏡'}</div>
+      <div class="sp-main">
+        <b>${it.name} <em>¥${it.price}</em>${owned ? '<span class="sp-owned-tag">已购</span>' : ''}</b>
+        <small>${it.desc || ''}</small>
+        <div class="sp-action">${action}</div>
+      </div>
+    </div>`;
+  }).join('');
+  el.innerHTML = `<div class="sp-head"><b>🏡 常驻大件</b><span>当前 ${tier.icon} ${tier.id} ${tier.name} · 每个存档每档房 / 车只能购买一次，不占今日 4 件名额</span></div><div class="sp-grid">${cards}</div>`;
+}
 function renderShopModal() {
   ensureShopStock();
+  renderShopPermanent();
   const shelf = shopShelfItems();
   const diffInfo = shopDiffInfo(state.shopStock.diff);
   const moneyEl = $('shop-money'); if (moneyEl) moneyEl.textContent = `¥${state.money}`;
@@ -3799,8 +3823,9 @@ function buyShopItem(id) {
   if (state.phase !== 'settle') { toast('🛒 商店只在每局结算后开放一次，买完回家准备下一关'); return; }
   ensureShopStock();
   const it = SHOP_ITEMS.find(x => x.id === id); if (!it) return;
-  if (shopItemOwned(it)) { toast('已经拥有该商品'); return; }
-  if (!state.shopStock.ids.includes(id)) { toast('今日货架没有该商品，明天轮换后再来', 2400); sfx('absurd'); return; }
+  if (shopItemOwned(it)) { toast(it.shopCategory === 'big' ? '🏡 该大件本存档已购买过（每档限购一次）' : '已经拥有该商品'); return; }
+  const isPermanentBig = it.shopCategory === 'big';
+  if (!isPermanentBig && !state.shopStock.ids.includes(id)) { toast('今日货架没有该商品，明天轮换后再来', 2400); sfx('absurd'); return; }
   if (!shopPrereqMet(it)) { toast('🔒 需按 H1 → H2 → H3 → H4 顺序升级户型'); sfx('absurd'); return; }
   if (state.money < it.price) { toast(`💰 余额不足：还差 ¥${it.price - state.money}（完成夜班赚取工资）`, 2600); sfx('absurd'); return; }
   if (state.placing) cancelPlacement(true);

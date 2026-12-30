@@ -186,9 +186,13 @@ ok(app.includes('zhapi_family_v3_slot_'), '存档槽 key 前缀');
 ok(app.includes('function buyShopItem') && app.includes('function toggleCarryItem'), '商店购买与携带接口存在');
 ok(app.includes('function ensureShopStock') && app.includes('DAILY_SHOP_SIZE') && app.includes('function openShopFromSettle') && app.includes('function leaveShopToHome') && app.includes('function shopDayNumber') && !app.includes('rerollShopStock') && !app.includes('data-shop-reroll'), '商店改为每局结算后一次、每日固定 4 件轮换，无换一批');
 ok(app.includes('btn-settle-shop') && app.includes('btn-shop-leave') && app.includes('回家 · 下一关') && app.includes('开始值班'), '结算与商店引导：分享 / 去商店 / 回家·下一关，回家后开始值班进入下一关');
-const daily4a = c.rollShopBatch({ ownedIds: [...c.STARTER_OWNED], houseTier: 1, nightsDone: 0, seed: 11, size: 4 });
-const daily4b = c.rollShopBatch({ ownedIds: [...c.STARTER_OWNED], houseTier: 1, nightsDone: 0, seed: 12, size: 4 });
+const daily4a = c.rollDailyShop({ ownedIds: [...c.STARTER_OWNED], houseTier: 1, nightsDone: 0, seed: 11 });
+const daily4b = c.rollDailyShop({ ownedIds: [...c.STARTER_OWNED], houseTier: 1, nightsDone: 0, seed: 12 });
 ok(c.DAILY_SHOP_SIZE === 4 && daily4a.length === 4 && new Set(daily4a).size === 4 && JSON.stringify(daily4a) !== JSON.stringify(daily4b), '每日货架固定恰好 4 件且随日期种子轮换');
+ok(daily4a.every(id => c.SHOP_ITEMS.find(x => x.id === id)?.shopCategory !== 'big') && daily4b.every(id => c.SHOP_ITEMS.find(x => x.id === id)?.shopCategory !== 'big'), '每日 4 件不含房 / 车大件');
+const bigShopItems = c.SHOP_ITEMS.filter(it => it.shopCategory === 'big');
+ok(bigShopItems.length === 4 && ['house_2', 'house_3', 'house_4', 'car'].every(id => bigShopItems.some(it => it.id === id)), '房 / 车 4 个大件走常驻区');
+
 ok(app.includes('function startDailyChallenge') && app.includes('function startEndlessRun'), '每日挑战与无尽接口存在');
 ok(app.includes('function renderShareCanvas'), '分享图 Canvas');
 const models = fs.readFileSync(new URL('../models.mjs', import.meta.url), 'utf8');
@@ -199,6 +203,8 @@ ok(['slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'sett
 ok(html.includes('id="btn-share"') && html.includes('id="btn-settle-shop"') && html.includes('id="btn-redecorate"') && html.includes('id="btn-shop-leave"') && !html.includes('id="btn-settle-home"') && !html.includes('id="btn-restart-slice"') && !html.includes('id="btn-shop-menu"'), '结算页为 分享图 / 去商店 / 回家·下一关；商店离开键为 回家·下一关');
 ok(html.includes('settle-hero') && html.includes('settle-grade') && html.includes('settle-roast') && !html.includes('settle-summary') && !html.includes('settle-layout') && !html.includes('settle-events'), '结算页精简为评分 + 吐槽 + 四维');
 ok(html.includes('id="family-builder"') && app.includes('familyMemberToggleHTML') && app.includes('data-setup-member') && app.includes('data-family-member') && app.includes('function applyFamilyRoster') && app.includes('function toggleFamilyMember'), '自定义家庭勾选 UI 与逻辑已接入开局向导和家庭成员弹窗');
+ok(html.includes('id="shop-permanent"') && app.includes('function renderShopPermanent') && app.includes('rollDailyShop') && app.includes('isPermanentBig') && app.includes('常驻大件') && app.includes('每档限购一次'), '商店常驻大件区（房 / 车）独立于每日 4 件已接入');
+ok(app.includes("if (it.id === 'house_2') return state.houseTier >= 2") && app.includes("if (it.id === 'house_3') return state.houseTier >= 3") && app.includes("if (it.id === 'house_4') return state.houseTier >= 4") && app.includes("if (it.id === 'car') return state.car") && app.includes('本存档已购买过（每档限购一次）'), '每个存档每档房和车只能购买一次（已购不可重复购买）');
 ok(!app.includes('setupTemplatesFor') && (app.match(/FAMILY_TEMPLATES\.map/g) || []).length >= 2 && app.includes("setup-family-note"), '开局向导不再按有伴侣 / 单身过滤家庭模板');
 ok(app.includes('function settleRoastLine') && !app.includes('权重：和谐 40%') && !app.includes('settle-layout'), '结算不再输出长段回顾');
 ok(!html.includes('存档槽') && !app.includes('存档槽'), '玩家界面统一使用「存档」');

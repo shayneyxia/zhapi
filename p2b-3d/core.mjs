@@ -366,17 +366,17 @@ export function shopNextHouseId(houseTier = 1, ownedIds = []) {
   const it = SHOP_ITEMS.find(x => x.id === id);
   return it && shopPrereqMet(it, t) ? id : null;
 }
-export function rollShopBatch({ ownedIds = [], houseTier = 1, nightsDone = 0, seed = 1, size = null } = {}) {
+export function rollShopBatch({ ownedIds = [], houseTier = 1, nightsDone = 0, seed = 1, size = null, excludeBig = false } = {}) {
   const diff = shopDifficultyFor(houseTier, nightsDone);
   const want = Math.max(1, size == null ? SHOP_DIFF_SIZE[diff - 1] : size);
   const owned = new Set(ownedIds || []);
   const eligible = SHOP_ITEMS
-    .filter(it => !owned.has(it.id) && shopPrereqMet(it, houseTier) && shopItemUnlockDiff(it) <= diff)
+    .filter(it => !(excludeBig && it.shopCategory === 'big') && !owned.has(it.id) && shopPrereqMet(it, houseTier) && shopItemUnlockDiff(it) <= diff)
     .map(it => it.id);
   const rng = makeRng((Number(seed) >>> 0) || 1);
   const pool = eligible.slice();
   const out = [];
-  const nextHouse = shopNextHouseId(houseTier, ownedIds);
+  const nextHouse = excludeBig ? null : shopNextHouseId(houseTier, ownedIds);
   if (nextHouse && pool.includes(nextHouse)) { out.push(nextHouse); pool.splice(pool.indexOf(nextHouse), 1); }
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -389,6 +389,11 @@ export function rollShopBatch({ ownedIds = [], houseTier = 1, nightsDone = 0, se
     const tmp = out[i]; out[i] = out[j]; out[j] = tmp;
   }
   return out;
+}
+
+// 每日 4 件货架：只轮换普通商品（功能道具 / 家装 / 家具），房与车等大件走常驻区、不占 4 件名额
+export function rollDailyShop({ ownedIds = [], houseTier = 1, nightsDone = 0, seed = 1 } = {}) {
+  return rollShopBatch({ ownedIds, houseTier, nightsDone, seed, size: DAILY_SHOP_SIZE, excludeBig: true });
 }
 
 export const DEFAULT_LAYOUT = Object.fromEntries(FURNITURE.map(f => [
