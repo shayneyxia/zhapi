@@ -1007,8 +1007,8 @@ function updateMuteBtn() {
   const b = $('btn-mute'); if (!b) return;
   let muted = false;
   try { muted = !!(window.AudioDirector && window.AudioDirector.isMuted && window.AudioDirector.isMuted()); } catch (e) { /* ignore */ }
-  b.textContent = muted ? '🔇 音乐静音' : '🔊 音乐开启';
-  b.title = muted ? '音乐已静音（点击恢复）' : '音乐开启（点击静音）';
+  b.textContent = muted ? '🔇 音乐' : '🔊 音乐';
+  b.title = muted ? '音乐已静音' : '音乐开启';
 }
 
 /* ================= 提示气泡（点击 / 悬停才显示说明） ================= */
@@ -1131,23 +1131,22 @@ function buildAutoSleepPlan() {
 function renderSleepModal() {
   const info = computeSleepInfo();
   const counts = { bedDouble: info.groups.bedDouble.length, childBed: info.groups.childBed.length, floor: info.groups.floor.length };
-  let html = `<div class="sleep-note">夜班开始时所有人躺在自己的床位（宠物睡自己的窝）。超员会变拥挤：初始心情 −15 / −25，事件解决奖励 ×0.75 / ×0.5；床位不够会自动打地铺。</div>`;
+  let html = '';
   html += humanIds().map((id) => {
     const mi = info.memberInfo[id];
     const chosen = state.sleepPlan[id];
     const fk = faceKeyForE(50 - mi.startPenalty);
-    const stateTxt = mi.tier ? `${mi.label} · 初始心情 −${mi.startPenalty} · 解决奖励 ×${mi.mult}` : `${mi.label} · 心情与解决奖励正常`;
+    const stateTxt = mi.tier ? `拥挤 ×${mi.mult}` : '';
     const btn = (bid, label) => {
       const dis = bid === 'floor' ? false : !info.placedBeds.includes(bid);
       const c = bid === 'floor' ? FLOOR_CAP : SLEEP_BEDS[bid].cap;
       return `<button type="button" class="sm-btn${chosen === bid ? ' active' : ''}" data-sleep-member="${id}" data-sleep-bed="${bid}" ${dis ? 'disabled' : ''}>${label} ${counts[bid]}/${c}</button>`;
     };
-    const where = mi.isFloor ? `当前在${mi.label}（床位不足）` : `当前睡「${SLEEP_BEDS[mi.bedId]?.name || mi.bedId}」${chosen !== mi.bedId ? '（原选床未摆放，已自动转移）' : ''}`;
-    return `<div class="sleep-member" style="min-width:0"><div class="sm-top"><span class="sm-face">${faceSVGByKey(fk)}</span>${MEMBER_SHORT[id]}<span style="margin-left:auto;font-size:10px;color:${mi.tier ? '#ffb3b3' : '#9df5c4'}">${stateTxt}</span></div><div class="sm-state">${where}</div><div class="sm-choice">${btn('bedDouble', '🛏 双人床')}${btn('childBed', '🛏 儿童床')}${btn('floor', '🧎 打地铺')}</div></div>`;
+    return `<div class="sleep-member" style="min-width:0"><div class="sm-top"><span class="sm-face">${faceSVGByKey(fk)}</span>${MEMBER_SHORT[id]}${stateTxt ? `<span style="margin-left:auto;font-size:10px;color:#ffb3b3">${stateTxt}</span>` : ''}</div><div class="sm-choice">${btn('bedDouble', '🛏 双人床')}${btn('childBed', '🛏 儿童床')}${btn('floor', '🧎 打地铺')}</div></div>`;
   }).join('');
   $('sleep-body').innerHTML = html;
   const crowded = humanIds().filter(id => info.memberInfo[id].tier > 0).length;
-  $('sleep-summary').textContent = crowded ? `⚠ ${crowded} 人床位拥挤：开局心情下降、解决奖励打折` : '✓ 今晚床位舒适';
+  $('sleep-summary').textContent = crowded ? `⚠ ${crowded} 人拥挤：心情下降、奖励打折` : '✓ 床位舒适';
 }
 function autoSleepPlan() {
   state.sleepPlan = buildAutoSleepPlan();
@@ -1175,12 +1174,11 @@ function openFamilyModal() {
 function renderFamilyModal() {
   const tpl = TEMPLATE_BY_ID[state.templateId] || FAMILY_TEMPLATES[0];
   const rosterNames = state.roster.map((id) => `${MEMBER_SHORT[id] || id}`).join('、');
-  $('family-current').innerHTML = `当前模板：<b>${tpl.icon} ${tpl.name}</b> · 成员：${rosterNames}<br>玩家造型：<button type="button" class="sm-btn${state.parentStyle === 'lord' ? ' active' : ''}" data-parent-style="lord">🧑 一家主君</button> <button type="button" class="sm-btn${state.parentStyle === 'lady' ? ' active' : ''}" data-parent-style="lady">👩 当家主母</button>`;
+  $('family-current').innerHTML = `<b>${tpl.icon} ${tpl.name}</b> <button type="button" class="sm-btn${state.parentStyle === 'lord' ? ' active' : ''}" data-parent-style="lord">🧑 主君</button> <button type="button" class="sm-btn${state.parentStyle === 'lady' ? ' active' : ''}" data-parent-style="lady">👩 主母</button>`;
   $('family-templates').innerHTML = FAMILY_TEMPLATES.map((t) => {
-    const mem = t.members.map((id) => `<span>${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}</span>`).join('');
+    const mem = t.members.map((id) => `<span>${MEMBER_SHORT[id] || id}</span>`).join('');
     return `<button type="button" class="family-tpl${state.templateId === t.id ? ' active' : ''}" data-template="${t.id}">
       <b>${t.icon} ${t.name}<span class="ft-stars">${'★'.repeat(t.stars || 1)}</span></b>
-      <small>${t.feature}</small>
       <div class="ft-mem">${mem}</div>
     </button>`;
   }).join('');
@@ -1188,9 +1186,7 @@ function renderFamilyModal() {
     const c = id === 'parent' ? CHARACTER_BY_CID[state.parentStyle === 'lady' ? 'C02' : 'C01'] : CHAR_BY_MEMBER[id];
     const icon = id === 'parent' && state.parentStyle === 'lady' ? '👩' : (c?.icon || '👤');
     const nm = c?.name || MEMBER_SHORT[id] || id;
-    const ab = c?.ability || '';
-    const meta = HUMAN_SET.has(id) ? '家庭成员' : '宠物';
-    return `<div class="fr-card"><span class="fr-icon">${icon}</span><div><b>${nm} <small style="display:inline;color:#8fa4be">${meta}</small></b><small>${ab}</small></div></div>`;
+    return `<div class="fr-card"><span class="fr-icon">${icon}</span><b>${nm}</b></div>`;
   }).join('');
   $('family-catalog').innerHTML = CHARACTERS.map((c) => {
     const active = c.member === 'fish'
@@ -1198,7 +1194,7 @@ function renderFamilyModal() {
       : (c.member === 'parent'
         ? ((c.cid === 'C01' && state.parentStyle === 'lord') || (c.cid === 'C02' && state.parentStyle === 'lady'))
         : state.roster.includes(c.member));
-    return `<div class="fc-card${active ? ' active' : ''}"><b>${c.icon} ${c.cid} ${c.name}${active ? ' · 在场' : ''}</b><small>${c.category} · ${c.ability}</small><small>${c.look}</small></div>`;
+    return `<div class="fc-card${active ? ' active' : ''}"><b>${c.icon} ${c.name}${active ? ' · 在场' : ''}</b><small>${c.category}</small></div>`;
   }).join('');
 }
 function rebuildParentForStyle(style) {
@@ -1222,7 +1218,7 @@ function applyParentStyle(style) {
   placeActorsHome(true);
   computeDerived(); updateHUD(); updateActorBadges(); renderRoomChipsStatic(); projectLabels();
   renderFamilyModal();
-  toast(style === 'lady' ? '👩 已切换玩家造型：当家主母（围裙 + 盘发）' : '🧑 已切换玩家造型：一家主君（西装混搭睡衣）');
+  toast(style === 'lady' ? '👩 已切换：当家主母' : '🧑 已切换：一家主君');
   sfx('click');
 }
 function applyFamilyTemplate(id, opts = {}) {
@@ -1247,7 +1243,7 @@ function applyFamilyTemplate(id, opts = {}) {
   updateHUD(); updateActorBadges(); renderRoomChipsStatic(); renderPreview(); renderAllBuildUI(); projectLabels(); updateEventCard();
   if (!opts.silent) {
     renderFamilyModal();
-    toast(`👪 已切换家庭：${tpl.icon} ${tpl.name} · ${state.roster.length} 位成员（床位不够会自动打地铺）`, 3200);
+    toast(`👪 已切换家庭：${tpl.icon} ${tpl.name}`, 2400);
     sfx('click');
   }
 }
@@ -1273,13 +1269,9 @@ function renderLayoutModal() {
       return `<div class="${cls}">${c}</div>`;
     }).join('');
     return `<div class="layout-item ${t.playable ? 'current' : 'future'}">
-      <div class="layout-item-head"><b>${t.icon} ${t.id} ${t.name}</b><span class="li-tag ${t.playable ? 'ok' : ''}">${t.playable ? '当前可玩' : '规划中 · 3D 待接入'}</span><span class="li-tag">${t.tag}</span><span class="li-price">${t.price}</span></div>
-      <div class="li-grid">${t.gridText} · ${t.roomsN} 格</div>
+      <div class="layout-item-head"><b>${t.icon} ${t.id} ${t.name}</b><span class="li-tag ${t.playable ? 'ok' : ''}">${t.playable ? '当前' : '商店可升级'}</span><span class="li-price">${t.price}</span></div>
+      <div class="li-grid">${t.roomsN} 格 · ¥${t.budget}/夜 · 收益 ${t.income} · 槽 ${t.carry}</div>
       <div class="floorplan" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cells}</div>
-      <div class="li-metrics"><span><b>¥${t.budget}</b>每夜预算</span><span><b>${t.income}</b>结算收益</span><span><b>${t.carry}</b>携带槽</span></div>
-      <div class="li-feature">${t.feature}</div>
-      <ul class="li-notes">${t.notes.map(n => `<li>${n}</li>`).join('')}</ul>
-      <div class="li-foot">${t.playable ? '<button type="button" class="btn btn-small" data-layout-close="1">当前场景就是 H1 一居</button>' : '<button type="button" class="btn btn-small" disabled>3D 场景切换待接入</button>'}</div>
     </div>`;
   }).join('');
 }
@@ -1483,9 +1475,9 @@ function updatePreviewBanner() {
 
 /* ================= 首页 / 存档 / 开局向导 / 新手教学 ================= */
 const TUTORIAL_COPY = [
-  { title: '睡前的小情绪 · 1 步', tip: '点底部「前往」或直接点客厅地板走过去。处置面板打开时不计时；随便选一个办法就能解决。' },
-  { title: '明早要用的东西不见了 · 2 步', tip: '多步骤事件要做满 2 步才解决。动作卡上的 ⏱ = 扣睡眠、¥ = 扣预算；指针停在动作卡上，看哪段数值会闪烁。' },
-  { title: '离谱：全家福里多了一个人 · 3 步', tip: '离谱事件会让客厅进入高压伪人态并切换配乐；它只是多要 1 个动作，做满 3 步就能搞定。' },
+  { title: '睡前的小情绪', tip: '点「前往」或走到客厅，处理掉它。' },
+  { title: '明早要用的东西不见了', tip: '做满 2 个动作；⏱ 睡眠、¥ 预算。' },
+  { title: '离谱：全家福里多了一个人', tip: '做满 3 个动作送走他。' },
 ];
 let activeSlot = 1;
 function slotKey(i) { return SAVE_PREFIX + i; }
@@ -1595,14 +1587,14 @@ function updateHomeContinue() {
   b.disabled = !s;
   const info = $('home-save-info');
   const sum = slotSummary(s);
-  if (info) info.textContent = sum ? `· 槽${activeSlot} 第 ${sum.night} 夜 · ${sum.tpl.icon} ${sum.tpl.name} · 存款 ¥${sum.money}` : '· 暂无存档';
+  if (info) info.textContent = sum ? `· 存档 ${activeSlot} · 第 ${sum.night} 夜 · ¥${sum.money}` : '· 暂无存档';
   const metaDaily = (s && s.daily) || state.daily || {};
   const metaEndless = (s && s.endless) || state.endless || {};
   const dailyInfo = $('btn-home-daily'); if (dailyInfo) {
     const done = metaDaily.date === todayKey() && metaDaily.done;
-    dailyInfo.textContent = done ? `📅 每日挑战（今日已完成 · ${metaDaily.best} 分）` : '📅 每日挑战（固定种子·每日 1 局）';
+    dailyInfo.textContent = done ? `📅 每日挑战 · 已完成 ${metaDaily.best} 分` : '📅 每日挑战';
   }
-  const endlessInfo = $('btn-home-endless'); if (endlessInfo) endlessInfo.textContent = `♾ 无尽夜班（最高 ${metaEndless.best || 0} 夜）`;
+  const endlessInfo = $('btn-home-endless'); if (endlessInfo) endlessInfo.textContent = `♾ 无尽夜班${metaEndless.best ? ` · 最高 ${metaEndless.best} 夜` : ''}`;
 }
 function todayKey() {
   const d = new Date();
@@ -1782,7 +1774,7 @@ function beginNewGame(draft, beginTutorial, opts = {}) {
     saveProgress();
     const tpl = TEMPLATE_BY_ID[tplId];
     const modeTxt = state.mode === 'daily' ? '📅 每日挑战' : state.mode === 'endless' ? '♾ 无尽夜班' : '🏠 已就位';
-    toast(`${modeTxt}：${tpl.icon} ${tpl.name} · 点击「🌙 开始夜班」`, 3200);
+    toast(`${modeTxt} · ${tpl.icon} ${tpl.name}`, 2400);
     sfx('match');
   }
 }
@@ -1795,7 +1787,7 @@ function startTutorialNight() {
   state.tutorialPrevNightNo = state.nightNo;
   state.pendingTutorial = true;
   startNight();
-  toast('🎓 新手教学开始：3 件事件，不计时、不会超时；跟着左上角提示卡操作', 4200);
+  toast('🎓 新手教学：跟着左上角提示做', 3200);
   sfx('faceUp');
 }
 function updateTutorialCard() {
@@ -1843,7 +1835,7 @@ function goHomeFromGame() {
 function hideTutorialCard() { $('tutorial-card')?.classList.add('hidden'); }
 function continueFromSave(slot = activeSlot) {
   const s = getSavedGame(slot);
-  if (!s) { toast('该存档槽为空，先开始新游戏吧'); return; }
+  if (!s) { toast('该存档为空，先开始新游戏吧'); return; }
   setActiveSlot(slot);
   if (state.placing) cancelPlacement(true);
   state.setup = null;
@@ -1888,7 +1880,7 @@ function continueFromSave(slot = activeSlot) {
   computeHotAndAudio(); syncAudioScene();
   commitAll(); updateActorBadges(); renderRoomChipsStatic(); renderAllBuildUI(); projectLabels(); updateEventCard(); updateHUD();
   const tpl = TEMPLATE_BY_ID[state.templateId];
-  toast(`▶ 槽${slot} 继续值班：第 ${state.nightNo + 1} 夜 · ${currentTier().icon} ${currentTier().name} · ${tpl.icon} ${tpl.name}`, 3000);
+  toast(`▶ 存档 ${slot} · 第 ${state.nightNo + 1} 夜`, 2200);
   sfx('select');
 }
 function resetSaveFromHome() {
@@ -1909,7 +1901,7 @@ function resetSaveFromHome() {
   placeActorsHome(true); resetCameraHome(true); computeHotAndAudio();
   showScreen('home');
   updateHomeContinue();
-  toast(`🗑 存档槽 ${activeSlot} 已重置`, 2000);
+  toast(`🗑 存档 ${activeSlot} 已重置`, 2000);
   sfx('click');
 }
 /* ---- 开局向导 ---- */
@@ -1947,49 +1939,45 @@ function renderSetup() {
   $('setup-steps').innerHTML = dots;
   let html = '';
   if (step === 'identity') {
-    html = `<div class="setup-lead">在这个家里，你今晚以什么身份当班？（不影响家庭结构，也可随时在家庭成员弹窗切换造型）</div><div class="setup-grid">
-      ${[['lord', '🧑 一家主君', '做旧西装混搭睡衣，僵直站姿；主动技「先修再说」', '主君'], ['lady', '👩 当家主母', '围裙 + 精致盘发，眼睛略大；主动技「全家日程表」', '主母']].map(([v, n, d, tag]) => `<button type="button" class="setup-opt${s.identity === v ? ' selected' : ''}" data-setup-pick="identity" data-val="${v}"><b>${n}<span class="so-tag">${s.identity === v ? '已选择' : ''}</span></b><small>${d}</small></button>`).join('')}
+    html = `<div class="setup-grid">
+      ${[['lord', '🧑 一家主君', '旧西装 + 睡衣'], ['lady', '👩 当家主母', '围裙 + 盘发']].map(([v, n, d]) => `<button type="button" class="setup-opt${s.identity === v ? ' selected' : ''}" data-setup-pick="identity" data-val="${v}"><b>${n}<span class="so-tag">${s.identity === v ? '✓' : ''}</span></b><small>${d}</small></button>`).join('')}
     </div>`;
   } else if (step === 'structure') {
-    html = `<div class="setup-lead">家里有没有人能在凌晨两点跟你交班？不同结构会进入不同的家庭模板池。</div><div class="setup-grid">
-      <button type="button" class="setup-opt${s.structure === 'couple' ? ' selected' : ''}" data-setup-pick="structure" data-val="couple"><b>🧑‍🤝‍🧑 有伴侣<span class="so-tag">${s.structure === 'couple' ? '已选择' : ''}</span></b><small>有人交班：从「新手家长 / 三口之家 / 二胎家庭」中选一个家庭开始（含伴侣同住）。</small></button>
-      <button type="button" class="setup-opt${s.structure === 'single' ? ' selected' : ''}" data-setup-pick="structure" data-val="single"><b>🧍 单身家长<span class="so-tag">${s.structure === 'single' ? '已选择' : ''}</span></b><small>一个人扛：可选「默认值班家庭 / 上有老下有小 / 家庭动物园 / 毛孩子与娃」。</small></button>
+    html = `<div class="setup-grid">
+      <button type="button" class="setup-opt${s.structure === 'couple' ? ' selected' : ''}" data-setup-pick="structure" data-val="couple"><b>🧑‍🤝‍🧑 有伴侣<span class="so-tag">${s.structure === 'couple' ? '✓' : ''}</span></b><small>两个人一起扛</small></button>
+      <button type="button" class="setup-opt${s.structure === 'single' ? ' selected' : ''}" data-setup-pick="structure" data-val="single"><b>🧍 单身家长<span class="so-tag">${s.structure === 'single' ? '✓' : ''}</span></b><small>一个人带全家</small></button>
     </div>`;
   } else if (step === 'spouseName') {
-    html = `<div class="setup-lead">平时怎么称呼你的伴侣？（只影响界面称呼，不限性别，和你的身份也无关）</div><div class="setup-grid three">
-      ${[['老婆', '👩 老婆'], ['老公', '👨 老公'], ['伴侣', '🧑‍🤝‍🧑 伴侣']].map(([v, n]) => `<button type="button" class="setup-opt${s.spouse === v ? ' selected' : ''}" data-setup-pick="spouse" data-val="${v}"><b>${n}<span class="so-tag">${s.spouse === v ? '已选择' : ''}</span></b><small>${v === '伴侣' ? '不限定称呼，中性默认' : `叫他 / 她「${v}」`}</small></button>`).join('')}
+    html = `<div class="setup-grid three">
+      ${[['老婆', '👩 老婆'], ['老公', '👨 老公'], ['伴侣', '🧑‍🤝‍🧑 伴侣']].map(([v, n]) => `<button type="button" class="setup-opt${s.spouse === v ? ' selected' : ''}" data-setup-pick="spouse" data-val="${v}"><b>${n}<span class="so-tag">${s.spouse === v ? '✓' : ''}</span></b></button>`).join('')}
     </div>`;
   } else if (step === 'template') {
     const list = setupTemplatesFor(s.structure);
-    html = `<div class="setup-lead">选择今晚要值班的家庭（${s.structure === 'couple' ? '有伴侣' : '单身家长'}可选项 · 切换家庭会改变成员、床位与事件池）。</div><div class="setup-grid">
+    html = `<div class="setup-grid">
       ${list.map((t) => {
         const mem = t.members.map(id => `<span>${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}</span>`).join('');
-        return `<button type="button" class="setup-opt${s.templateId === t.id ? ' selected' : ''}" data-setup-pick="template" data-val="${t.id}"><b>${t.icon} ${t.name}<span class="so-tag">${'★'.repeat(t.stars || 1)} ${s.templateId === t.id ? '已选择' : ''}</span></b><small>${t.feature}</small><div class="so-mem">${mem}</div></button>`;
+        return `<button type="button" class="setup-opt${s.templateId === t.id ? ' selected' : ''}" data-setup-pick="template" data-val="${t.id}"><b>${t.icon} ${t.name}<span class="so-tag">${'★'.repeat(t.stars || 1)} ${s.templateId === t.id ? '✓' : ''}</span></b><div class="so-mem">${mem}</div></button>`;
       }).join('')}
     </div>`;
   } else {
     const t = TEMPLATE_BY_ID[s.templateId] || FAMILY_TEMPLATES[0];
     const memNames = t.members.map(id => `${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}`).join('、');
-    html = `<div class="setup-lead">确认这个家，然后开始第 1 夜。第一次值班会先进入 3 件事的新手教学夜（不计时、不会超时）。</div>
-      <div class="setup-confirm">
-        <div class="sc-row"><span>当班身份</span><span>${s.identity === 'lady' ? '👩 当家主母' : '🧑 一家主君'}</span></div>
-        <div class="sc-row"><span>家庭结构</span><span>${s.structure === 'couple' ? '有伴侣 · ' + s.spouse : '单身家长'}</span></div>
-        <div class="sc-row"><span>家庭模板</span><span>${t.icon} ${t.name}</span></div>
-        <div class="sc-row"><span>家庭成员</span><span>${memNames}</span></div>
-        <div class="sc-row"><span>存档槽位</span><span>💾 存档槽 ${activeSlot} / 4（独立保存家庭、布局、存款与图鉴）</span></div>
-        <div class="sc-row"><span>初始场景</span><span>H1 一居 · 5 室样板间 · 默认摆好 12 / 24 件家具（可在商店升级到 6 / 7 / 8 格）</span></div>
-        <div class="sc-row"><span>初始资源</span><span>和谐 +10 · 血压 90/150 · 预算 ¥${BASE_BUDGET} · 睡眠上限按布局计算</span></div>
-        <div class="sc-row"><span>新手教学</span><span>3 件事脚本事件 · 不计时 · 不会超时</span></div>
+    html = `<div class="setup-confirm">
+        <div class="sc-row"><span>身份</span><span>${s.identity === 'lady' ? '👩 当家主母' : '🧑 一家主君'}</span></div>
+        <div class="sc-row"><span>家庭</span><span>${s.structure === 'couple' ? '有伴侣 · ' + s.spouse : '单身家长'}</span></div>
+        <div class="sc-row"><span>模板</span><span>${t.icon} ${t.name}</span></div>
+        <div class="sc-row"><span>成员</span><span>${memNames}</span></div>
+        <div class="sc-row"><span>存档</span><span>💾 ${activeSlot} / 4</span></div>
       </div>
       <div class="setup-final-actions">
-        <button type="button" class="btn btn-primary" data-setup-finish="tutorial">🎓 开始新手教学（推荐）</button>
-        <button type="button" class="btn" data-setup-finish="skip">跳过教学，直接布置</button>
+        <button type="button" class="btn btn-primary" data-setup-finish="tutorial">🎓 新手教学</button>
+        <button type="button" class="btn" data-setup-finish="skip">跳过，直接布置</button>
       </div>`;
   }
   $('setup-body').innerHTML = html;
   $('btn-setup-prev').disabled = s.step === 0;
   $('btn-setup-next').style.display = step === 'confirm' ? 'none' : '';
-  $('setup-hint').textContent = step === 'confirm' ? '确认后开始第 1 夜（新手教学）' : `第 ${s.step + 1} / ${keys.length} 步 · 选择后进入下一步`;
+  $('setup-hint').textContent = step === 'confirm' ? '确认后开始第 1 夜' : `${s.step + 1} / ${keys.length}`;
 }
 function setupPick(kind, val) {
   const s = setupDraft();
@@ -2113,9 +2101,9 @@ function updateHUD() {
   const hotChip = $('chip-hot');
   hotChip.classList.toggle('hidden', !state.hot);
   hotChip.textContent = state.hot ? `高压 · ${state.threatReason || '伪人态'}` : '高压 · 伪人态';
-  if (layoutPhase) $('chip-phase').textContent = '布置阶段 · 22:00';
-  else if (state.phase === 'night') $('chip-phase').textContent = `第 ${state.nightNo} 夜 · 已处理 ${processedEv}/${totalEv}`;
-  else $('chip-phase').textContent = `第 ${state.nightNo} 夜 · 天亮结算`;
+  if (layoutPhase) $('chip-phase').textContent = '布置 · 22:00';
+  else if (state.phase === 'night') $('chip-phase').textContent = `第 ${state.nightNo} 夜 · ${processedEv}/${totalEv}`;
+  else $('chip-phase').textContent = `第 ${state.nightNo} 夜 · 天亮`;
   // 按钮
   const bStart = $('btn-start');
   bStart.disabled = state.phase !== 'layout';
@@ -2126,11 +2114,11 @@ function updateHUD() {
   $('btn-undo').disabled = state.phase !== 'layout' || !state.undoStack.length;
   $('btn-undo').textContent = `↶${state.undoStack.length ? ` ${state.undoStack.length}` : ''}`;
   $('btn-undo').title = `撤销（${state.undoStack.length}/20）`;
-  $('btn-soft').textContent = `伪人强度：${state.uncanny === 'standard' ? '标准' : '柔和'}`;
-  const bWasd = $('btn-wasd'); if (bWasd) bWasd.textContent = `⌨️ 键盘移动（WASD/方向键）：${state.wasd ? '开' : '关'}`;
+  $('btn-soft').textContent = `伪人态：${state.uncanny === 'standard' ? '标准' : '柔和'}`;
+  const bWasd = $('btn-wasd'); if (bWasd) bWasd.textContent = `⌨️ 键盘：${state.wasd ? '开' : '关'}`;
   const tier = currentTier();
   const modeTag = state.mode === 'daily' ? ' · 📅每日' : state.mode === 'endless' ? ` · ♾无尽${state.endless.night || 0}` : '';
-  $('top-title').textContent = (state.phase === 'layout' ? `${tier.id} ${tier.name}` : state.phase === 'night' ? `第 ${state.nightNo} 夜` : '天亮结算') + modeTag;
+  $('top-title').textContent = (state.phase === 'layout' ? `${tier.id} ${tier.name}` : state.phase === 'night' ? `第 ${state.nightNo} 夜` : '天亮') + modeTag;
   const mc = $('chip-money');
   if (mc) {
     mc.textContent = `💰 ¥${state.money}`;
@@ -2292,11 +2280,12 @@ function renderRoomModal() {
     const isEd = room.editable !== false;
     const cur = USES[state.roomUses[room.id]];
     const pending = room.id === rm.room ? USES[rm.pendingUse] : cur;
-    const activeCnt = FURNITURE.filter(f => { const p = state.layout[f.id]; return p.placed && p.x >= room.x0 && p.x <= room.x1 && p.z >= room.z0 && p.z <= room.z1 && ae.items[f.id].active; }).length;
+    const changed = room.id === rm.room && pending.id !== cur.id;
+    const useTxt = cur.name !== room.name ? cur.name : '';
+    const sub = changed ? `${useTxt || room.name} → <span style="color:#ffe1a1">${pending.name}</span>` : useTxt;
     return `<button type="button" class="room-opt${room.id === rm.room ? ' selected' : ''}" data-room="${room.id}" ${isEd ? '' : 'disabled'}>
       <b>${cur.icon} ${room.name}${isEd ? '' : ' · 固定'}</b>
-      <small>当前：${cur.name}${room.id === rm.room ? ` → <span style="color:#ffe1a1">${pending.name}</span>` : ''} · 生效家具 ${activeCnt} 件</small>
-      <em>${isEd ? (room.id === rm.room ? '正在编辑' : '点击编辑用途') : '不可切换'}</em>
+      ${sub ? `<small>${sub}</small>` : ''}
     </button>`;
   }).join('');
   // 右侧详情
@@ -2308,7 +2297,6 @@ function renderRoomModal() {
     const isPend = rm.pendingUse === uid;
     return `<button type="button" class="use-opt${isCur ? ' current' : ''}${isPend ? ' pending' : ''}" data-use="${uid}">
       <b>${u.icon} ${u.name}<span class="use-tag">${isCur ? '当前' : ''}${isPend ? (isCur ? '' : '待应用') : ''}</span></b>
-      <small>${u.desc}</small>
     </button>`;
   }).join('');
   // 变化预览
@@ -2328,27 +2316,30 @@ function renderRoomModal() {
   const sb = roomMiniStats(state.roomUses, ae);
   const sa = roomMiniStats(usesPrev, pe);
   const diffLine = (label, a, b) => {
-    const changed = String(a) !== String(b);
-    return `<div>${label}：<span class="${changed ? 'up' : 'muted'}">${a}</span>${changed ? ` → <span class="up">${b}</span>` : ''}</div>`;
+    if (String(a) === String(b)) return '';
+    return `<div>${label}：<span class="up">${a} → ${b}</span></div>`;
   };
-  const itemTags = (arr, effItems) => arr.length ? arr.map(d => `<span class="tag${effItems[d.id].active ? ' bonus' : ' wild'}">${effItems[d.id].active ? '✓' : '✗'} ${d.icon}${d.name}</span>`).join('') : '<span class="muted">该房间暂无已摆家具</span>';
+  const itemTags = (arr, effItems) => arr.length ? arr.map(d => `<span class="tag${effItems[d.id].active ? ' bonus' : ' wild'}">${effItems[d.id].active ? '✓' : '✗'} ${d.icon}${d.name}</span>`).join('') : '<span class="muted">暂无家具</span>';
+  const diffs = [
+    diffLine('睡眠上限', `${sb.smax}min`, `${sa.smax}min`),
+    diffLine('事件 Lv / 步数', sb.lvs.join(' · '), sa.lvs.join(' · ')),
+    diffLine('家务减耗', sb.chores, sa.chores),
+    diffLine('学习减耗', sb.studyMin, sa.studyMin),
+    diffLine('正向 H', sb.hb, sa.hb),
+  ].filter(Boolean).join('');
+  const itemChanged = itemsNext.map(d => `${d.id}:${pe.items[d.id].active}`).join('|') !== itemsNow.map(d => `${d.id}:${ae.items[d.id].active}`).join('|');
   $('room-detail').innerHTML = `
-    <div class="rd-section"><h4>STEP 1 · 选择「${room.name}」的新用途（本夜剩余 ${state.useChangeLeft} 次）</h4><div class="use-grid">${useOpts}</div></div>
-    <div class="rd-section"><h4>STEP 2 · 变化预览（确认前不会生效）</h4><div class="rd-preview">
-      <div>事件池：<span class="${evChanged ? 'up' : 'muted'}">${beforeTitles}</span>${evChanged ? `<br>→ <span class="up">${afterTitles}</span>` : ''}</div>
-      <div>生效家具：<span class="${activeNow.length !== activeNext.length ? 'up' : 'muted'}">${activeNow.length} 件</span>${activeNow.length !== activeNext.length ? ` → <span class="up">${activeNext.length} 件</span>` : ''}</div>
-      <div class="rd-items">${itemTags(itemsNext, pe.items)}</div>
-      <div style="margin-top:5px">${diffLine('睡眠上限', `${sb.smax}min`, `${sa.smax}min`)}</div>
-      ${diffLine('事件 Lv / 步数', sb.lvs.join(' · '), sa.lvs.join(' · '))}
-      ${diffLine('家务动作减耗', sb.chores, sa.chores)}
-      ${diffLine('学习动作减耗', sb.studyMin, sa.studyMin)}
-      ${diffLine('正向 H 加成', sb.hb, sa.hb)}
-    </div></div>
-    <div class="rd-section"><h4>STEP 3 · 确认</h4><div class="rd-preview muted">${rm.pendingUse === state.roomUses[rm.room] ? '请选择一个新的用途。' : (state.useChangeLeft > 0 ? `点击下方「确认修改用途」后立即生效；可撤销恢复，每晚仅 1 次免费改动。` : '本夜免费改动次数已用完，无法应用（可关闭后撤销上一步）。')}</div></div>`;
-  $('room-quota').textContent = `本夜剩余改动次数：${state.useChangeLeft}`;
+    <div class="rd-section"><h4>选择用途</h4><div class="use-grid">${useOpts}</div></div>
+    <div class="rd-section"><h4>变化预览</h4><div class="rd-preview">
+      <div>事件池：<span class="${evChanged ? 'up' : 'muted'}">${evChanged ? '有变化' : '不变'}</span></div>
+      <div>生效家具：<span class="${activeNow.length !== activeNext.length ? 'up' : 'muted'}">${activeNow.length}${activeNow.length !== activeNext.length ? ` → ${activeNext.length}` : ''} 件</span></div>
+      ${itemChanged ? `<div class="rd-items">${itemTags(itemsNext, pe.items)}</div>` : ''}
+      ${diffs || '<div class="muted">无数值变化</div>'}
+    </div></div>`;
+  $('room-quota').textContent = `剩余改动：${state.useChangeLeft}`;
   const btn = $('btn-room-apply');
   btn.disabled = rm.pendingUse === state.roomUses[rm.room] || state.useChangeLeft <= 0;
-  btn.textContent = rm.pendingUse === state.roomUses[rm.room] ? '用途未变化' : `确认改为「${USES[rm.pendingUse].name}」`;
+  btn.textContent = rm.pendingUse === state.roomUses[rm.room] ? '确认修改' : `确认改为「${USES[rm.pendingUse].name}」`;
 }
 
 /* ================= 玩家 / 服务员视野气泡 & 世界标签 ================= */
@@ -2436,20 +2427,6 @@ function projectLabels() {
 /* ================= 帮助 / 验收信息 ================= */
 let fpsNow = 60;
 function openHelp() {
-  const eff = state.effects || evalLayout(state.layout, state.roomUses);
-  const active = Object.values(eff.items).filter(i => i.active).length;
-  const stock = Object.values(eff.items).filter(i => !i.placed).length;
-  const q = queueFor(state.roomUses, eff);
-  const ctx = getContext();
-  const ctxTxt = [...ctx.seasons.map(s => `${s.icon}${s.name}（${s.effectText}）`), ...ctx.affixes.map(a => `${a.icon}${a.name}（${a.effectText}）`)].join('；') || '平常夜（无时令 / 词缀）';
-  const initM = budgetBase() + (ctx.mods.initial?.M || 0);
-  const tpl = TEMPLATE_BY_ID[state.templateId] || FAMILY_TEMPLATES[0];
-  const famTxt = state.roster.map((id) => MEMBER_SHORT[id] || id).join('、');
-  $('help-live').innerHTML = `<b>实时状态</b>：阶段 ${state.phase === 'layout' ? '布置' : state.phase === 'night' ? '夜班' : '结算'} · 家庭 ${tpl.icon}${tpl.name}（${famTxt}）· 玩家造型 ${state.parentStyle === 'lady' ? '当家主母' : '一家主君'} · 生效家具 ${active}/${FURNITURE.length} · 库存 ${stock} · 睡眠上限 ${eff.smax}min · 初始预算 ¥${initM}<br>
-  第 ${currentNightNo()} 夜时令 / 词缀：${ctxTxt}<br>
-  本夜事件：${q.map(x => `${USES[x.roomUse].icon}${x.def.title} Lv${x.info.lv}/${x.info.steps}步`).join(' · ')}<br>
-  操作统计：布局改动 ${state.stats.layoutEdits} 次（开夜前 ${state.stats.layoutEditsBeforeStart} / 开夜后 ${state.stats.layoutEditsAfterStart}）· 房间用途改动 ${state.stats.useChanges} 次 · 撤销 ${state.stats.undoUsed} 次 · 前往事件 ${state.stats.pickups} 次 · 处置动作 ${state.stats.interactions} 次 · FPS ${Math.round(fpsNow)}<br>
-  资源：Three.js r170 本地模块约 676KB + 程序化几何/Canvas 贴图，无外部模型/图片/音频文件；首屏全部静态资源合计远小于 8MB。`;
   $('help-modal').classList.remove('hidden');
 }
 function closeHelp() { $('help-modal').classList.add('hidden'); }
@@ -2529,7 +2506,7 @@ function toggleWasd() {
   state.wasd = !state.wasd;
   state.keys = {};
   updateHUD();
-  toast(state.wasd ? '⌨️ 键盘移动已开启：左手 WASD / ↑←↓→ 移动，右手鼠标选择处置方法' : '⌨️ 键盘移动已关闭：夜班中点击地板移动');
+  toast(state.wasd ? '⌨️ 键盘：开' : '⌨️ 键盘：关', 1600);
   sfx('click');
 }
 function anyOverlayOpen() {
@@ -2807,14 +2784,14 @@ function renderActionPanel() {
   const remain = info.steps - ev.stepIdx;
   const memberE = state.members[def.member]?.E ?? 50;
   const use = USES[ev.roomUse];
-  $('panel-eyebrow').textContent = `${use.icon} ${use.name} · ${def.wild ? '离谱事件' : '事件处置'} · Lv ${info.lv}（基础 ${def.baseLv}）`;
+  $('panel-eyebrow').textContent = `${use.icon} ${use.name} · Lv ${info.lv}`;
   $('panel-title').textContent = `${def.icon} ${def.title}`;
   $('panel-member').innerHTML = def.member ? (MEMBER_LABEL[def.member] || def.member) : '🏠 房屋事件';
   $('panel-remain').textContent = remain > 0 ? `还需要 ${remain} 个动作解决` : '已解决';
   let pips = '';
   for (let i = 0; i < info.steps; i++) pips += `<span class="pip${i < ev.stepIdx ? ' done' : i === ev.stepIdx ? ' cur' : ''}">${i < ev.stepIdx ? '✓' : ''}</span>`;
   $('panel-pips').innerHTML = pips;
-  $('panel-tip').textContent = `共 ${info.steps} 步 · 已推进 ${ev.stepIdx}/${info.steps} · 任意方法都能推进 1 步`;
+  $('panel-tip').textContent = '';
   // 家具 / 事件修正标签
   const mods = [];
   for (const m of info.lvMods) mods.push(`<span class="tag">🏷 ${m.source}：${TAG_NAMES[m.tag] || m.tag} Lv${signed(m.value)}</span>`);
@@ -3005,68 +2982,51 @@ function updateEventCard() {
 }
 
 /* ================= 结算 & 流程控制 ================= */
+function settleRoastLine(s, sc) {
+  const total = s.queue.length || 0;
+  const solved = s.records.filter(r => r.mode === 'solved').length;
+  const timeout = s.records.filter(r => r.mode === 'timeout').length;
+  let first;
+  if (s.collapsed) first = '血压先一步替你请了病假，住院半个月起步。';
+  else if (total && solved === total && timeout === 0) first = '一屋子事全被你稳稳收拾了，家里安静得像样板间。';
+  else if (total && solved >= Math.ceil(total * .7)) first = '大场面都压下去了，只有角落还留着点狼狈。';
+  else if (total && solved === 0) first = '一屋子事几乎全砸在手里，天亮才想起自己还没喘口气。';
+  else first = '手忙脚乱好歹撑到了天亮，家还在，人也还在。';
+  let second;
+  if (s.collapsed) second = '今天别去上班了，先在公司群里学会怎么请假。';
+  else if (sc.grade === 'S' || sc.grade === 'A') second = '带着这点余裕去上班，工位上的破事都显得眉清目秀。';
+  else if (state.S < 240) second = '就睡这么点还要去上班，今天的你只能靠咖啡续命。';
+  else if (state.B >= 130) second = '血压还没降下来就要去上班，路上记得深呼吸。';
+  else second = '先去上班吧，至少工位不会比家里更离谱。';
+  return `${first}${second}`;
+}
 function renderSettle() {
   const s = state.settle; if (!s) return;
   const sc = s.score;
-  const eff = s.effects;
-  const overallKey = overallFaceKey(state.H);
-  const items = Object.values(eff.items);
-  const activeCount = items.filter(i => i.active).length;
-  const stockCount = items.filter(i => !i.placed).length;
-  const wrongItems = FURNITURE.filter(def => { const i = eff.items[def.id]; return i.placed && !i.active; });
-  const ctxLabel = s.ctx ? [...s.ctx.seasons.map(x => `${x.icon}${x.name}`), ...s.ctx.affixes.map(x => `${x.icon}${x.name}`)].join(' · ') : '';
-  if (s.collapsed) $('settle-title').textContent = `🚨 血压 150 爆炸！住院半个月 · ${s.mode === 'endless' ? '无尽结束 · ' : ''}第 ${s.nightNo} 夜`;
-  else if (s.tutorialDone) $('settle-title').textContent = `🎓 新手教学完成 · 天亮结算（${s.records.length}/${s.queue.length} 件全部解决）`;
-  else if (s.mode === 'daily') $('settle-title').textContent = `📅 每日挑战完成 · ${sc.grade} 档 · ${sc.total} 分（${s.records.length}/${s.queue.length} 件）`;
-  else if (s.mode === 'endless') $('settle-title').textContent = s.endlessFailed ? `♾ 无尽夜班结束 · 撑过 ${s.endlessNight} 夜` : `♾ 无尽第 ${s.endlessNight} 夜 · 天亮结算（${s.records.length}/${s.queue.length} 件）`;
-  else $('settle-title').textContent = `🌅 第 ${s.nightNo} 夜 · 天亮结算（${s.records.length}/${s.queue.length} 件事件已处理）`;
-  const payMultTxt = sc.payMult ? ` · 时令/词缀工资 ×${sc.payMult}（${(sc.payMultSource || []).join('/')}，原 ¥${sc.payBeforeMult}）` : '';
-  $('settle-summary').innerHTML = `🏠 家庭难度脸：<b>${overallKey.toUpperCase()}</b> · 总分 <b>${sc.total}</b> · 评级 <b>${sc.grade}</b> · ${s.collapsed ? '⚠ 血压爆炸 · 本夜工资 ¥0' : `预计工资 <b>¥${sc.pay}</b>（基础 ¥${sc.basePay} × 睡眠系数 ${sc.sleepCoef}${payMultTxt}${sc.incomeText ? ` × ${sc.incomeText}` : ''}）`}\n` +
-    `📅 本夜时令 / 词缀：<b>${ctxLabel || '平常夜'}</b>${s.ctx && (s.ctx.seasons.length || s.ctx.affixes.length) ? `（${[...s.ctx.seasons, ...s.ctx.affixes].map(x => `${x.name}：${x.effectText}`).join('；')}）` : ''}\n` +
-    `☀️ 天亮了，该去上班了。昨夜 ${s.queue.length} 件事件：${s.records.map(r => `${r.icon}${r.title} ${MODE_LABEL[r.mode] || r.mode}`).join('；')}\n` +
-    `💰 家庭账户余额：<b>¥${s.money ?? state.money}</b>（工资已入账） ｜ ${s.mode === 'daily' ? '每日挑战不累计家庭账户，仅记录最佳分数' : '可到商店购买道具 / 家装 / 家具 / 户型 / 代步车'}\n` +
-    `📊 权重：和谐 40% · 睡眠 30% · 血压 20% · 预算 10% ｜ 操作：布局改动 ${s.stats.layoutEdits} 次（开夜前 ${s.stats.layoutEditsBeforeStart} / 开夜后 ${s.stats.layoutEditsAfterStart}）· 改用途 ${s.stats.useChanges} 次 · 撤销 ${s.stats.undoUsed} 次 · 前往事件 ${s.stats.pickups} 次 · 处置 ${s.stats.interactions} 次`;
-  const cards = [
-    { t: '和谐 H', v: signed(state.H), sub: `得分 ${Math.round(sc.hScore)} · 权重 40%`, cls: '' },
-    { t: '睡眠 S', v: `${state.S}min`, sub: `上限 ${eff.smax} · 得分 ${Math.round(sc.sScore)} · 权重 30%`, cls: '' },
-    { t: '血压 B', v: `${state.B}/150`, sub: `得分 ${Math.round(sc.bScore)} · 权重 20%`, cls: state.B >= 130 ? 'down' : '' },
-    { t: '预算 M', v: `¥${state.M}`, sub: `得分 ${sc.mScore} · 权重 10%`, cls: '' },
-  ];
-  $('settle-stats').innerHTML = cards.map(c => `<div class="ss-card"><small>${c.t}</small><b>${c.v}</b><span>${c.sub}</span></div>`).join('');
-  // 布局 -> 数值回顾
-  const rows = [];
-  rows.push(`<div class="srow"><span>生效家具</span><span>${activeCount}/${FURNITURE.length} · 库存 ${stockCount}</span></div>`);
-  if (s.ctx && (s.ctx.seasons.length || s.ctx.affixes.length)) {
-    const ctxLines = [...s.ctx.seasons, ...s.ctx.affixes].map(x => `${x.icon}${x.name}：${x.effectText}`);
-    rows.push(`<div class="srow"><span>时令 / 词缀</span><span>${ctxLines.join('；')}</span></div>`);
+  let title;
+  if (s.collapsed) title = `😵 血压爆表 · 第 ${s.nightNo} 夜`;
+  else if (s.tutorialDone) title = '🎓 新手教学完成';
+  else if (s.mode === 'daily') title = '📅 每日挑战';
+  else if (s.mode === 'endless') title = s.endlessFailed ? `♾ 无尽结束 · 撑过 ${s.endlessNight} 夜` : `♾ 无尽第 ${s.endlessNight} 夜`;
+  else title = `🌅 第 ${s.nightNo} 夜 · 天亮了`;
+  $('settle-title').textContent = title;
+  const gradeEl = $('settle-grade');
+  if (gradeEl) {
+    gradeEl.textContent = sc.grade;
+    gradeEl.className = `settle-grade grade-${sc.grade}`;
   }
-  rows.push(`<div class="srow"><span>睡眠上限</span><span>${eff.smax}min ${eff.smaxBonus ? `<span class="up">（基础 480 + ${eff.smaxBonus} ${eff.smaxSource}）</span>` : '<span class="muted">（基础 480）</span>'}</span></div>`);
-  const lvRows = Object.entries(eff.eventLv || {}).filter(([, v]) => v);
-  if (lvRows.length) for (const [tag, v] of lvRows) rows.push(`<div class="srow"><span>${TAG_NAMES[tag] || tag} Lv</span><span class="up">${signed(v)}（${eff.eventLvSource[tag]}）</span></div>`);
-  else rows.push(`<div class="srow"><span>事件 Lv 降级</span><span class="muted">无</span></div>`);
-  const pct = eff.actionSleepPct.chores ? Math.round(eff.actionSleepPct.chores * 100) : 0;
-  rows.push(`<div class="srow"><span>家务动作睡眠</span><span>${pct ? `<span class="up">${pct}%（${eff.actionSleepPctSource.chores}）</span>` : '<span class="muted">无</span>'}</span></div>`);
-  const minSt = eff.actionSleepMin.study || 0;
-  rows.push(`<div class="srow"><span>学习动作睡眠</span><span>${minSt ? `<span class="up">${minSt}min（${eff.actionSleepMinSource.study}）</span>` : '<span class="muted">无</span>'}</span></div>`);
-  const hb = [];
-  for (const [tag, v] of Object.entries(eff.hBonus || {})) if (v) hb.push(`${TAG_NAMES[tag] || tag} +${v}（${(eff.hBonusSource[tag] || []).join('/')}）`);
-  rows.push(`<div class="srow"><span>正向 H 加成</span><span>${hb.length ? `<span class="up">${hb.join('；')}</span>` : '<span class="muted">无</span>'}</span></div>`);
-  if (wrongItems.length) rows.push(`<div class="srow"><span>放错不生效</span><span class="down">${wrongItems.map(d => `${d.icon}${d.name}`).join(' ')}</span></div>`);
-  const sleepInfo = computeSleepInfo();
-  rows.push(`<div class="srow"><span>睡觉安排</span><span>${humanIds().map(id => `${MEMBER_SHORT[id]}·${sleepInfo.memberInfo[id].label}${sleepInfo.memberInfo[id].tier ? ` ×${sleepInfo.memberInfo[id].mult}` : ''}`).join(' · ')}</span></div>`);
-  $('settle-layout').innerHTML = rows.join('');
-  // 事件处理与解决奖励
-  const evRows = s.records.map(r => {
-    const modTxt = r.lvMods && r.lvMods.length ? `（${r.lvMods.map(m => `${m.source} Lv${signed(m.value)}`).join('、')}）` : '';
-    const diffCls = r.effLv < r.baseLv ? 'up' : r.effLv > r.baseLv ? 'down' : '';
-    const rb = r.resolutionBonus ? ` · 奖励 H+${r.resolutionBonus.h}/E+${r.resolutionBonus.e}${r.resolutionBonus.mult < 1 ? `（${r.resolutionBonus.label} ×${r.resolutionBonus.mult}）` : ''}` : '';
-    return `<div class="srow"><span>${r.icon} ${r.title}${modTxt}</span><span>基础 Lv${r.baseLv} → <span class="${diffCls}">Lv${r.effLv}</span> · ${r.steps}步 · ${MODE_LABEL[r.mode] || r.mode}${r.timeoutCount ? `（超时×${r.timeoutCount}）` : ''}${rb}</span></div>`;
-  }).join('');
-  $('settle-events').innerHTML = evRows || '<div class="muted">本夜没有记录</div>';
+  const totalEl = $('settle-total'); if (totalEl) totalEl.textContent = String(sc.total);
+  const wageEl = $('settle-wage'); if (wageEl) wageEl.textContent = s.collapsed ? '工资 ¥0' : `工资 ¥${s.reward ?? sc.pay}`;
+  const roastEl = $('settle-roast'); if (roastEl) roastEl.textContent = settleRoastLine(s, sc);
+  const cards = [
+    { t: '💛 和谐', v: signed(state.H), warn: state.H < 0 },
+    { t: '😴 睡眠', v: `${state.S}m`, warn: state.S < 240 },
+    { t: '🩺 血压', v: `${state.B}`, warn: state.B >= 130 },
+    { t: '💸 预算', v: `¥${state.M}`, warn: false },
+  ];
+  $('settle-stats').innerHTML = cards.map(c => `<div class="ss-card${c.warn ? ' warn' : ''}"><small>${c.t}</small><b>${c.v}</b></div>`).join('');
   const bR = $('btn-redecorate');
-  if (bR) bR.textContent = (s.mode === 'daily' || (s.mode === 'endless' && s.endlessFailed)) ? '🏠 返回首页' : s.mode === 'endless' ? '🌙 继续下一夜（无尽）' : '↩ 回到布置（保留布局）';
-  const shareInfo = $('settle-share-info');
-  if (shareInfo) shareInfo.textContent = `存档槽 ${state.slotId} · 家庭账户 ¥${s.money ?? state.money} · 成就 ${Object.keys(state.achievements).length}/20 · 图鉴 ${state.collection.events.length}/100`;
+  if (bR) bR.textContent = (s.mode === 'daily' || (s.mode === 'endless' && s.endlessFailed)) ? '↩ 退出' : s.mode === 'endless' ? '🌙 下一夜' : '↩ 回布置';
 }
 function endNight() {
   if (state.phase !== 'night' || !state.night) return;
@@ -3178,7 +3138,7 @@ function goRedecorate() {
     $('btn-redecorate').textContent = '🌙 继续下一夜（无尽）';
     state.H = 10; state.B = clamp(state.endless.bp || 90, 80, 149); state.Mmax = budgetBase(); state.M = state.Mmax; updateHUD();
   }
-  toast('↩ 回到布置：保留当前布局、房间用途与睡觉安排');
+  toast('↩ 回到布置');
   sfx('click');
 }
 function resetSlice() {
@@ -3218,7 +3178,7 @@ function resetSlice() {
   applyHouseTier(1, { camera: true, commit: false, snap: true });
   updateActorBadges(); renderRoomChipsStatic(); updateEventCard(); projectLabels();
   updateDockMetrics(); updateFurnitureFab(); hideTip();
-  toast('↺ 已重置：恢复默认布局与 4 件库存家具');
+  toast('↺ 已重置');
   sfx('click');
 }
 
@@ -3226,7 +3186,7 @@ function toggleSoft() {
   state.uncanny = state.uncanny === 'standard' ? 'soft' : 'standard';
   document.body.classList.toggle('soft', state.uncanny === 'soft');
   updateHUD(); computeHotAndAudio();
-  toast(state.uncanny === 'standard' ? '伪人强度：标准（强凝视 + 扫描线 + 镜头推近）' : '伪人强度：柔和（保留假笑与轻微偏色）');
+  toast(state.uncanny === 'standard' ? '伪人态：标准' : '伪人态：柔和');
   sfx('click');
 }
 
@@ -3510,7 +3470,7 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 
-/* ================= 正式版：存档槽 / 商店 / 成就 / 图鉴 / 设置 / 分享 / 每日&无尽 ================= */
+/* ================= 正式版：存档 / 商店 / 成就 / 图鉴 / 设置 / 分享 / 每日&无尽 ================= */
 const DAILY_TEMPLATE_IDS = ['three', 'default', 'oldyoung', 'petkid'];
 function openMetaModal(id) {
   if (state.screen === 'home') { const sv = getSavedGame(activeSlot); if (sv) applyMetaFromSave(sv); }
@@ -3534,21 +3494,19 @@ function renderSlotsModal() {
     const active = i === activeSlot;
     if (!d) {
       return `<div class="slot-card empty${active ? ' active' : ''}">
-        <div class="slot-head"><b>💾 存档槽 ${i}</b>${active ? '<span class="slot-cur">当前槽</span>' : ''}</div>
-        <div class="slot-empty-txt">空存档 · 点击下方新建家庭</div>
-        <div class="slot-actions"><button type="button" class="btn btn-primary btn-small" data-slot-new="${i}">🎬 在此新建</button>${active ? '' : `<button type="button" class="btn btn-small" data-slot-focus="${i}">设为当前槽</button>`}</div>
+        <div class="slot-head"><b>💾 存档 ${i}</b>${active ? '<span class="slot-cur">当前</span>' : ''}</div>
+        <div class="slot-empty-txt">空</div>
+        <div class="slot-actions"><button type="button" class="btn btn-primary btn-small" data-slot-new="${i}">新建</button>${active ? '' : `<button type="button" class="btn btn-small" data-slot-focus="${i}">设为当前</button>`}</div>
       </div>`;
     }
-    const when = sum.savedAt ? new Date(sum.savedAt).toLocaleString('zh-CN', { hour12: false }) : '—';
     return `<div class="slot-card${active ? ' active' : ''}">
-      <div class="slot-head"><b>💾 存档槽 ${i}</b>${active ? '<span class="slot-cur">当前槽</span>' : ''}<span class="slot-night">第 ${sum.night} 夜</span></div>
+      <div class="slot-head"><b>💾 存档 ${i}</b>${active ? '<span class="slot-cur">当前</span>' : ''}<span class="slot-night">第 ${sum.night} 夜</span></div>
       <div class="slot-main"><span class="slot-tier">${sum.tier.icon} ${sum.tier.id} ${sum.tier.name}</span><span>${sum.tpl.icon} ${sum.tpl.name}</span></div>
-      <div class="slot-meta"><span>💰 存款 ¥${sum.money}</span><span>🏅 ${sum.achievements}/20</span><span>📖 图鉴 ${sum.events}/100</span></div>
-      <div class="slot-time">保存于 ${when}</div>
+      <div class="slot-meta"><span>¥${sum.money}</span><span>🏅 ${sum.achievements}/20</span><span>📖 ${sum.events}/100</span></div>
       <div class="slot-actions">
-        <button type="button" class="btn btn-primary btn-small" data-slot-continue="${i}">▶ 继续值班</button>
-        <button type="button" class="btn btn-small" data-slot-new="${i}">🎬 新建（覆盖）</button>
-        ${active ? '' : `<button type="button" class="btn btn-small" data-slot-focus="${i}">设为当前槽</button>`}
+        <button type="button" class="btn btn-primary btn-small" data-slot-continue="${i}">▶ 继续</button>
+        <button type="button" class="btn btn-small" data-slot-new="${i}">覆盖</button>
+        ${active ? '' : `<button type="button" class="btn btn-small" data-slot-focus="${i}">设为当前</button>`}
         <button type="button" class="btn btn-small btn-ghost" data-slot-delete="${i}">🗑 删除</button>
       </div>
     </div>`;
@@ -3572,7 +3530,7 @@ function importAllSlots(text) {
     }
     if (!n) throw new Error('no slots');
     initSlots(); updateHomeContinue();
-    toast(`✅ 已导入 ${n} 个存档槽`, 2600);
+    toast(`✅ 已导入 ${n} 个存档`, 2600);
     if (!$('slots-modal')?.classList.contains('hidden')) renderSlotsModal();
     if (!$('settings-modal')?.classList.contains('hidden')) renderSettingsModal();
   } catch (e) { toast('❌ 导入失败：不是有效的存档 JSON', 2600); sfx('absurd'); }
@@ -3654,15 +3612,14 @@ function renderShopModal() {
     const left = state.shopStock.rerollsLeft || 0;
     shelfEl.innerHTML = `<div class="shop-diff">
       <span class="sd-icon">${diffInfo.icon}</span>
-      <div class="sd-main"><b>当前难度 ${diffInfo.id} · ${diffInfo.name}</b><span>${diffInfo.desc} · 本期货架 ${shelf.length} / ${SHOP_ITEMS.length} 件</span></div>
-      <button type="button" class="btn btn-small ${left > 0 ? 'btn-primary' : ''}" data-shop-reroll="1" ${left > 0 ? '' : 'disabled'}>🎲 换一批（本夜剩 ${left} 次）</button>
-    </div>
-    <div class="shop-diff-note">难度随户型升级和每 8 个夜班提升（各档货架 6/8/10/12/14/16 件）；每完成一夜自动刷新，已购买不再上架，下一档户型满足条件时必上架。</div>`;
+      <div class="sd-main"><b>${diffInfo.id} · ${diffInfo.name}</b><span>${shelf.length} 件 · 每夜刷新</span></div>
+      <button type="button" class="btn btn-small ${left > 0 ? 'btn-primary' : ''}" data-shop-reroll="1" ${left > 0 ? '' : 'disabled'}>🎲 换一批 ${left}/1</button>
+    </div>`;
   }
   const list = $('shop-list'); if (!list) return;
   const items = shelf.filter(it => state.shopFilter === 'all' || it.shopCategory === state.shopFilter);
   if (!items.length) {
-    list.innerHTML = `<div class="shop-empty">${shelf.length ? '本期货架没有这一类商品<br>换一批、切换分类，或等下一夜刷新' : '当前难度能上架的商品你都已经拥有了<br>完成本夜或升级户型后会出现更多新货'}</div>`;
+    list.innerHTML = `<div class="shop-empty">${shelf.length ? '本类暂无商品' : '都已拥有，等下一夜刷新'}</div>`;
   } else list.innerHTML = items.map((it) => {
     const owned = shopItemOwned(it);
     const prereq = shopPrereqMet(it);
@@ -3690,13 +3647,12 @@ function renderShopModal() {
     const slots = currentTier().carry;
     const ownedFn = FUNCTION_ITEMS.filter(x => state.owned.includes(x.id));
     carry.innerHTML = `<h3>🎒 携带槽 ${state.carried.length} / ${slots}</h3>
-      <div class="carry-note">功能道具买下后需放入携带槽才生效；户型越大携带槽越多（H1 2 / H2 3 / H3 3 / H4 4）。点下方已拥有道具可放入 / 卸下，不必等它再上架。</div>
       <div class="carry-list">${ownedFn.length ? ownedFn.map(it => {
         const on = state.carried.includes(it.id);
         return `<button type="button" class="carry-chip${on ? '' : ' off'}" data-shop-carry="${it.id}">${on ? '🎒' : '➕'} ${it.icon} ${it.name}${on ? ' ✕' : ''}</button>`;
-      }).join('') : '<span class="muted">尚未拥有任何功能道具</span>'}</div>
-      <div class="carry-summary"><div>家庭成员：${state.roster.length} 位</div><div>当前户型：${currentTier().icon} ${currentTier().id} ${currentTier().name}</div><div>每夜预算：¥${budgetBase()} · 收益 ${currentTier().income}</div><div>存款：¥${state.money}</div></div>
-      <button type="button" class="btn btn-small btn-ghost" data-shop-recommend="1">✨ 应用推荐布局</button>`;
+      }).join('') : '<span class="muted">暂无功能道具</span>'}</div>
+      <div class="carry-summary"><div>成员 ${state.roster.length} · ${currentTier().icon} ${currentTier().id} · 预算 ¥${budgetBase()}</div><div>存款 ¥${state.money}</div></div>
+      <button type="button" class="btn btn-small btn-ghost" data-shop-recommend="1">✨ 推荐布局</button>`;
   }
 }
 function buyShopItem(id) {
@@ -3757,11 +3713,10 @@ function renderAchievementsModal() {
   const el = $('achievements-list'); if (!el) return;
   const pts = ACHIEVEMENTS.filter(a => state.achievements[a.id]).reduce((s, a) => s + a.points, 0);
   const totalPts = ACHIEVEMENTS.reduce((s, a) => s + a.points, 0);
-  el.innerHTML = `<div class="ach-head"><b>已解锁 ${Object.keys(state.achievements).length} / ${ACHIEVEMENTS.length}</b><span>成就点 ${pts} / ${totalPts}</span></div>` +
+    el.innerHTML = `<div class="ach-head"><b>${Object.keys(state.achievements).length} / ${ACHIEVEMENTS.length}</b><span>${pts} / ${totalPts} 点</span></div>` +
     ACHIEVEMENTS.map(a => {
       const got = !!state.achievements[a.id];
-      const when = got ? new Date(state.achievements[a.id]).toLocaleDateString('zh-CN') : '';
-      return `<div class="ach-item${got ? ' got' : ''}"><div class="ach-ico">${got ? a.icon : '🔒'}</div><div class="ach-main"><b>${a.name} <em>+${a.points}</em></b><span>${a.desc}</span></div><div class="ach-state">${got ? '已解锁 · ' + when : '未解锁'}</div></div>`;
+      return `<div class="ach-item${got ? ' got' : ''}"><div class="ach-ico">${got ? a.icon : '🔒'}</div><div class="ach-main"><b>${a.name} <em>+${a.points}</em></b><span>${a.desc}</span></div><div class="ach-state">${got ? '已解锁' : ''}</div></div>`;
     }).join('');
 }
 
@@ -3796,11 +3751,11 @@ function renderCollectionModal() {
       <div><small>角色 / 宠物</small><b>${state.collection.chars.length} / ${CHARACTERS.length}</b><i><u style="width:${cPct}%"></u></i><span>${cPct}%</span></div>
       <div><small>难度脸</small><b>7 / 7</b><i><u style="width:100%"></u></i><span>已收录</span></div>
     </div>
-    <div class="col-section"><h3>😱 离谱事件图鉴（${state.collection.wild.length}/${wilds.length}）</h3><div class="col-wild">${wilds.map(e => `<div class="col-wild-card${collected.has(e.id) ? ' got' : ''}"><b>${collected.has(e.id) ? e.icon + ' ' + e.title : '❔ 未收集离谱事件'}</b><span>${collected.has(e.id) ? e.short : '在夜班中处置后解锁完整记录'}</span></div>`).join('')}</div></div>
-    <div class="col-section"><h3>🎭 事件卡 100 张</h3><div class="col-events">${eventCards}</div></div>
-    <div class="col-section"><h3>🪑 家具 44 件</h3><div class="col-furniture">${furnCards}</div></div>
-    <div class="col-section"><h3>👪 角色与宠物 13 个</h3><div class="col-chars">${charCards}</div></div>
-    <div class="col-section"><h3>🎯 难度脸 7 级</h3><div class="col-faces">${faces}</div></div>`;
+    <div class="col-section"><h3>😱 离谱 ${state.collection.wild.length}/${wilds.length}</h3><div class="col-wild">${wilds.map(e => `<div class="col-wild-card${collected.has(e.id) ? ' got' : ''}"><b>${collected.has(e.id) ? e.icon + ' ' + e.title : '❔ ？？？'}</b><span>${collected.has(e.id) ? e.short : '未解锁'}</span></div>`).join('')}</div></div>
+    <div class="col-section"><h3>🎭 事件</h3><div class="col-events">${eventCards}</div></div>
+    <div class="col-section"><h3>🪑 家具</h3><div class="col-furniture">${furnCards}</div></div>
+    <div class="col-section"><h3>👪 角色</h3><div class="col-chars">${charCards}</div></div>
+    <div class="col-section"><h3>🎯 难度脸</h3><div class="col-faces">${faces}</div></div>`;
 }
 
 /* ---- 设置 ---- */
@@ -3808,13 +3763,13 @@ function renderSettingsModal() {
   const el = $('settings-body'); if (!el) return;
   const st = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
   el.innerHTML = `
-    <div class="set-row"><label>🔊 主音量 <b id="set-volume-val">${st.muted ? 0 : st.volume}%</b></label><input type="range" min="0" max="100" step="5" data-setting="volume" value="${st.volume}"></div>
-    <div class="set-row"><label>🎨 画质</label><div class="set-opts">${[['low', '低（省电）'], ['medium', '中'], ['high', '高']].map(([v, n]) => `<button type="button" class="btn btn-small${st.quality === v ? ' btn-primary' : ''}" data-setting-quality="${v}">${n}</button>`).join('')}</div></div>
-    <div class="set-row"><label>👁 伪人强度</label><div class="set-opts"><button type="button" class="btn btn-small${st.uncanny === 'standard' ? ' btn-primary' : ''}" data-setting-uncanny="standard">标准（强凝视 / 扫描线 / 镜头推近）</button><button type="button" class="btn btn-small${st.uncanny === 'soft' ? ' btn-primary' : ''}" data-setting-uncanny="soft">柔和</button></div></div>
-    <div class="set-row"><label><input type="checkbox" data-setting="autoRotate" ${st.autoRotate !== false ? 'checked' : ''}> 首页 / 布置时镜头自动旋转</label></div>
-    <div class="set-row"><label><input type="checkbox" data-setting="vibration" ${st.vibration !== false ? 'checked' : ''}> 触屏震动反馈（设备支持时）</label></div>
-    <div class="set-row"><label><input type="checkbox" data-setting="wasd" ${st.wasd !== false ? 'checked' : ''}> 夜班键盘移动（WASD / 方向键）</label></div>
-    <div class="set-row set-data"><label>💾 存档数据（当前槽 ${activeSlot}，共 4 槽）</label><div class="set-opts"><button type="button" class="btn btn-small" data-settings-action="slots">打开存档槽</button><button type="button" class="btn btn-small" data-settings-action="export">导出全部 JSON</button><button type="button" class="btn btn-small" data-settings-action="import">导入 JSON</button></div></div>`;
+    <div class="set-row"><label>🔊 音量 <b id="set-volume-val">${st.muted ? 0 : st.volume}%</b></label><input type="range" min="0" max="100" step="5" data-setting="volume" value="${st.volume}"></div>
+    <div class="set-row"><label>🎨 画质</label><div class="set-opts">${[['low', '低'], ['medium', '中'], ['high', '高']].map(([v, n]) => `<button type="button" class="btn btn-small${st.quality === v ? ' btn-primary' : ''}" data-setting-quality="${v}">${n}</button>`).join('')}</div></div>
+    <div class="set-row"><label>👁 伪人态</label><div class="set-opts"><button type="button" class="btn btn-small${st.uncanny === 'standard' ? ' btn-primary' : ''}" data-setting-uncanny="standard">标准</button><button type="button" class="btn btn-small${st.uncanny === 'soft' ? ' btn-primary' : ''}" data-setting-uncanny="soft">柔和</button></div></div>
+    <div class="set-row"><label><input type="checkbox" data-setting="autoRotate" ${st.autoRotate !== false ? 'checked' : ''}> 镜头自动旋转</label></div>
+    <div class="set-row"><label><input type="checkbox" data-setting="vibration" ${st.vibration !== false ? 'checked' : ''}> 震动反馈</label></div>
+    <div class="set-row"><label><input type="checkbox" data-setting="wasd" ${st.wasd !== false ? 'checked' : ''}> 键盘移动</label></div>
+    <div class="set-row set-data"><label>💾 存档 ${activeSlot}/4</label><div class="set-opts"><button type="button" class="btn btn-small" data-settings-action="slots">存档</button><button type="button" class="btn btn-small" data-settings-action="export">导出</button><button type="button" class="btn btn-small" data-settings-action="import">导入</button></div></div>`;
 }
 function handleSettingChange(el) {
   const key = el.dataset.setting;
@@ -3923,7 +3878,7 @@ function startDailyChallenge() {
   applyRecommended();
   state.Mmax = budgetBase(); state.M = state.Mmax; state.S = state.effects.smax;
   updateHUD();
-  toast(`📅 每日挑战 ${date} · 固定种子 ${seed} · 模板 ${tpl.icon}${tpl.name} · 每日 1 局计分`, 4200);
+  toast(`📅 每日挑战 · ${tpl.icon} ${tpl.name}`, 2800);
 }
 function startEndlessRun() {
   if (state.phase === 'night') { toast('夜班进行中，先结束当前夜班'); return; }
@@ -3939,7 +3894,7 @@ function startEndlessRun() {
   state.stats = { ...freshStats(), endless: true };
   computeDerived(); state.S = state.effects.smax;
   placeActorsHome(true); commitAll(); renderAllBuildUI(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard(); updateHUD();
-  toast(`♾ 无尽夜班开始：血压跨夜继承（每夜恢复 15，150 爆炸即结束）· 每 5 夜一次大事件夜`, 4200);
+  toast('♾ 无尽夜班开始：血压跨夜继承，每 5 夜大事件', 3200);
   sfx('faceUp');
 }
 
@@ -3973,21 +3928,21 @@ function initFormalUI() {
     const cont = e.target.closest && e.target.closest('[data-slot-continue]');
     if (cont) { closeMetaModal('slots-modal'); continueFromSave(Number(cont.dataset.slotContinue)); return; }
     const foc = e.target.closest && e.target.closest('[data-slot-focus]');
-    if (foc) { setActiveSlot(Number(foc.dataset.slotFocus)); renderSlotsModal(); toast(`已将存档槽 ${activeSlot} 设为当前槽`, 2000); return; }
+    if (foc) { setActiveSlot(Number(foc.dataset.slotFocus)); renderSlotsModal(); toast(`当前存档：${activeSlot}`, 1600); return; }
     const nw = e.target.closest && e.target.closest('[data-slot-new]');
     if (nw) {
       const slot = Number(nw.dataset.slotNew);
-      if (getSavedGame(slot) && !window.confirm(`存档槽 ${slot} 已有进度，确定用新家庭覆盖吗？`)) return;
+      if (getSavedGame(slot) && !window.confirm(`存档 ${slot} 已有进度，确定用新家庭覆盖吗？`)) return;
       setActiveSlot(slot); closeMetaModal('slots-modal'); openSetup();
       return;
     }
     const del = e.target.closest && e.target.closest('[data-slot-delete]');
     if (del) {
       const slot = Number(del.dataset.slotDelete);
-      if (!window.confirm(`确定删除存档槽 ${slot}？此操作不可撤销`)) return;
+      if (!window.confirm(`确定删除存档 ${slot}？此操作不可撤销`)) return;
       try { localStorage.removeItem(slotKey(slot)); } catch (err) { /* ignore */ }
       if (slot === activeSlot) { resetMetaForNewSlot(); resetGameState(); setHouseTier(1); rebuildHouseVisual(1); carMesh.visible = false; showScreen('home'); }
-      renderSlotsModal(); updateHomeContinue(); toast(`🗑 已删除存档槽 ${slot}`, 2000); return;
+      renderSlotsModal(); updateHomeContinue(); toast(`🗑 已删除存档 ${slot}`, 2000); return;
     }
     const sreroll = e.target.closest && e.target.closest('[data-shop-reroll]');
     if (sreroll) { rerollShopStock(); return; }
@@ -4042,7 +3997,7 @@ function bindEvents() {
   $('btn-preview-exit').addEventListener('click', () => exitAssetPreview(false));
   $('btn-home-new').addEventListener('click', () => {
     const sv = getSavedGame(activeSlot);
-    if (sv && !window.confirm(`存档槽 ${activeSlot} 已有进度，开始新游戏将在完成向导后覆盖该槽。继续？`)) return;
+    if (sv && !window.confirm(`存档 ${activeSlot} 已有进度，开始新游戏会覆盖它。继续？`)) return;
     openSetup();
   });
   $('btn-home-continue').addEventListener('click', () => continueFromSave(activeSlot));

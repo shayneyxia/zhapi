@@ -66,14 +66,14 @@ body[data-phase="night"] #camera-controls,body[data-phase="settle"] #camera-cont
 .item-card .ic-name{font-size:11px}
 .item-card .ic-state{font-size:8px;padding:1px 4px}
 
-.panel-mods,.panel-foot,.ac-note,.ac-role{display:none!important}
+.panel-mods,.panel-foot,.panel-tip,.ac-note,.ac-role{display:none!important}
 .action-card .ac-tags{font-size:9.5px;line-height:1.25;color:var(--dim)}
 
 .info-popover{position:fixed;z-index:95;max-width:260px;background:rgba(12,15,23,.97);border:1px solid rgba(255,255,255,.22);border-radius:10px;padding:8px 10px;font-size:11.5px;line-height:1.55;color:#e7edf6;box-shadow:0 12px 34px rgba(0,0,0,.6);pointer-events:none}
 
 .sleep-card{width:min(640px,96vw)}
 .sleep-body{display:flex;flex-direction:column;gap:9px}
-.sleep-note{font-size:11.5px;color:var(--dim);line-height:1.55;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:10px;padding:7px 9px}
+.sleep-note{display:none}
 .sleep-bed{display:grid;grid-template-columns:118px 1fr;gap:8px;align-items:center;border:1px solid var(--line);border-radius:11px;padding:8px 10px;background:rgba(255,255,255,.025)}
 .sleep-bed.over{border-color:rgba(255,107,107,.55);background:rgba(120,20,20,.16)}
 .sleep-bed .sb-head b{display:block;font-size:12.5px}
@@ -163,7 +163,7 @@ body[data-screen="setup"] #tutorial-card,body[data-screen="setup"] #btn-furnitur
 .home-btn{justify-content:flex-start;padding:11px 14px!important;font-size:14px!important;border-radius:13px!important;text-align:left}
 .home-btn small{font-size:10.5px;font-weight:600;opacity:.78;margin-left:4px}
 .home-btn:disabled{opacity:.42;cursor:not-allowed}
-.home-minor{display:flex;gap:7px;margin-top:2px}
+.home-minor{display:flex;flex-wrap:wrap;gap:7px;margin-top:2px}
 .home-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;max-width:390px}
 .home-meta span{font-size:10px;padding:3px 7px;border-radius:999px;background:rgba(18,24,36,.78);border:1px solid rgba(150,175,210,.18);color:#a9bad0}
 .home-scene-hint{position:absolute;right:18px;bottom:15px;font-size:10.5px;color:rgba(200,214,232,.55);letter-spacing:.5px}

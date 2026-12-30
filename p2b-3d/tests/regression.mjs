@@ -164,6 +164,11 @@ let builders = 0; for (const f of c.FURNITURE) if (models.includes(f.id + ': bui
 ok(builders >= 20, '扩展家具 builder 已接线（抽样 ' + builders + '）');
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 ok(['slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'settings-modal', 'share-modal', 'btn-home-daily', 'btn-home-endless', 'btn-share', 'shop-shelf'].every(id => html.includes(id)), '新 UI 入口全部存在');
+ok(html.includes('settle-hero') && html.includes('settle-grade') && html.includes('settle-roast') && !html.includes('settle-summary') && !html.includes('settle-layout') && !html.includes('settle-events'), '结算页精简为评分 + 吐槽 + 四维');
+ok(app.includes('function settleRoastLine') && !app.includes('权重：和谐 40%') && !app.includes('settle-layout'), '结算不再输出长段回顾');
+ok(!html.includes('存档槽') && !app.includes('存档槽'), '玩家界面统一使用「存档」');
+ok((html.match(/class="help-step"/g) || []).length === 6, '玩法说明精简为 6 条');
+ok(!html.includes('home-scene-hint') && !html.includes('setup-lead'), '首页与向导冗余说明已移除');
 
 console.log(fail ? ('FAILED ' + fail) : 'ALL FORMAL REGRESSION PASS');
 process.exit(fail ? 1 : 0);
