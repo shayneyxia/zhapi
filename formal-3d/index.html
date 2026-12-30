@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <script src="https://inner-game-gamespace.netease.com/api/gamehub/play-sdk/v1" data-work-id="wk_a96f9f7f41"></script>
+  <title>扎啤家庭 · 3D 最小闭环原型</title>
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body data-state="loading" data-hot="false">
+  <canvas id="scene-canvas" aria-label="3D 客厅场景：玩家、柴犬与可摆放沙发"></canvas>
+  <div id="fx-vignette" aria-hidden="true"></div>
+  <div id="fx-scan" aria-hidden="true"></div>
+
+  <div id="labels" aria-hidden="true">
+    <div class="world-label player" id="lbl-player">你 · 一家主君</div>
+    <div class="world-label dog" id="lbl-dog">🐕 柴犬 · 平静</div>
+    <div class="world-label sofa" id="lbl-sofa">🛋 沙发 · 主墙位 · 点击摆放</div>
+    <div class="world-label event hidden" id="lbl-event">❗ 狗啃沙发！</div>
+    <div class="world-label pad" id="lbl-pad-window" data-pad="window">1 · 靠窗位</div>
+    <div class="world-label pad" id="lbl-pad-wall" data-pad="wall">2 · 主墙位</div>
+    <div class="world-label pad" id="lbl-pad-center" data-pad="center">3 · 客厅中央</div>
+    <div class="world-label pad" id="lbl-pad-door" data-pad="door">4 · 门边</div>
+  </div>
+
+  <header id="top-ui">
+    <div class="top-row">
+      <div class="brand">
+        <div class="brand-badge">3D</div>
+        <div>
+          <small>扎啤家庭 · 正式版 3D 原型</small>
+          <h1>客厅 · 狗啃沙发</h1>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button type="button" id="btn-trigger" class="btn btn-primary">▶ 触发事件</button>
+        <button type="button" id="btn-place" class="btn">🛋 摆放沙发</button>
+        <button type="button" id="btn-reset" class="btn btn-ghost">↺ 重置</button>
+      </div>
+    </div>
+
+    <div class="hud" aria-label="四指标与消耗">
+      <div class="stat h" id="stat-h">
+        <div class="st-label">家庭和谐 <span>40%</span></div>
+        <div class="st-val"><span id="val-h">+10</span></div>
+        <div class="st-bar"><i id="bar-h"></i></div>
+        <div class="res-note" id="note-h">核心四指标 H</div>
+      </div>
+      <div class="stat s" id="stat-s">
+        <div class="st-label">睡眠时长 <span>30%</span></div>
+        <div class="st-val"><span id="val-s">480</span><small id="den-s">/480</small></div>
+        <div class="st-bar"><i id="bar-s"></i></div>
+        <div class="res-note" id="note-s">已消耗 0min</div>
+      </div>
+      <div class="stat b" id="stat-b">
+        <div class="st-label">家长血压 <span>20%</span></div>
+        <div class="st-val"><span id="val-b">90</span><small>/150</small></div>
+        <div class="st-bar"><i id="bar-b"></i></div>
+        <div class="res-note" id="note-b">一档 · 150 爆炸重开</div>
+      </div>
+      <div class="stat m" id="stat-m">
+        <div class="st-label">家庭预算 <span>10%</span></div>
+        <div class="st-val">¥<span id="val-m">160</span><small id="den-m">/160</small></div>
+        <div class="st-bar"><i id="bar-m"></i></div>
+        <div class="res-note" id="note-m">已花 ¥0</div>
+      </div>
+    </div>
+
+    <div class="status-row">
+      <span id="chip-phase" class="chip">日常态</span>
+      <span id="chip-sofa" class="chip">🛋 沙发：主墙位</span>
+      <span id="chip-dog" class="chip">🐕 柴犬 · 平静 · 情绪 E 50</span>
+      <span id="chip-env" class="chip chip-dim">22:00 · 一居客厅 · 3D 原型</span>
+    </div>
+  </header>
+
+  <aside id="event-card" class="event-card hidden" aria-live="polite">
+    <div class="ec-top">
+      <span class="ec-badge">❗ 客厅事件</span>
+      <span id="ec-timer">01:15</span>
+    </div>
+    <div class="ec-title">🐕 狗啃沙发！</div>
+    <div class="ec-sub" id="ec-sub">柴犬正在和沙发较劲——去客厅把它拦下来。</div>
+    <div class="ec-progress">
+      <span id="ec-steps">还需要 2 个动作解决</span>
+      <span class="pips" id="ec-pips"></span>
+    </div>
+    <div class="timer-track"><i id="ec-timer-bar"></i></div>
+    <button type="button" id="btn-go" class="btn btn-primary btn-wide">🏃 前往处理</button>
+  </aside>
+
+  <section id="action-panel" class="panel hidden" role="dialog" aria-label="事件处置面板">
+    <div class="panel-head">
+      <div class="panel-title-wrap">
+        <div class="eyebrow">🐕 客厅事件 · 事件高压 · 伪人态</div>
+        <h2 id="panel-title">狗啃沙发！</h2>
+      </div>
+      <button type="button" id="btn-leave" class="btn btn-ghost btn-small">离开（事件继续）</button>
+    </div>
+    <div class="panel-progress">
+      <span id="panel-remain">还需要 2 个动作解决</span>
+      <span id="panel-pips" class="pips"></span>
+      <span class="panel-tip">任意方法都能推进 1 步 · 界面不剧透判定</span>
+    </div>
+    <div id="action-grid" class="action-grid"></div>
+    <div class="panel-foot">玩家已到场 · 事件计时已暂停 · 原型采用动作基础值（阶段系数 / 词缀 / 道具后续接入）</div>
+  </section>
+
+  <section id="place-bar" class="panel place-panel hidden" role="dialog" aria-label="沙发摆放模式">
+    <div class="panel-head compact">
+      <div>
+        <div class="eyebrow">🛋 摆放模式</div>
+        <h2>选择沙发的摆放位置</h2>
+      </div>
+      <button type="button" id="btn-place-done" class="btn btn-primary btn-small">✓ 完成摆放</button>
+    </div>
+    <div class="place-hint">点击房间里的发光摆放点，或直接点击地板自由摆放（0.2m 吸附）。事件发生点会跟着沙发走。</div>
+    <div id="slot-buttons" class="slot-buttons"></div>
+  </section>
+
+  <div id="success-modal" class="success-modal hidden" role="dialog" aria-label="事件解决">
+    <div class="success-card">
+      <div class="eyebrow">最小闭环验证</div>
+      <h2>✅ 事件解决：狗啃沙发</h2>
+      <p class="success-flow">事件发生 → 玩家走到客厅 → 选择动作 → 事件解决</p>
+      <div id="success-stats" class="success-stats"></div>
+      <div class="success-actions">
+        <button type="button" id="btn-again" class="btn btn-primary">🔁 再触发一次事件</button>
+        <button type="button" id="btn-success-place" class="btn">🛋 去摆放沙发</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="hint-bar">点击地板移动玩家 · 点击狗狗 / 事件卡前往处理 · 点击沙发或「摆放沙发」调整位置</div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <div id="loading-cover" class="loading-cover">
+    <div class="loader-face">🙂</div>
+    <div>正在布置客厅…</div>
+  </div>
+</body>
+</html>
