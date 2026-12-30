@@ -262,9 +262,12 @@ export const EVENT_BY_USE = {
 };
 
 /* ---------------- 几何 / OBB ---------------- */
-export function snapCoord(v) { return Math.round(v / 0.5) * 0.5; }
+// 摆放网格与墙边余量：房间边界均为 0.1m 的整数倍，0.05m 吸附 + 0.1m 余量可让任意一侧稳定贴墙
+export const PLACE_GRID = 0.05;
+export const PLACE_MARGIN = 0.1;
+export function snapCoord(v) { return Math.round(v / PLACE_GRID) / (1 / PLACE_GRID); }
 export function normDeg(d) { return (((Math.round(d / 45) * 45) % 360) + 360) % 360; }
-export function roomInterior(room, margin = 0.14) {
+export function roomInterior(room, margin = PLACE_MARGIN) {
   return { x0: room.x0 + margin, x1: room.x1 - margin, z0: room.z0 + margin, z1: room.z1 - margin };
 }
 export function obbFor(def, x, z, rotDeg) {
@@ -313,7 +316,7 @@ export function roomContainingObb(def, x, z, rotDeg) {
     const it = roomInterior(r);
     let ok = true;
     for (const p of corners) {
-      if (p.x < it.x0 || p.x > it.x1 || p.z < it.z0 || p.z > it.z1) { ok = false; break; }
+      if (p.x < it.x0 - 1e-4 || p.x > it.x1 + 1e-4 || p.z < it.z0 - 1e-4 || p.z > it.z1 + 1e-4) { ok = false; break; }
     }
     if (ok) return r.id;
   }

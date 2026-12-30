@@ -6,6 +6,7 @@ import {
   buildNightQueue, effectiveEventInfo, computeActionOutcome, GAIN_COEF, TIME_COEF,
   buildNavGrid, findGridPath, findNearbyWalkable, cellWalkableAt, worldToCellIndex,
   faceKeyForE, overallFaceKey, scoreStats, BASE_BUDGET, GRID, NAV_PAD,
+  roomInterior, PLACE_GRID,
 } from './core.mjs';
 import {
   buildHouse, buildParent, buildChild, buildElder, buildDog, buildFurniture, buildEventProps,
@@ -129,6 +130,12 @@ const roomGlowPlane = new THREE.Mesh(
   new THREE.MeshBasicMaterial({ color: 0x4dffb0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
 );
 roomGlowPlane.rotation.x = -Math.PI / 2; roomGlowPlane.position.y = .045; roomGlowPlane.visible = false; scene.add(roomGlowPlane);
+// 摆放阶段：高亮当前房间的可用区域（与碰撞校验使用同一套内缩边界）
+const placeRoomPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ color: 0x67e8a5, transparent: true, opacity: .12, depthWrite: false, side: THREE.DoubleSide }),
+);
+placeRoomPlane.rotation.x = -Math.PI / 2; placeRoomPlane.position.y = .049; placeRoomPlane.visible = false; scene.add(placeRoomPlane);
 
 /* ===== 静态房屋 ===== */
 const house = buildHouse(THREE);
@@ -550,6 +557,7 @@ let ghostMesh = null, ghostPad = null;
 function disposeGhost() {
   if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
   if (ghostPad) { scene.remove(ghostPad); ghostPad = null; }
+  placeRoomPlane.visible = false;
 }
 function startPlacement(itemId, { fresh = true } = {}) {
   if (state.phase !== 'layout') return;
@@ -620,8 +628,8 @@ function buildGhost() {
   });
   ghostMesh = m;
   ghostPad = new THREE.Mesh(
-    new THREE.PlaneGeometry(def.footprint[0] + .16, def.footprint[1] + .16),
-    new THREE.MeshBasicMaterial({ color: 0x67e8a5, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(def.footprint[0], def.footprint[1]),
+    new THREE.MeshBasicMaterial({ color: 0x67e8a5, transparent: true, opacity: .3, depthWrite: false, side: THREE.DoubleSide }),
   );
   ghostPad.rotation.x = -Math.PI / 2;
   scene.add(ghostPad); scene.add(ghostMesh);
@@ -639,9 +647,19 @@ function updateGhostVisual() {
       if (o.material.emissive) { o.material.emissive.setHex(col); o.material.emissiveIntensity = .25; }
     }
   });
-  ghostPad.position.set(pl.x, .045, pl.z);
+  ghostPad.position.set(pl.x, .051, pl.z);
   ghostPad.rotation.z = (pl.rot || 0) * Math.PI / 180;
   ghostPad.material.color.setHex(col);
+  // 当前房间可用区域高亮：与 validatePlacement 的 roomInterior 完全一致
+  const room = pl.roomId ? ROOM_BY_ID[pl.roomId] : null;
+  if (room) {
+    const it = roomInterior(room);
+    placeRoomPlane.visible = true;
+    placeRoomPlane.scale.set(it.x1 - it.x0, it.z1 - it.z0, 1);
+    placeRoomPlane.position.set((it.x0 + it.x1) / 2, .049, (it.z0 + it.z1) / 2);
+    placeRoomPlane.material.color.setHex(col);
+    placeRoomPlane.material.opacity = pl.valid ? .09 : .16;
+  } else placeRoomPlane.visible = false;
   // 状态
   const st = $('pc-status');
   if (st) {
@@ -651,7 +669,8 @@ function updateGhostVisual() {
   }
   const bc = $('btn-confirm-place'); if (bc) bc.disabled = !pl.valid;
   const pcName = $('pc-item-name');
-  if (pcName) pcName.textContent = `${def.icon} ${def.name} · ${pl.x.toFixed(1)}, ${pl.z.toFixed(1)} · ${pl.rot}°`;
+  const fpos = (v) => String(Math.round(v * 100) / 100);
+  if (pcName) pcName.textContent = `${def.icon} ${def.name} · ${fpos(pl.x)}, ${fpos(pl.z)} · ${pl.rot}°`;
 }
 function tryMoveGhost(wx, wz, silent = false) {
   const pl = state.placing; if (!pl) return;
@@ -674,10 +693,12 @@ function rotateGhost(dir) {
   // 旋转后若越界/重叠，尝试就近平移一格
   if (!pl.valid) {
     const def = FURNITURE_BY_ID[pl.itemId];
-    const tries = [[.5, 0], [-.5, 0], [0, .5], [0, -.5], [.5, .5], [-.5, .5], [.5, -.5], [-.5, -.5], [1, 0], [-1, 0], [0, 1], [0, -1]];
-    for (const [dx, dz] of tries) {
+    // 以 5cm 步长就近寻找可放置位置（贴墙旋转后会自动靠墙对齐）
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+    outer: for (let r = 1; r <= 12; r++) for (const [ux, uz] of dirs) {
+      const dx = snapCoord(ux * r * PLACE_GRID), dz = snapCoord(uz * r * PLACE_GRID);
       const v = checkPlacement(def, pl.x + dx, pl.z + dz, pl.rot, pl.itemId);
-      if (v.valid) { pl.x += dx; pl.z += dz; break; }
+      if (v.valid) { pl.x = snapCoord(pl.x + dx); pl.z = snapCoord(pl.z + dz); break outer; }
     }
     updateGhostValidity();
   }

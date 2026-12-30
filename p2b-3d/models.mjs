@@ -315,6 +315,63 @@ export function buildHouse(THREE) {
     }
   }
 
+  // ===== 入户大门（客厅前沿 cutaway 门廊：矮墙 + 门框 + 门板 + 门垫 + 门牌 + 门廊灯） =====
+  {
+    const doorMat = std(THREE, 0x8a4a2e, { roughness: .62, clearcoat: .15 });
+    const doorPanelMat = std(THREE, 0xa65d3c, { roughness: .55, clearcoat: .2 });
+    const matMat = std(THREE, 0x6b4a34, { roughness: .95 });
+    const entry = new THREE.Group(); entry.name = 'front-entrance';
+    const doorX = .35, wallH = .6, wallZ = 3.1;
+    // 矮墙两翼（与右侧 cutaway 矮墙风格一致）
+    for (const [cx, w] of [[-.305, .41], [1.005, .41]]) {
+      entry.add(box(THREE, w, wallH, .14, wallMat, cx, wallH / 2, wallZ));
+      entry.add(box(THREE, w + .05, .055, .19, trimMat, cx, wallH + .025, wallZ));
+      entry.add(box(THREE, w + .02, .09, .16, trimMat, cx, .045, wallZ));
+    }
+    // 门槛与门框（加高门廊，和室内墙同比例）
+    entry.add(box(THREE, 1.02, .05, .2, woodMat, doorX, .035, wallZ));
+    for (const px of [-.15, .85]) entry.add(box(THREE, .11, 1.42, .19, trimMat, px, .71, wallZ));
+    entry.add(box(THREE, 1.11, .13, .19, trimMat, doorX, 1.37, wallZ));
+    entry.add(box(THREE, 1.01, .035, .21, woodMat, doorX, 1.29, wallZ));
+    // 门板（关闭状态，面向 +z 外侧）
+    entry.add(box(THREE, .84, 1.25, .075, doorMat, doorX, .66, wallZ - .015));
+    const panelOut = wallZ + .028;
+    entry.add(box(THREE, .58, .46, .016, doorPanelMat, doorX, .95, panelOut));
+    entry.add(box(THREE, .58, .34, .016, doorPanelMat, doorX, .42, panelOut));
+    entry.add(box(THREE, .5, .38, .018, doorMat, doorX, .95, panelOut + .008));
+    entry.add(box(THREE, .5, .26, .018, doorMat, doorX, .42, panelOut + .008));
+    // 黄铜把手 + 锁孔
+    entry.add(sph(THREE, .042, brassMat, .67, .68, panelOut + .055));
+    entry.add(cyl(THREE, .028, .028, .03, brassMat, .67, .68, panelOut + .032, 12));
+    // 门牌 101
+    const plateTex = makeCanvasTexture(THREE, 160, 72, (ctx, w, h) => {
+      ctx.fillStyle = '#f8edd8'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#8b6b3f'; ctx.lineWidth = 6; ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#4a3520'; ctx.font = 'bold 44px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('101', w / 2, h / 2 + 2);
+    });
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(.34, .153), new THREE.MeshBasicMaterial({ map: plateTex }));
+    plate.position.set(doorX, 1.37, wallZ + .1); entry.add(plate);
+    // 门外台阶
+    entry.add(box(THREE, 1.34, .1, .42, std(THREE, 0xb59b7d, { roughness: .92 }), doorX, -.02, wallZ + .28));
+    // 门内欢迎地垫
+    const matTex = makeCanvasTexture(THREE, 256, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#6b4a34'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#d9b262'; ctx.lineWidth = 8; ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = '#f3e2c4'; ctx.font = 'bold 34px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('欢迎回家', w / 2, h / 2 + 2);
+    });
+    const doormat = new THREE.Mesh(new THREE.PlaneGeometry(.96, .46), new THREE.MeshStandardMaterial({ map: matTex, roughness: .95 }));
+    doormat.rotation.x = -Math.PI / 2; doormat.position.set(doorX, .034, 2.72); doormat.receiveShadow = true; entry.add(doormat);
+    // 门廊壁灯（右翼矮墙外侧）
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff2c8, emissive: 0xffc36b, emissiveIntensity: 1.7, roughness: .4 });
+    entry.add(box(THREE, .04, .06, .18, brassMat, .99, .86, wallZ + .17));
+    entry.add(box(THREE, .12, .17, .11, lampMat, .99, .76, wallZ + .25));
+    entry.add(box(THREE, .17, .04, .16, brassMat, .99, .865, wallZ + .25));
+    const entryLight = new THREE.PointLight(0xffc978, 1.8, 2.8, 2); entryLight.position.set(.99, .78, wallZ + .38); entry.add(entryLight);
+    group.add(entry);
+  }
+
   // 客厅左墙上的固定全家福（离谱事件焦点）
   const photoGroup = new THREE.Group();
   photoGroup.position.set(-5.385, 1.5, 2.55); photoGroup.rotation.y = Math.PI / 2;
