@@ -142,6 +142,57 @@ body[data-phase="night"] #camera-controls,body[data-phase="settle"] #camera-cont
   .modal-card{padding:11px 12px}
 }
 
+/* ===== 资产验收台 / 试演 ===== */
+.preview-banner{position:fixed;left:50%;top:112px;transform:translateX(-50%);z-index:46;display:flex;align-items:center;gap:10px;max-width:94vw;padding:7px 9px 7px 12px;border-radius:12px;background:rgba(38,26,12,.94);border:1px solid rgba(255,200,90,.75);box-shadow:0 10px 30px rgba(0,0,0,.55);color:#ffe7b0;font-size:12px;font-weight:800}
+.preview-banner.hidden{display:none!important}
+.preview-banner span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview-banner .btn{padding:4px 9px;font-size:11px;flex:0 0 auto}
+.qa-card{width:min(900px,96vw);height:min(86vh,860px);max-height:90vh;display:flex;flex-direction:column;padding-bottom:10px}
+.qa-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
+.qa-tab{border:1px solid rgba(148,176,210,.3);background:rgba(16,22,34,.78);color:#dce8f7;border-radius:10px;padding:6px 10px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.qa-tab em{font-style:normal;font-size:10px;color:#9fb5cf;margin-left:3px}
+.qa-tab.active{border-color:#7fe0a8;background:rgba(24,58,45,.9);color:#eafff3}
+.qa-tab.active em{color:#9df5c4}
+.qa-body{flex:1 1 auto;min-height:0;overflow:auto;padding-right:2px}
+.qa-pane{display:flex;flex-direction:column;gap:7px}
+.qa-pane.hidden{display:none!important}
+.qa-filter{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:2px}
+.qa-chip{border:1px solid rgba(148,176,210,.25);background:rgba(14,20,32,.7);color:#bfd0e6;border-radius:999px;padding:3px 9px;font:inherit;font-size:11px;cursor:pointer}
+.qa-chip.active{background:rgba(88,150,230,.25);border-color:#8fc1ff;color:#f0f7ff}
+.qa-row{border:1px solid rgba(140,170,205,.22);background:rgba(15,22,35,.78);border-radius:11px;padding:8px 10px;display:flex;gap:9px;align-items:flex-start}
+.qa-row.wild{border-color:rgba(255,120,170,.4);background:rgba(44,20,34,.72)}
+.qa-row .q-ico{font-size:22px;line-height:1.1;flex:0 0 auto}
+.qa-main{flex:1 1 auto;min-width:0}
+.qa-title{font-size:13px;font-weight:800;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.qa-tag{font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(120,155,200,.16);border:1px solid rgba(120,155,200,.28);color:#c5d6ea}
+.qa-tag.wild{background:rgba(255,90,140,.18);border-color:rgba(255,120,170,.5);color:#ffd0e0}
+.qa-tag.ok{background:rgba(80,200,140,.16);border-color:rgba(110,230,170,.45);color:#bff5d8}
+.qa-desc{font-size:11px;line-height:1.55;color:#b5c5d9;margin-top:3px}
+.qa-meta{font-size:10.5px;line-height:1.55;color:#8fa5bf;margin-top:3px}
+.qa-row .btn{flex:0 0 auto;padding:5px 9px;font-size:11px;align-self:center}
+.qa-sec{font-size:11px;font-weight:800;color:#a9bdd6;margin:7px 0 1px;padding-left:2px;letter-spacing:.3px}
+.qa-cast-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:7px}
+.qa-cast{border:1px solid rgba(140,170,205,.22);background:rgba(15,22,35,.78);border-radius:11px;padding:8px;display:flex;flex-direction:column;gap:4px}
+.qa-cast.active{border-color:rgba(127,224,168,.55);background:rgba(20,48,40,.7)}
+.qa-cast b{font-size:12px;display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.qa-cast small{font-size:10.5px;line-height:1.5;color:#a8bbd2}
+.qa-cast .qa-cast-btn{margin-top:auto;align-self:flex-start;padding:4px 8px;font-size:11px}
+.qa-toolbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px}
+.qa-toolbar .btn{padding:5px 9px;font-size:11px}
+.qa-toolbar small{font-size:10.5px;color:#9fb2ca}
+.qa-prop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}
+.qa-prop{border:1px solid rgba(140,170,205,.2);background:rgba(15,22,35,.72);border-radius:10px;padding:7px 8px;display:flex;flex-direction:column;gap:3px}
+.qa-prop b{font-size:12px}
+.qa-prop small{font-size:10.5px;line-height:1.45;color:#a8bbd2}
+.qa-prop .qa-prop-foot{display:flex;align-items:center;gap:6px;margin-top:3px}
+.qa-prop .qa-prop-foot .btn{padding:3px 7px;font-size:10.5px}
+@media (max-width:720px){
+  .qa-card{width:96vw;height:88vh;padding:10px 9px}
+  .qa-row{padding:7px 8px}
+  .qa-cast-grid{grid-template-columns:1fr 1fr}
+  .preview-banner{top:104px;font-size:11px}
+}
+
 /* ===== 家庭成员 / 模板 / 图鉴 ===== */
 .chip.family{color:#ffe4ec;border-color:rgba(255,150,190,.42);background:rgba(76,28,54,.55)}
 .family-card{width:min(860px,96vw);max-height:90vh;display:flex;flex-direction:column}

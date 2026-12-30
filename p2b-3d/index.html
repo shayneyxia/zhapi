@@ -42,6 +42,7 @@
       <div id="more-menu" class="more-menu hidden" role="menu">
         <button type="button" id="btn-recommend" class="menu-item">✨ 推荐布局</button>
         <button type="button" id="btn-family" class="menu-item">👪 家庭成员 / 模板</button>
+        <button type="button" id="btn-qa" class="menu-item">🧪 资产验收台（事件 / 道具 / 角色）</button>
         <button type="button" id="btn-soft" class="menu-item">伪人强度：标准</button>
         <button type="button" id="btn-wasd" class="menu-item">⌨️ 键盘移动（WASD/方向键）：开</button>
         <button type="button" id="btn-mute" class="menu-item">🔊 音乐开启</button>
@@ -88,6 +89,11 @@
       <span id="chip-fps" class="chip hidden">FPS --</span>
     </div>
   </header>
+
+  <div id="preview-banner" class="preview-banner hidden">
+    <span id="preview-banner-text">🧪 资产试演</span>
+    <button type="button" id="btn-preview-exit" class="btn btn-small btn-primary">退出试演</button>
+  </div>
 
   <button type="button" id="btn-furniture" class="fab" title="展开 / 收起家具抽屉" aria-label="家具抽屉">
     <span class="fab-ico">🛋️</span><span class="fab-txt">家具</span><em id="fab-badge">4</em>
@@ -211,6 +217,25 @@
     </div>
   </section>
 
+  <section id="qa-modal" class="modal hidden" role="dialog" aria-label="资产验收台">
+    <div class="modal-card qa-card">
+      <div class="modal-head">
+        <div><div class="eyebrow">验收台 · 全量内容可点击核对</div><h2>🧪 事件 / 场景道具 / 角色宠物</h2></div>
+        <button type="button" id="btn-qa-close" class="btn btn-ghost btn-small">✕ 关闭</button>
+      </div>
+      <div class="qa-tabs" id="qa-tabs">
+        <button type="button" class="qa-tab active" data-qa-tab="events">🎭 事件 <em id="qa-count-events">30</em></button>
+        <button type="button" class="qa-tab" data-qa-tab="props">🪑 场景道具 <em>24 + 固定/事件</em></button>
+        <button type="button" class="qa-tab" data-qa-tab="cast">👪 角色宠物 <em>13 / 5</em></button>
+      </div>
+      <div class="qa-body">
+        <div id="qa-pane-events" class="qa-pane"></div>
+        <div id="qa-pane-props" class="qa-pane hidden"></div>
+        <div id="qa-pane-cast" class="qa-pane hidden"></div>
+      </div>
+    </div>
+  </section>
+
   <div id="settle-modal" class="modal hidden" role="dialog" aria-label="天亮结算">
     <div class="modal-card settle-card">
       <div class="eyebrow">☀️ 天亮了，该去上班了 · P2-B 垂直切片</div>
@@ -243,6 +268,7 @@
           <div class="help-step"><b>5 · 寻路验收规则</b><span>所有玩家可到达的位置必须能直接走出来：不得出现「只能点其他地点闪现出去」的卡点（当前版本厨房个别位置已知存在此问题，本版暂不修，已写入 README 验收规则，后续所有版本必须通过厨房可走出回归测试）。</span></div>
           <div class="help-step"><b>6 · 时令与事件词缀</b><span>每夜按 24 夜年轮自动带 12 种时令（可叠加，如暑假+台风季、双十一+流感季），并随机 0–2 条事件词缀（13 条，含伴侣出差/社区互助日双轨专属与孩子早睡日互斥）；顶部 chip 显示本夜时令/词缀，点击（触屏）或悬停（鼠标）查看效果，本页下方实时状态列出完整修正。时令/词缀会真实改变初始 H/B/S/M/E、事件 Lv 与出现权重、额外事件数量、动作效果与结算工资倍率；家具新增 8 件（共 24 件，库存 12 件），可在家具抽屉「库存」页查看并摆放。</span></div>
           <div class="help-step"><b>7 · 角色与宠物 / 家庭模板</b><span>「⋯」菜单 →「👪 家庭成员 / 模板」可切换 6 套家庭模板 + 默认家庭：家庭动物园（猫/狗/三只荷兰猪/鹦鹉）、上有老下有小（爷爷/奶奶/婴儿/儿童）、新手家长（伴侣+婴儿）、三口之家、二胎家庭（婴儿+青少年）、毛孩子与娃；可一键切换玩家造型「一家主君 / 当家主母」。当前切片共 13 个角色与 5 类宠物（金鱼为「鱼缸」家具陈设），不同模板会自动过滤夜间事件池并排出床位，人数超过床位时自动在客厅「打地铺」；成员专属事件包括伴侣电视自语、爷爷广场舞音响、婴儿干哭、大宝刷手机、黑猫跑酷、荷兰猪啃纸箱、鹦鹉学舌、次卧灰尘脚印。</span></div>
+          <div class="help-step"><b>8 · 资产验收台（事件 / 场景道具 / 角色宠物）</b><span>「⋯」菜单 →「🧪 资产验收台」：①事件页列出全部 30 款事件（24 常规 + 6 离谱）的图标、房间、Lv、成员、阶段序列、道具与文案，点「▶ 试演」自动切到含该成员的家庭并进入单事件夜班，可实际查看角色寻路、事件道具、处置面板与离谱/伪人态；试演中可随时点顶部「退出试演」返回布置，解决后也会自动返回。②场景道具页列出 7 类固定场景/事件道具 + 24 件可摆放家具及适配/效果/状态，点「摆放查看 / 定位」进入场景摆放，Esc 取消。③角色宠物页列出 13 个角色与 5 类宠物图鉴，可切换家庭出场、切换主君/主母造型、摆放鱼缸查看金鱼，或「全员同框」一次查看 7 个人形 + 4 只宠物。</span></div>
         </div>
         <div id="help-live" class="help-live"></div>
       </div>

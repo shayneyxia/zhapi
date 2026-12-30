@@ -86,6 +86,11 @@ const state = {
   stats: { layoutEdits: 0, layoutEditsBeforeStart: 0, layoutEditsAfterStart: 0, useChanges: 0, undoUsed: 0, pickups: 0, interactions: 0, timeouts: 0, firstNightDone: false },
   toastTimer: 0,
   nightNo: 0,
+  assetPreview: null,
+  pendingPreviewEvent: null,
+  previewSnapshot: null,
+  showcaseAll: false,
+  qa: { tab: 'events', filter: 'all' },
 };
 
 /* ================= 渲染器 / 场景 / 相机 ================= */
@@ -1119,12 +1124,13 @@ function applyParentStyle(style) {
   toast(style === 'lady' ? '👩 已切换玩家造型：当家主母（围裙 + 盘发）' : '🧑 已切换玩家造型：一家主君（西装混搭睡衣）');
   sfx('click');
 }
-function applyFamilyTemplate(id) {
+function applyFamilyTemplate(id, opts = {}) {
   if (state.phase !== 'layout') { toast('夜班中不能更换家庭模板'); return; }
   const tpl = TEMPLATE_BY_ID[id]; if (!tpl) return;
   if (state.placing) cancelPlacement(true);
   closeRoomModal();
   state.templateId = id;
+  state.showcaseAll = false;
   const members = [];
   for (const m of tpl.members) {
     if (m === 'fish' || !actors[m] || members.includes(m)) continue;
@@ -1138,13 +1144,212 @@ function applyFamilyTemplate(id) {
   computeDerived();
   placeActorsHome(true);
   updateHUD(); updateActorBadges(); renderRoomChipsStatic(); renderPreview(); renderAllBuildUI(); projectLabels(); updateEventCard();
-  renderFamilyModal();
-  toast(`👪 已切换家庭：${tpl.icon} ${tpl.name} · ${state.roster.length} 位成员（床位不够会自动打地铺）`, 3200);
+  if (!opts.silent) {
+    renderFamilyModal();
+    toast(`👪 已切换家庭：${tpl.icon} ${tpl.name} · ${state.roster.length} 位成员（床位不够会自动打地铺）`, 3200);
+    sfx('click');
+  }
+}
+
+/* ================= 资产验收台：事件试演 / 场景道具 / 角色宠物 ================= */
+const QA_PLAN_LABEL = { listen: '倾听', reason: '讲道理', solve: '动手解决', humor: '幽默', gift: '花预算', prep: '提前准备', chores: '家务', er: '送医', allnight: '通宵', help: '请外援' };
+const FIXED_SCENE_PROPS = [
+  ['🚪', '入户大门', '客厅前沿：门廊矮墙 + 深木门板 + 黄铜把手 + 101 门牌 + 欢迎地垫 + 台阶 + 门廊壁灯'],
+  ['🖼️', '固定全家福', '客厅左墙相框；离谱事件「全家福多了一个人」触发时多出小叔暗影与红光'],
+  ['🪟', '窗户 ×4', '后墙 3 扇夜景窗（主卧/次卧/厨房）+ 客厅左墙 1 扇窗，夜空玻璃材质'],
+  ['🧱', '墙体 / 内墙 / 门洞 ×6', '外墙 2.05m、内墙 0.52m；6 处门洞按房间连通关系留口'],
+  ['🏠', '地板 / 房间边界', '5 个房间独立地板贴图与颜色边框：主卧/次卧/厨房/客厅/阳台'],
+  ['🕯️', '事件舞台道具', '冷光（厨房/冷柜事件）、纸箱（荷兰猪/杂物）、暗光（夜间事件）、沙发破口（狗啃沙发）、小叔暗影+红灯光（离谱全家福）'],
+  ['🎨', '伪人态与灯光', '日常暖黄主光 + 高压伪人态冷绿扫描线/暗角/镜头推近；由离谱事件 / 血压 / 和谐度自动触发'],
+];
+function closeQAModal() { $('qa-modal')?.classList.add('hidden'); }
+function openQAModal() {
+  if (state.phase !== 'layout') { toast('验收台需在布置阶段打开（先退出夜班 / 试演）'); return; }
+  if (state.placing) cancelPlacement(true);
+  closeMoreMenu(); hideTip(); closeRoomModal(); closeSleepModal(); closeFamilyModal();
+  renderQAModal();
+  $('qa-modal').classList.remove('hidden');
   sfx('click');
+}
+function qaCounts() {
+  const all = Object.values(EVENTS);
+  return { all: all.length, wild: all.filter(e => e.wild).length, normal: all.filter(e => !e.wild).length, house: all.filter(e => e.house).length, member: all.filter(e => e.member).length };
+}
+function renderQAModal() {
+  const c = qaCounts();
+  $('qa-count-events').textContent = `${c.all}（${c.normal} 常规 / ${c.wild} 离谱）`;
+  for (const b of document.querySelectorAll('#qa-tabs .qa-tab')) b.classList.toggle('active', b.dataset.qaTab === state.qa.tab);
+  for (const tab of ['events', 'props', 'cast']) $('qa-pane-' + tab)?.classList.toggle('hidden', state.qa.tab !== tab);
+  if (state.qa.tab === 'events') renderQAEvents();
+  else if (state.qa.tab === 'props') renderQAProps();
+  else renderQACast();
+}
+function renderQAEvents() {
+  const all = Object.values(EVENTS);
+  const f = state.qa.filter;
+  const list = all.filter(e => f === 'all' ? true : f === 'wild' ? e.wild : f === 'normal' ? !e.wild : f === 'house' ? e.house : f === 'member' ? e.member : true);
+  const chips = [['all', '全部 ' + all.length], ['normal', '常规 ' + all.filter(e => !e.wild).length], ['wild', '离谱 ' + all.filter(e => e.wild).length], ['house', '房屋事件 ' + all.filter(e => e.house).length], ['member', '成员事件 ' + all.filter(e => e.member).length]];
+  let html = `<div class="qa-filter">${chips.map(([k, label]) => `<button type="button" class="qa-chip${f === k ? ' active' : ''}" data-qa-filter="${k}">${label}</button>`).join('')}</div>`;
+  html += list.map((e) => {
+    const plan = (e.plan || []).map(r => QA_PLAN_LABEL[r] || r).join(' → ');
+    const roomName = USES[e.use]?.name || e.use;
+    const memberTxt = e.member ? `成员 ${MEMBER_LABEL[e.member] || e.member}` : '房屋事件（无指定成员）';
+    const actorTxt = e.actor ? ` / 出场 ${MEMBER_SHORT[e.actor] || e.actor}` : '';
+    const propTxt = e.prop === 'cold' ? '冷光' : e.prop === 'papers' ? '纸箱/纸张' : e.prop === 'dim' ? '暗光' : e.prop === 'fluff' ? '沙发破口' : e.prop === 'photo' ? '全家福小叔+红光' : (e.use === 'kitchen' ? '冷光（厨房默认）' : '无额外道具');
+    const tags = (e.tags || []).map(t => `<span class="qa-tag">${TAG_NAMES[t] || t}</span>`).join('');
+    return `<div class="qa-row${e.wild ? ' wild' : ''}">
+      <span class="q-ico">${e.icon}</span>
+      <div class="qa-main">
+        <div class="qa-title">${e.title}${e.wild ? '<span class="qa-tag wild">离谱</span>' : ''}${e.house ? '<span class="qa-tag">房屋</span>' : ''}<span class="qa-tag">${roomName}</span><span class="qa-tag">Lv${e.baseLv}</span>${tags}</div>
+        <div class="qa-desc">${e.short || e.wildText || ''}</div>
+        <div class="qa-meta">${memberTxt}${actorTxt} · 阶段序列：${plan || '—'} · 道具：${propTxt}${e.anchor ? ` · 焦点家具：${FURNITURE_BY_ID[e.anchor]?.name || e.anchor}` : ''}</div>
+      </div>
+      <button type="button" class="btn btn-primary btn-small" data-qa-play="${e.id}">▶ 试演</button>
+    </div>`;
+  }).join('');
+  $('qa-pane-events').innerHTML = html;
+}
+function renderQAProps() {
+  const placed = FURNITURE.filter(d => state.layout[d.id]?.placed).length;
+  let html = `<div class="qa-toolbar"><button type="button" class="btn btn-small" data-qa-action="scene-home">⌂ 回全屋视角</button><button type="button" class="btn btn-small" data-qa-action="recommend">✨ 套用推荐布局</button><small>家具 ${placed}/${FURNITURE.length} 已摆放 · 点击「摆放 / 查看」进入场景摆放或定位，Esc 取消返回</small></div>`;
+  html += `<div class="qa-sec">固定场景与事件道具（${FIXED_SCENE_PROPS.length} 类）</div><div class="qa-prop-grid">`;
+  html += FIXED_SCENE_PROPS.map(([ico, name, desc]) => `<div class="qa-prop"><b>${ico} ${name} <span class="qa-tag ok">已存在</span></b><small>${desc}</small></div>`).join('');
+  html += `</div><div class="qa-sec">可摆放家具（${FURNITURE.length} 件 · 程序化低模 + 数值效果）</div><div class="qa-prop-grid">`;
+  html += FURNITURE.map((d) => {
+    const p = state.layout[d.id]?.placed;
+    const fit = (d.fit || []).map(u => USES[u]?.name || u).join(' / ');
+    return `<div class="qa-prop"><b>${d.icon || '🪑'} ${d.name} <span class="qa-tag ${p ? 'ok' : ''}">${p ? '已摆放' : '库存'}</span></b><small>适配：${fit || '任意房间'} · ${d.effectText || '装饰'}</small><div class="qa-prop-foot"><button type="button" class="btn btn-small" data-qa-place="${d.id}">${p ? '定位 / 重摆' : '摆放查看'}</button></div></div>`;
+  }).join('');
+  html += `</div>`;
+  $('qa-pane-props').innerHTML = html;
+}
+function renderQACast() {
+  const activeCount = state.roster.length;
+  let html = `<div class="qa-toolbar"><button type="button" class="btn btn-primary btn-small" data-qa-action="showcase">🧑‍🤝‍🧑 全员同框（11 个 3D 模型）</button><button type="button" class="btn btn-small" data-qa-fish="1">🐟 摆放鱼缸（金鱼）</button><small>当前在场 ${activeCount} 位；点击卡片按钮切换家庭 / 造型并关闭验收台查看场景</small></div>`;
+  html += `<div class="qa-cast-grid">${CHARACTERS.map((c) => {
+    const isFish = c.member === 'fish';
+    const isParent = c.member === 'parent';
+    const active = isFish ? !!(state.layout.fishTank?.placed) : isParent ? ((c.cid === 'C01' && state.parentStyle === 'lord') || (c.cid === 'C02' && state.parentStyle === 'lady')) : state.roster.includes(c.member);
+    let btn;
+    if (isFish) btn = `<button type="button" class="btn btn-small qa-cast-btn" data-qa-fish="1">🐟 摆放鱼缸查看</button>`;
+    else if (isParent) btn = `<button type="button" class="btn btn-small qa-cast-btn" data-qa-style="${c.variant}">${state.parentStyle === c.variant ? '当前造型' : '切换此造型'}</button>`;
+    else btn = `<button type="button" class="btn btn-small qa-cast-btn" data-qa-member="${c.member}">${active ? '已出场 · 切回场景查看' : '切换家庭出场'}</button>`;
+    return `<div class="qa-cast${active ? ' active' : ''}"><b>${c.icon} ${c.cid} ${c.name}<span class="qa-tag ${active ? 'ok' : ''}">${active ? '在场' : '未出场'}</span></b><small>${c.category} · ${c.ability}</small><small>伪人造型：${c.look}</small>${btn}</div>`;
+  }).join('')}</div>`;
+  $('qa-pane-cast').innerHTML = html;
+}
+function qaTemplateFor(member) {
+  return FAMILY_TEMPLATES.filter(t => t.id !== 'default' && t.members.includes(member)).sort((a, b) => a.members.length - b.members.length)[0] || FAMILY_TEMPLATES[0];
+}
+function qaTemplateForEvent(def) {
+  const need = [];
+  if (def.member && def.member !== 'parent') need.push(def.member);
+  if (def.actor && def.actor !== 'parent' && !need.includes(def.actor)) need.push(def.actor);
+  if (!need.length) return null;
+  return FAMILY_TEMPLATES.find(t => t.id !== 'default' && need.every(m => t.members.includes(m))) || FAMILY_TEMPLATES.find(t => need.every(m => t.members.includes(m))) || null;
+}
+function placeCastLineup() {
+  const pos = {
+    parent: [-3.25, 1.15], partner: [-3.95, 1.45], elderY: [-1.75, .8], baby: [-2.45, .65],
+    elder: [-2.95, -.9], child: [.55, -.75], teen: [1.25, -.55], gpig: [1.15, -1.45],
+    dog: [-4.35, 1.55], cat: [-1.05, 1.1], parrot: [-.15, 1.0],
+  };
+  for (const [id, p] of Object.entries(pos)) {
+    const a = actors[id]; if (!a) continue;
+    a.root.visible = true; a.eventAnim = false; a.faceFocus = null; a.sleeping = false; a.path = []; a.onArrive = null;
+    snapActor(a, p[0], p[1]);
+    a.yaw = .16; a.root.rotation.set(0, .16, 0); a.root.position.y = 0;
+  }
+}
+function showcaseAllCast() {
+  if (state.phase !== 'layout') return;
+  if (state.placing) cancelPlacement(true);
+  closeQAModal();
+  state.showcaseAll = true;
+  state.roster = ['parent', 'partner', 'child', 'teen', 'baby', 'elder', 'elderY', 'dog', 'cat', 'gpig', 'parrot'];
+  state.members = freshMembers(0);
+  state.sleepPlan = buildAutoSleepPlan();
+  resetEventPropsVisual();
+  computeDerived();
+  placeActorsHome(false);
+  placeCastLineup();
+  updateHUD(); updateActorBadges(); renderRoomChipsStatic(); renderPreview(); renderAllBuildUI(); projectLabels(); updateEventCard();
+  toast('🧑‍🤝‍🧑 全员同框：7 个人形角色 + 4 只宠物（金鱼请点「摆放鱼缸」查看）', 3400);
+  sfx('click');
+}
+function entrySnapshot() {
+  return {
+    roster: [...state.roster], templateId: state.templateId, parentStyle: state.parentStyle,
+    sleepPlan: { ...state.sleepPlan }, members: JSON.parse(JSON.stringify(state.members)),
+    nightNo: state.nightNo, showcaseAll: state.showcaseAll, stats: JSON.parse(JSON.stringify(state.stats)),
+  };
+}
+function startAssetPreview(eventId) {
+  const def = EVENTS[eventId]; if (!def) return;
+  if (state.phase !== 'layout') { toast('请先结束当前夜班或试演'); return; }
+  if (state.placing) cancelPlacement(true);
+  const snap = entrySnapshot();
+  state.previewSnapshot = snap;
+  const tpl = qaTemplateForEvent(def);
+  const need = [];
+  if (def.member && def.member !== 'parent') need.push(def.member);
+  if (def.actor && def.actor !== 'parent' && !need.includes(def.actor)) need.push(def.actor);
+  if (state.showcaseAll) {
+    if (tpl) applyFamilyTemplate(tpl.id, { silent: true });
+    else applyFamilyTemplate('default', { silent: true });
+  } else if (tpl && !need.every(m => state.roster.includes(m))) {
+    applyFamilyTemplate(tpl.id, { silent: true });
+  }
+  closeQAModal();
+  state.pendingPreviewEvent = def.id;
+  startNight();
+  state.assetPreview = { eventId: def.id, title: def.title, icon: def.icon };
+  updatePreviewBanner();
+  toast(`🧪 试演事件：${def.icon} ${def.title} · 点击地板「前往」处理，或点顶部「退出试演」返回布置`, 3800);
+  sfx('click');
+}
+function exitAssetPreview(auto = false) {
+  const pv = state.assetPreview; if (!pv) return;
+  const snap = state.previewSnapshot;
+  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeMoreMenu();
+  $('settle-modal')?.classList.add('hidden');
+  $('action-panel')?.classList.add('hidden');
+  $('event-card')?.classList.add('hidden');
+  $('event-bubble')?.classList.add('hidden');
+  state.assetPreview = null; state.pendingPreviewEvent = null; state.previewSnapshot = null;
+  state.phase = 'layout'; state.night = null; state.settle = null; state.active = null;
+  state.panelOpen = false; state.keys = {};
+  document.body.classList.remove('panel-open', 'dock-open');
+  if (snap) {
+    state.roster = snap.roster; state.templateId = snap.templateId; state.parentStyle = snap.parentStyle;
+    state.sleepPlan = snap.sleepPlan; state.members = snap.members; state.nightNo = snap.nightNo;
+    state.showcaseAll = snap.showcaseAll; state.stats = snap.stats;
+    if (actors.parent && (actors.parent.modelStyle || 'lord') !== state.parentStyle) rebuildParentForStyle(state.parentStyle);
+  }
+  resetEventPropsVisual();
+  state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
+  state.H = 10; state.B = 90; state.M = BASE_BUDGET; state.Mmax = BASE_BUDGET;
+  computeDerived();
+  state.S = state.effects.smax;
+  placeActorsHome(true);
+  if (state.showcaseAll) placeCastLineup();
+  resetCameraHome(true);
+  computeHotAndAudio(); syncAudioScene();
+  commitAll();
+  updateActorBadges(); renderRoomChipsStatic(); renderAllBuildUI(); projectLabels(); updateEventCard();
+  updatePreviewBanner();
+  toast(auto ? `✅ 试演完成：${pv.icon} ${pv.title} · 已返回布置` : `已退出试演：${pv.icon} ${pv.title}`, 3000);
+  sfx('click');
+}
+function updatePreviewBanner() {
+  const b = $('preview-banner'); if (!b) return;
+  const pv = state.assetPreview;
+  b.classList.toggle('hidden', !pv);
+  if (pv) $('preview-banner-text').textContent = `🧪 资产试演：${pv.icon} ${pv.title}`;
 }
 
 /* ================= HUD / 状态条 ================= */
-const TAG_NAMES = { living: '客厅事件', emotion: '情绪类', family: '家庭活动', night: '夜间事件', study: '学习类', food: '食材类', chores: '家务类', health: '健康类', pet: '宠物类', wild: '离谱事件', winter: '冬季事件' };
+const TAG_NAMES = { living: '客厅事件', emotion: '情绪类', family: '家庭活动', night: '夜间事件', study: '学习类', food: '食材类', chores: '家务类', dirt: '脏乱类', noise: '噪音类', health: '健康类', pet: '宠物类', wild: '离谱事件', winter: '冬季事件' };
 function hBonusesText(eff) {
   const parts = [];
   for (const [tag, v] of Object.entries(eff.hBonus || {})) if (v) parts.push(`${TAG_NAMES[tag] || tag} +${v}（${(eff.hBonusSource[tag] || []).join('/')}）`);
@@ -1155,12 +1360,18 @@ function renderNightContextChips() {
   const ctx = getContext();
   const cf = $('chip-family');
   if (cf) {
-    const tpl = TEMPLATE_BY_ID[state.templateId] || FAMILY_TEMPLATES[0];
     cf.classList.remove('hidden');
-    cf.textContent = `${tpl.icon} ${tpl.name}`;
-    const names = state.roster.map((id) => `${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}`).join('、');
-    cf.dataset.tip = `<b>${tpl.icon} ${tpl.name}</b><br>成员：${names}<br>${tpl.feature}`;
-    cf.title = `${tpl.name}：${names}`;
+    if (state.showcaseAll) {
+      cf.textContent = '🧑‍🤝‍🧑 全员同框（验收）';
+      cf.dataset.tip = '<b>全员同框验收</b><br>7 个人形角色 + 4 只宠物同时出场；金鱼通过摆放鱼缸查看。';
+      cf.title = '全员同框（验收）';
+    } else {
+      const tpl = TEMPLATE_BY_ID[state.templateId] || FAMILY_TEMPLATES[0];
+      cf.textContent = `${tpl.icon} ${tpl.name}`;
+      const names = state.roster.map((id) => `${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}`).join('、');
+      cf.dataset.tip = `<b>${tpl.icon} ${tpl.name}</b><br>成员：${names}<br>${tpl.feature}`;
+      cf.title = `${tpl.name}：${names}`;
+    }
   }
   const cs = $('chip-season'); const ca = $('chip-affix');
   if (cs) {
@@ -1240,7 +1451,8 @@ function updateHUD() {
   const bStart = $('btn-start');
   bStart.disabled = state.phase !== 'layout';
   bStart.textContent = state.phase === 'layout' ? '🌙 开始夜班' : state.phase === 'night' ? '夜班中…' : '已天亮';
-  for (const id of ['btn-sleep', 'btn-rooms', 'btn-recommend', 'btn-family']) { const el = $(id); if (el) el.disabled = state.phase !== 'layout'; }
+  for (const id of ['btn-sleep', 'btn-rooms', 'btn-recommend', 'btn-family', 'btn-qa']) { const el = $(id); if (el) el.disabled = state.phase !== 'layout'; }
+  updatePreviewBanner();
   $('btn-undo').disabled = state.phase !== 'layout' || !state.undoStack.length;
   $('btn-undo').textContent = `↶${state.undoStack.length ? ` ${state.undoStack.length}` : ''}`;
   $('btn-undo').title = `撤销（${state.undoStack.length}/20）`;
@@ -1625,7 +1837,7 @@ function toggleWasd() {
   sfx('click');
 }
 function anyOverlayOpen() {
-  return ['help-modal', 'sleep-modal', 'room-modal', 'settle-modal', 'more-menu', 'family-modal'].some((id) => {
+  return ['help-modal', 'sleep-modal', 'room-modal', 'settle-modal', 'more-menu', 'family-modal', 'qa-modal'].some((id) => {
     const el = $(id); return el && !el.classList.contains('hidden');
   });
 }
@@ -1754,7 +1966,16 @@ function startNight() {
   state.S = Math.max(0, state.effects.smax + init.S);
   state.roomModal.open = false;
   const q = queueFor(state.roomUses, state.effects);
-  state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt: .9, finishAt: null, ctx };
+  let spawnAt = .9;
+  if (state.pendingPreviewEvent && EVENTS[state.pendingPreviewEvent]) {
+    const def = EVENTS[state.pendingPreviewEvent];
+    const rid = ['living', 'kitchen', 'master', 'second'].find(r => state.roomUses[r] === def.use) || (Object.prototype.hasOwnProperty.call(state.roomUses, def.use) ? def.use : 'living');
+    const roomUse = state.roomUses[rid];
+    q.length = 0;
+    q.push({ eventId: def.id, def, roomId: rid, roomUse, info: effectiveEventInfo(def, roomUse, state.effects) });
+    spawnAt = .3;
+  }
+  state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt, finishAt: null, ctx };
   state.hot = false; state.hotTarget = 0; state.threatReason = '';
   hideEventProps(); resetEventPropsVisual();
   resetCameraHome();
@@ -2146,7 +2367,9 @@ function goRedecorate() {
 }
 function resetSlice() {
   if (state.placing) { state.layout = cloneLayout(state.placing.originLayout); state.placing = null; disposeGhost(); }
-  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
+  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
+  state.assetPreview = null; state.pendingPreviewEvent = null; state.previewSnapshot = null; state.showcaseAll = false;
+  $('preview-banner')?.classList.add('hidden');
   state.phase = 'layout';
   state.layout = cloneLayout(DEFAULT_LAYOUT);
   state.roomUses = cloneUses(DEFAULT_ROOM_USES);
@@ -2449,7 +2672,10 @@ function updateEventRuntime(dt) {
     if (night.clock >= night.spawnAt && !state.panelOpen) spawnNextEvent();
   } else if (night.resolvedCount >= night.queue.length) {
     if (night.finishAt == null) night.finishAt = night.clock + 1.0;
-    if (night.clock >= night.finishAt) endNight();
+    if (night.clock >= night.finishAt) {
+      if (state.assetPreview) exitAssetPreview(true);
+      else endNight();
+    }
   }
 }
 
@@ -2474,6 +2700,50 @@ function bindEvents() {
   $('btn-recommend').addEventListener('click', applyRecommended);
   $('btn-family').addEventListener('click', openFamilyModal);
   $('btn-family-close').addEventListener('click', closeFamilyModal);
+  $('btn-qa').addEventListener('click', openQAModal);
+  $('btn-qa-close').addEventListener('click', closeQAModal);
+  $('btn-preview-exit').addEventListener('click', () => exitAssetPreview(false));
+  $('qa-modal').addEventListener('click', (e) => {
+    if (e.target === $('qa-modal')) { closeQAModal(); return; }
+    const tab = e.target.closest('[data-qa-tab]');
+    if (tab) { state.qa.tab = tab.dataset.qaTab; renderQAModal(); sfx('click'); return; }
+    const flt = e.target.closest('[data-qa-filter]');
+    if (flt) { state.qa.filter = flt.dataset.qaFilter; renderQAEvents(); sfx('click'); return; }
+    const play = e.target.closest('[data-qa-play]');
+    if (play) { startAssetPreview(play.dataset.qaPlay); return; }
+    const place = e.target.closest('[data-qa-place]');
+    if (place) {
+      closeQAModal();
+      openDock();
+      startPlacement(place.dataset.qaPlace);
+      toast('🪑 验收摆放：拖动 / 旋转查看该家具，Esc 取消返回', 2600);
+      return;
+    }
+    const fish = e.target.closest('[data-qa-fish]');
+    if (fish) {
+      closeQAModal();
+      openDock();
+      startPlacement('fishTank');
+      toast('🐟 已进入鱼缸摆放：放到客厅即可查看金鱼，Esc 取消返回', 2600);
+      return;
+    }
+    const style = e.target.closest('[data-qa-style]');
+    if (style) { applyParentStyle(style.dataset.qaStyle); closeQAModal(); return; }
+    const member = e.target.closest('[data-qa-member]');
+    if (member) {
+      const tpl = qaTemplateFor(member.dataset.qaMember);
+      closeQAModal();
+      applyFamilyTemplate(tpl.id);
+      return;
+    }
+    const act = e.target.closest('[data-qa-action]');
+    if (act) {
+      const a = act.dataset.qaAction;
+      if (a === 'scene-home') { closeQAModal(); resetCameraHome(); toast('⌂ 已回到全屋视角', 1800); }
+      else if (a === 'recommend') { closeQAModal(); applyRecommended(); }
+      else if (a === 'showcase') showcaseAllCast();
+    }
+  });
   $('family-modal').addEventListener('click', (e) => {
     if (e.target === $('family-modal')) { closeFamilyModal(); return; }
     const tpl = e.target.closest('[data-template]');
@@ -2572,6 +2842,7 @@ function bindEvents() {
     const k = (e.key || '').toLowerCase();
     if (e.key === 'Escape') {
       if (!$('help-modal').classList.contains('hidden')) closeHelp();
+      else if (!$('qa-modal').classList.contains('hidden')) closeQAModal();
       else if (!$('family-modal').classList.contains('hidden')) closeFamilyModal();
       else if (!$('sleep-modal').classList.contains('hidden')) closeSleepModal();
       else if (state.roomModal.open) closeRoomModal();
