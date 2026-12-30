@@ -6,7 +6,7 @@ import {
   buildNightQueue, effectiveEventInfo, computeActionOutcome, GAIN_COEF, TIME_COEF,
   buildNavGrid, findGridPath, findNearbyWalkable, cellWalkableAt, worldToCellIndex,
   faceKeyForE, overallFaceKey, scoreStats, BASE_BUDGET, GRID, NAV_PAD,
-  roomInterior, PLACE_GRID, makeRng,
+  roomInterior, PLACE_GRID, makeRng, getNightContext,
 } from './core.mjs';
 import {
   buildHouse, buildParent, buildChild, buildElder, buildDog, buildFurniture, buildEventProps,
@@ -484,7 +484,7 @@ function syncRoomColors(uses = state.roomUses) {
   }
 }
 function computeDerived() {
-  state.effects = evaluateLayout(state.layout, state.roomUses);
+  state.effects = evalLayout(state.layout, state.roomUses);
   state.grid = buildNavGrid(state.layout, NAV_PAD);
 }
 function livePreviewLayout() {
@@ -504,11 +504,28 @@ function livePreviewUses() {
   return state.roomUses;
 }
 function previewEffects() {
-  return evaluateLayout(livePreviewLayout(), livePreviewUses());
+  return evalLayout(livePreviewLayout(), livePreviewUses());
 }
 function freshQueueSeed() { return ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) & 0x7fffffff) || 1; }
+let _ctxCache = null;
+function currentNightNo() {
+  return (state.phase === 'night' || state.phase === 'settle') ? state.nightNo : state.nightNo + 1;
+}
+function getContext() {
+  const n = currentNightNo();
+  const key = `${state.queueSeed}:${n}`;
+  if (!_ctxCache || _ctxCache.key !== key) {
+    const ctx = getNightContext(n, state.queueSeed);
+    ctx.key = key;
+    _ctxCache = ctx;
+  }
+  return _ctxCache;
+}
+function evalLayout(layout, uses) {
+  return evaluateLayout(layout, uses, getContext().mods);
+}
 function queueFor(uses, effects) {
-  const raw = buildNightQueue(uses, makeRng(state.queueSeed));
+  const raw = buildNightQueue(uses, makeRng(state.queueSeed), effects?.night || null);
   return raw.map((q) => {
     const def = EVENTS[q.eventId];
     const roomId = q.roomId;
@@ -586,7 +603,7 @@ function startPlacement(itemId, { fresh = true } = {}) {
   }
   const originLayout = cloneLayout(state.layout);
   const originWasPlaced = wasPlaced;
-  const baseEffects = evaluateLayout(originLayout, state.roomUses);
+  const baseEffects = evalLayout(originLayout, state.roomUses);
   // 从当前有效布局中移除该件（避免自碰撞 / 便于比较）
   state.layout[itemId] = { placed: false, x: -9, z: -9, rot: 0 };
   state.placing = { itemId, x: snapCoord(x), z: snapCoord(z), rot: normDeg(rot), valid: false, reason: '', originLayout, originWasPlaced, baseEffects };
@@ -890,14 +907,14 @@ function initTips() {
   document.addEventListener('click', (e) => {
     // 桌面鼠标由 hover 负责；触摸设备（无 hover）点击切换说明气泡
     if (window.matchMedia('(hover: hover)').matches) return;
-    const a = e.target.closest && e.target.closest('.stat[data-tip], .member-card[data-tip]');
+    const a = e.target.closest && e.target.closest('.stat[data-tip], .member-card[data-tip], .chip[data-tip]');
     if (a) {
       e.stopPropagation();
       if (tipAnchor === a) hideTip(); else showTipFor(a);
     } else if (tipAnchor && !(e.target.closest && e.target.closest('#info-popover'))) hideTip();
   });
   document.addEventListener('focusin', (e) => {
-    const a = e.target.closest && e.target.closest('.stat[data-tip]');
+    const a = e.target.closest && e.target.closest('.stat[data-tip], .chip[data-tip]');
     if (a && window.matchMedia('(hover:hover)').matches) showTipFor(a);
   });
   window.addEventListener('resize', hideTip);
@@ -977,10 +994,30 @@ function hBonusesText(eff) {
   return parts;
 }
 const MEMBER_SHORT = { parent: '你', child: '孩子', elder: '奶奶', dog: '狗' };
+function renderNightContextChips() {
+  const ctx = getContext();
+  const cs = $('chip-season'); const ca = $('chip-affix');
+  if (cs) {
+    if (ctx.seasons.length) {
+      cs.classList.remove('hidden');
+      cs.textContent = ctx.seasons.map((s) => `${s.icon}${s.name}`).join(' · ');
+      cs.title = `时令：${ctx.seasons.map((s) => `${s.name}｜${s.effectText}`).join('\n')}`;
+      cs.dataset.tip = `<b>时令</b>（第 ${ctx.nightIndex} 夜）<br>${ctx.seasons.map((s) => `${s.icon} ${s.name}：${s.effectText}`).join('<br>')}`;
+    } else { cs.classList.add('hidden'); cs.textContent = ''; delete cs.dataset.tip; }
+  }
+  if (ca) {
+    if (ctx.affixes.length) {
+      ca.classList.remove('hidden');
+      ca.textContent = ctx.affixes.map((a) => `${a.icon}${a.name}`).join(' · ');
+      ca.title = `事件词缀：${ctx.affixes.map((a) => `${a.name}（${a.type}）｜${a.effectText}`).join('\n')}`;
+      ca.dataset.tip = `<b>事件词缀</b><br>${ctx.affixes.map((a) => `${a.icon} ${a.name}（${a.type}）：${a.effectText}`).join('<br>')}`;
+    } else { ca.classList.add('hidden'); ca.textContent = ''; delete ca.dataset.tip; }
+  }
+}
 function updateHUD() {
   if (!state.effects) return;
   const layoutPhase = state.phase === 'layout';
-  const eff = layoutPhase && (state.placing || state.roomModal.open) ? previewEffects() : (state.effects || evaluateLayout(state.layout, state.roomUses));
+  const eff = layoutPhase && (state.placing || state.roomModal.open) ? previewEffects() : (state.effects || evalLayout(state.layout, state.roomUses));
   const sMax = eff.smax;
   const H = Math.round(state.H);
   $('val-h').textContent = signed(H);
@@ -1016,10 +1053,10 @@ function updateHUD() {
   const stock = items.filter(i => !i.placed).length;
   const active = items.filter(i => i.active).length;
   const wrong = items.filter(i => i.placed && !i.active).length;
-  $('chip-layout').textContent = `生效 ${active}/16 · 库存 ${stock}` + (wrong ? ` · 放错 ${wrong}` : '');
+  $('chip-layout').textContent = `生效 ${active}/${FURNITURE.length} · 库存 ${stock}` + (wrong ? ` · 放错 ${wrong}` : '');
   const usesForChip = layoutPhase && state.roomModal.open ? livePreviewUses() : state.roomUses;
   const queue = state.phase === 'night' && state.night ? state.night.queue : queueFor(usesForChip, eff);
-  const totalEv = queue.length || 5;
+  const totalEv = queue.length;
   let processedEv = 0;
   if (state.phase === 'night' && state.night) {
     processedEv = state.night.resolvedCount;
@@ -1049,6 +1086,7 @@ function updateHUD() {
   const fab = $('fab-badge'); if (fab) fab.textContent = stock;
   updateMuteBtn();
   updateMoodPanel();
+  renderNightContextChips();
 }
 
 /* ================= 布置面板 UI ================= */
@@ -1077,7 +1115,7 @@ function renderItemList() {
     if (f === 'inventory') return !state.layout[def.id].placed && def.id !== placingId;
     return def.fit.includes(f);
   });
-  const eff = state.effects || evaluateLayout(state.layout, state.roomUses);
+  const eff = state.effects || evalLayout(state.layout, state.roomUses);
   list.innerHTML = defs.map((def) => {
     const p = state.layout[def.id];
     const info = eff.items[def.id];
@@ -1149,9 +1187,9 @@ function renderPreview() {
     const rm = state.roomModal;
     brief += ` · ${USES[rm.pendingUse].name} ${baseActive}→${activeCount}`;
   } else if (baseActive !== activeCount) {
-    brief += ` · 生效 ${baseActive}→${activeCount}/16`;
+    brief += ` · 生效 ${baseActive}→${activeCount}/${FURNITURE.length}`;
   } else {
-    brief += ` · 生效 ${activeCount}/16`;
+    brief += ` · 生效 ${activeCount}/${FURNITURE.length}`;
   }
   if (wrongCount > 0) brief += ` · ⚠${wrongCount}`;
   if (state.placing) {
@@ -1184,7 +1222,7 @@ function renderRoomModal() {
   const layout = livePreviewLayout();
   const usesPrev = livePreviewUses();
   const pe = previewEffects();
-  const ae = state.effects || evaluateLayout(state.layout, state.roomUses);
+  const ae = state.effects || evalLayout(state.layout, state.roomUses);
   // 左侧房间列表
   $('room-list').innerHTML = ROOMS.map((room) => {
     const isEd = EDITABLE_USES.includes(room.id);
@@ -1324,11 +1362,15 @@ function projectLabels() {
 /* ================= 帮助 / 验收信息 ================= */
 let fpsNow = 60;
 function openHelp() {
-  const eff = state.effects || evaluateLayout(state.layout, state.roomUses);
+  const eff = state.effects || evalLayout(state.layout, state.roomUses);
   const active = Object.values(eff.items).filter(i => i.active).length;
   const stock = Object.values(eff.items).filter(i => !i.placed).length;
   const q = queueFor(state.roomUses, eff);
-  $('help-live').innerHTML = `<b>实时状态</b>：阶段 ${state.phase === 'layout' ? '布置' : state.phase === 'night' ? '夜班' : '结算'} · 生效家具 ${active}/16 · 库存 ${stock} · 睡眠上限 ${eff.smax}min · 预算 ¥${BASE_BUDGET}<br>
+  const ctx = getContext();
+  const ctxTxt = [...ctx.seasons.map(s => `${s.icon}${s.name}（${s.effectText}）`), ...ctx.affixes.map(a => `${a.icon}${a.name}（${a.effectText}）`)].join('；') || '平常夜（无时令 / 词缀）';
+  const initM = BASE_BUDGET + (ctx.mods.initial?.M || 0);
+  $('help-live').innerHTML = `<b>实时状态</b>：阶段 ${state.phase === 'layout' ? '布置' : state.phase === 'night' ? '夜班' : '结算'} · 生效家具 ${active}/${FURNITURE.length} · 库存 ${stock} · 睡眠上限 ${eff.smax}min · 初始预算 ¥${initM}<br>
+  第 ${currentNightNo()} 夜时令 / 词缀：${ctxTxt}<br>
   本夜事件：${q.map(x => `${USES[x.roomUse].icon}${x.def.title} Lv${x.info.lv}/${x.info.steps}步`).join(' · ')}<br>
   操作统计：布局改动 ${state.stats.layoutEdits} 次（开夜前 ${state.stats.layoutEditsBeforeStart} / 开夜后 ${state.stats.layoutEditsAfterStart}）· 房间用途改动 ${state.stats.useChanges} 次 · 撤销 ${state.stats.undoUsed} 次 · 前往事件 ${state.stats.pickups} 次 · 处置动作 ${state.stats.interactions} 次 · FPS ${Math.round(fpsNow)}<br>
   资源：Three.js r170 本地模块约 676KB + 程序化几何/Canvas 贴图，无外部模型/图片/音频文件；首屏全部静态资源合计远小于 8MB。`;
@@ -1533,18 +1575,23 @@ function startNight() {
   document.body.classList.remove('panel-open');
   state.keys = {};
   computeDerived();
+  const ctx = getContext();
+  const init = ctx.mods.initial;
   const sleepInfo = computeSleepInfo();
   state.members = {
-    parent: { E: clamp(50 - sleepInfo.memberInfo.parent.startPenalty, 0, 100) },
-    child: { E: clamp(50 - sleepInfo.memberInfo.child.startPenalty, 0, 100) },
-    elder: { E: clamp(50 - sleepInfo.memberInfo.elder.startPenalty, 0, 100) },
-    dog: { E: 50 },
+    parent: { E: clamp(50 - sleepInfo.memberInfo.parent.startPenalty + init.E, 0, 100) },
+    child: { E: clamp(50 - sleepInfo.memberInfo.child.startPenalty + init.E, 0, 100) },
+    elder: { E: clamp(50 - sleepInfo.memberInfo.elder.startPenalty + init.E, 0, 100) },
+    dog: { E: clamp(50 + init.E, 0, 100) },
   };
-  state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
-  state.S = state.effects.smax;
+  state.H = 10 + init.H;
+  state.B = clamp(90 + init.B, 80, 145);
+  state.Mmax = Math.max(20, BASE_BUDGET + init.M);
+  state.M = state.Mmax;
+  state.S = Math.max(0, state.effects.smax + init.S);
   state.roomModal.open = false;
   const q = queueFor(state.roomUses, state.effects);
-  state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt: .9, finishAt: null };
+  state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt: .9, finishAt: null, ctx };
   state.hot = false; state.hotTarget = 0; state.threatReason = '';
   hideEventProps(); resetEventPropsVisual();
   resetCameraHome();
@@ -1554,8 +1601,9 @@ function startNight() {
   putHumansToSleep(); // 夜间所有人躺在自己的床位上（柴犬睡客厅）
   updateHUD(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard();
   const crowded = HUMAN_IDS.filter(id => sleepInfo.memberInfo[id].tier > 0).length;
-  if (crowded > 0) toast(`🌙 夜班开始！${crowded} 人床位拥挤，初始心情下降、解决奖励打折；本夜 ${q.length} 件事件`, 3800);
-  else toast(`🌙 夜班开始！本夜 ${q.length} 件事件 · 点击地板可自由移动，事件靠事件卡或房间绿光定位`, 3600);
+  const ctxLabel = [...ctx.seasons.map(s => `${s.icon}${s.name}`), ...ctx.affixes.map(a => `${a.icon}${a.name}`)].join(' · ') || '平常夜';
+  if (crowded > 0) toast(`🌙 第 ${state.nightNo} 夜 · ${ctxLabel}｜${crowded} 人床位拥挤；本夜 ${q.length} 件事件`, 4200);
+  else toast(`🌙 第 ${state.nightNo} 夜 · ${ctxLabel}｜本夜 ${q.length} 件事件 · 点击地板或 WASD/方向键移动`, 4200);
   sfx('click');
 }
 
@@ -1836,9 +1884,12 @@ function renderSettle() {
   const activeCount = items.filter(i => i.active).length;
   const stockCount = items.filter(i => !i.placed).length;
   const wrongItems = FURNITURE.filter(def => { const i = eff.items[def.id]; return i.placed && !i.active; });
-  $('settle-title').textContent = `🌅 第 ${s.nightNo} 夜 · 天亮结算（五件事件已处理）`;
-  $('settle-summary').innerHTML = `🏠 家庭难度脸：<b>${overallKey.toUpperCase()}</b> · 总分 <b>${sc.total}</b> · 评级 <b>${sc.grade}</b> · 预计工资 <b>¥${sc.pay}</b>（基础 ¥${sc.basePay} × 睡眠系数 ${sc.sleepCoef}）\n` +
-    `☀️ 天亮了，该去上班了。昨夜 5 件事件：${s.records.map(r => `${r.icon}${r.title} ${MODE_LABEL[r.mode] || r.mode}`).join('；')}\n` +
+  const ctxLabel = s.ctx ? [...s.ctx.seasons.map(x => `${x.icon}${x.name}`), ...s.ctx.affixes.map(x => `${x.icon}${x.name}`)].join(' · ') : '';
+  $('settle-title').textContent = `🌅 第 ${s.nightNo} 夜 · 天亮结算（${s.records.length}/${s.queue.length} 件事件已处理）`;
+  const payMultTxt = sc.payMult ? ` · 时令/词缀工资 ×${sc.payMult}（${(sc.payMultSource || []).join('/')}，原 ¥${sc.payBeforeMult}）` : '';
+  $('settle-summary').innerHTML = `🏠 家庭难度脸：<b>${overallKey.toUpperCase()}</b> · 总分 <b>${sc.total}</b> · 评级 <b>${sc.grade}</b> · 预计工资 <b>¥${sc.pay}</b>（基础 ¥${sc.basePay} × 睡眠系数 ${sc.sleepCoef}${payMultTxt}）\n` +
+    `📅 本夜时令 / 词缀：<b>${ctxLabel || '平常夜'}</b>${s.ctx && (s.ctx.seasons.length || s.ctx.affixes.length) ? `（${[...s.ctx.seasons, ...s.ctx.affixes].map(x => `${x.name}：${x.effectText}`).join('；')}）` : ''}\n` +
+    `☀️ 天亮了，该去上班了。昨夜 ${s.queue.length} 件事件：${s.records.map(r => `${r.icon}${r.title} ${MODE_LABEL[r.mode] || r.mode}`).join('；')}\n` +
     `📊 权重：和谐 40% · 睡眠 30% · 血压 20% · 预算 10% ｜ 操作：布局改动 ${s.stats.layoutEdits} 次（开夜前 ${s.stats.layoutEditsBeforeStart} / 开夜后 ${s.stats.layoutEditsAfterStart}）· 改用途 ${s.stats.useChanges} 次 · 撤销 ${s.stats.undoUsed} 次 · 前往事件 ${s.stats.pickups} 次 · 处置 ${s.stats.interactions} 次`;
   const cards = [
     { t: '和谐 H', v: signed(state.H), sub: `得分 ${Math.round(sc.hScore)} · 权重 40%`, cls: '' },
@@ -1849,7 +1900,11 @@ function renderSettle() {
   $('settle-stats').innerHTML = cards.map(c => `<div class="ss-card"><small>${c.t}</small><b>${c.v}</b><span>${c.sub}</span></div>`).join('');
   // 布局 -> 数值回顾
   const rows = [];
-  rows.push(`<div class="srow"><span>生效家具</span><span>${activeCount}/16 · 库存 ${stockCount}</span></div>`);
+  rows.push(`<div class="srow"><span>生效家具</span><span>${activeCount}/${FURNITURE.length} · 库存 ${stockCount}</span></div>`);
+  if (s.ctx && (s.ctx.seasons.length || s.ctx.affixes.length)) {
+    const ctxLines = [...s.ctx.seasons, ...s.ctx.affixes].map(x => `${x.icon}${x.name}：${x.effectText}`);
+    rows.push(`<div class="srow"><span>时令 / 词缀</span><span>${ctxLines.join('；')}</span></div>`);
+  }
   rows.push(`<div class="srow"><span>睡眠上限</span><span>${eff.smax}min ${eff.smaxBonus ? `<span class="up">（基础 480 + ${eff.smaxBonus} ${eff.smaxSource}）</span>` : '<span class="muted">（基础 480）</span>'}</span></div>`);
   const lvRows = Object.entries(eff.eventLv || {}).filter(([, v]) => v);
   if (lvRows.length) for (const [tag, v] of lvRows) rows.push(`<div class="srow"><span>${TAG_NAMES[tag] || tag} Lv</span><span class="up">${signed(v)}（${eff.eventLvSource[tag]}）</span></div>`);
@@ -1889,8 +1944,15 @@ function endNight() {
   state.S = Math.max(0, Math.round(state.S));
   state.M = Math.max(0, Math.round(state.M));
   const score = scoreStats({ H: state.H, B: state.B, S: state.S, M: state.M, Mmax: state.Mmax });
+  const nightMods = state.effects?.night;
+  if (nightMods && nightMods.payMult && nightMods.payMult !== 1) {
+    score.payBeforeMult = score.pay;
+    score.payMult = nightMods.payMult;
+    score.payMultSource = nightMods.payMultSource || [];
+    score.pay = Math.round(score.pay * nightMods.payMult / 10) * 10;
+  }
   state.stats.firstNightDone = true;
-  state.settle = { nightNo: state.nightNo, score, records: night.records.slice(), stats: { ...state.stats }, effects: state.effects, queue: night.queue };
+  state.settle = { nightNo: state.nightNo, score, records: night.records.slice(), stats: { ...state.stats }, effects: state.effects, queue: night.queue, ctx: night.ctx || getContext() };
   state.night = null;
   placeActorsHome(true);
   computeHotAndAudio(); syncAudioScene();

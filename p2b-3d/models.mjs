@@ -1,5 +1,5 @@
 /* 扎啤家庭 · P2-B 3D 垂直切片 · 程序化低模资产
-   5 室 cutaway 户型（主卧 / 次卧 / 厨房 / 客厅 / 阳台·卫浴）、16 件可摆放家具、
+   5 室 cutaway 户型（主卧 / 次卧 / 厨房 / 客厅 / 阳台·卫浴）、24 件可摆放家具、
    3 个角色（家长 / 儿童 / 老人）+ 柴犬。所有贴图与几何运行时生成，0 外部模型/图片依赖。 */
 import { ROOMS, USES, DOORS, WALL_HEIGHT_OUTER, WALL_HEIGHT_INNER, FOOTPRINT } from './core.mjs';
 
@@ -639,7 +639,7 @@ export function buildDog(THREE) {
   return root;
 }
 
-/* ================= 16 件可摆放家具 / 软装 ================= */
+/* ================= 24 件可摆放家具 / 软装 ================= */
 const woodA = { color: 0xb98a5b, roughness: .62 };
 const woodB = { color: 0x7d5a3b, roughness: .66 };
 
@@ -959,12 +959,168 @@ function buildHeater(THREE) {
   return root;
 }
 
+function buildAirPurifier(THREE) {
+  const root = new THREE.Group();
+  const white = plastic(THREE, 0xf1f3ef, { roughness: .42, clearcoat: .35 });
+  const dark = plastic(THREE, 0x242a30, { roughness: .6 });
+  const steel = plastic(THREE, 0xb8c1c5, { roughness: .35, metalness: .35 });
+  root.add(M(THREE, roundedBoxGeo(THREE, .38, .72, .3, .09, .03), white, 0, .38, 0));
+  root.add(box(THREE, .24, .2, .015, dark, 0, .5, .158));
+  for (const yy of [.44, .5, .56]) root.add(box(THREE, .2, .018, .012, steel, 0, yy, .167));
+  root.add(cyl(THREE, .13, .13, .05, dark, 0, .755, 0, 18));
+  root.add(cyl(THREE, .09, .09, .02, steel, 0, .785, 0, 18));
+  root.add(sph(THREE, .022, new THREE.MeshStandardMaterial({ color: 0xff5252, emissive: 0xff3030, emissiveIntensity: 1.6 }), .12, .68, .16, 10, 8));
+  root.add(box(THREE, .1, .02, .02, plastic(THREE, 0x7ee6c1, { emissive: 0x3ad39b, emissiveIntensity: .7, roughness: .5 }), -.1, .68, .16));
+  return root;
+}
+
+function buildWasher(THREE) {
+  const root = new THREE.Group();
+  const white = plastic(THREE, 0xeef1f0, { roughness: .34, clearcoat: .45 });
+  const dark = plastic(THREE, 0x20262c, { roughness: .45 });
+  const steel = plastic(THREE, 0xaeb8bc, { roughness: .3, metalness: .45 });
+  root.add(M(THREE, roundedBoxGeo(THREE, .66, .82, .62, .07, .03), white, 0, .44, 0));
+  const ring = M(THREE, new THREE.TorusGeometry(.19, .035, 12, 28), steel, 0, .43, .318); root.add(ring);
+  const glass = M(THREE, new THREE.CylinderGeometry(.165, .165, .035, 28), new THREE.MeshStandardMaterial({ color: 0x2b4c58, roughness: .15, metalness: .25, emissive: 0x1b6c72, emissiveIntensity: .35 }), 0, .43, .32);
+  glass.rotation.x = Math.PI / 2; root.add(glass);
+  root.add(box(THREE, .6, .12, .04, dark, 0, .74, .3));
+  root.add(cyl(THREE, .045, .045, .035, steel, .2, .74, .33, 16));
+  root.add(box(THREE, .13, .045, .02, new THREE.MeshStandardMaterial({ color: 0x8ff2d0, emissive: 0x42cfa0, emissiveIntensity: .8 }), -.15, .74, .33));
+  // 滚筒里模糊的一团衣服
+  root.add(sph(THREE, .115, plastic(THREE, 0xd6c3a8, { roughness: .9 }), -.03, .41, .335, 10, 8));
+  return root;
+}
+
+function buildWardrobe(THREE) {
+  const root = new THREE.Group();
+  const wood = plastic(THREE, 0x8f623e, { ...woodA });
+  const doorMat = plastic(THREE, 0xa5774e, { ...woodA });
+  const brass = plastic(THREE, 0xd9b262, { roughness: .32, metalness: .55 });
+  root.add(M(THREE, roundedBoxGeo(THREE, 1.16, 1.8, .5, .05, .025), wood, 0, .93, 0));
+  root.add(box(THREE, 1.2, .08, .56, wood, 0, 1.86, 0));
+  root.add(box(THREE, 1.04, 1.66, .025, doorMat, -.27, .95, .258));
+  root.add(box(THREE, 1.04, 1.66, .025, doorMat, .27, .95, .258));
+  root.add(box(THREE, .018, 1.62, .035, plastic(THREE, 0x3a2a1f, { roughness: .8 }), 0, .95, .264));
+  root.add(box(THREE, .04, .26, .05, brass, -.07, .98, .29));
+  root.add(box(THREE, .04, .26, .05, brass, .07, .98, .29));
+  // 门缝夹着的一截袖口
+  root.add(box(THREE, .1, .16, .04, plastic(THREE, 0xc9d5e4, { roughness: .9 }), .015, .86, .28));
+  for (const [x, z] of [[-.48, -.18], [.48, -.18], [-.48, .18], [.48, .18]]) root.add(cyl(THREE, .035, .04, .08, wood, x, .04, z, 8));
+  return root;
+}
+
+function buildBookshelf(THREE) {
+  const root = new THREE.Group();
+  const wood = plastic(THREE, 0x7f5838, { ...woodA });
+  const back = plastic(THREE, 0x6a472c, { roughness: .85 });
+  const shelfMat = plastic(THREE, 0x9a6c46, { ...woodA });
+  root.add(box(THREE, .96, 1.35, .045, back, 0, .69, -.155));
+  root.add(box(THREE, .05, 1.36, .32, wood, -.475, .69, 0));
+  root.add(box(THREE, .05, 1.36, .32, wood, .475, .69, 0));
+  root.add(box(THREE, .96, .06, .32, wood, 0, 1.35, 0));
+  root.add(box(THREE, .96, .06, .32, wood, 0, .03, 0));
+  for (const yy of [.36, .69, 1.02]) root.add(box(THREE, .9, .045, .29, shelfMat, 0, yy, 0));
+  const palette = [0xc95f4a, 0x4f84b8, 0xd6a64a, 0x5f9c75, 0x8b6bb0, 0xd7d2c4, 0x3f5568, 0xb85f7a];
+  let row = 0, x = -.39;
+  for (const yy of [.22, .55, .88]) {
+    x = -.39;
+    for (let i = 0; i < 6; i++) {
+      const w = .08 + ((i * 7 + row * 3) % 4) * .015;
+      const h = .2 + ((i * 5 + row * 2) % 4) * .025;
+      const mat = plastic(THREE, palette[(i + row * 3) % palette.length], { roughness: .8 });
+      root.add(box(THREE, w, h, .2, mat, x + w / 2, yy + h / 2, .01));
+      x += w + .022;
+    }
+    row++;
+  }
+  // 唯一一本书脊朝外的书
+  root.add(box(THREE, .16, .05, .2, plastic(THREE, 0xe8dcc0, { roughness: .9 }), .25, 1.075, .03));
+  return root;
+}
+
+function buildToyBox(THREE) {
+  const root = new THREE.Group();
+  const body = plastic(THREE, 0x4f9fb5, { roughness: .62 });
+  const lid = plastic(THREE, 0xe2a24b, { roughness: .6 });
+  root.add(M(THREE, roundedBoxGeo(THREE, .66, .36, .46, .06, .025), body, 0, .19, 0));
+  const lidMesh = M(THREE, roundedBoxGeo(THREE, .68, .07, .48, .04, .02), lid, -.02, .385, -.02);
+  lidMesh.rotation.x = -.16; root.add(lidMesh);
+  root.add(sph(THREE, .09, plastic(THREE, 0xd95959, { roughness: .55 }), .18, .43, .07, 12, 10));
+  root.add(box(THREE, .13, .13, .13, plastic(THREE, 0xe5c85b, { roughness: .65 }), -.16, .43, .02));
+  root.add(box(THREE, .1, .1, .1, plastic(THREE, 0x7db37e, { roughness: .65 }), .02, .42, -.04));
+  // 露出一只玻璃眼珠的小玩偶
+  root.add(sph(THREE, .085, plastic(THREE, 0xe9dccb, { roughness: .82 }), -.06, .475, .1, 10, 8));
+  root.add(sph(THREE, .018, new THREE.MeshBasicMaterial({ color: 0x1b1b1b }), -.03, .49, .175, 8, 6));
+  return root;
+}
+
+function buildCatTree(THREE) {
+  const root = new THREE.Group();
+  const carpet = plastic(THREE, 0xcbb79d, { roughness: .96 });
+  const post = plastic(THREE, 0xe3d6c1, { roughness: .92 });
+  const dark = plastic(THREE, 0x76604c, { roughness: .9 });
+  const mint = plastic(THREE, 0x9fd6c7, { roughness: .72 });
+  root.add(M(THREE, roundedBoxGeo(THREE, .74, .08, .74, .08, .03), dark, 0, .04, 0));
+  root.add(cyl(THREE, .06, .065, 1.05, post, -.23, .56, -.2, 12));
+  root.add(cyl(THREE, .06, .065, .72, post, .22, .4, .18, 12));
+  root.add(M(THREE, roundedBoxGeo(THREE, .6, .065, .52, .08, .03), carpet, -.05, .68, -.06));
+  // 顶层猫窝
+  const bed = M(THREE, new THREE.CylinderGeometry(.25, .22, .14, 18), mint, -.05, 1.18, -.06); root.add(bed);
+  root.add(cyl(THREE, .19, .19, .05, plastic(THREE, 0x746a5d, { roughness: .95 }), -.05, 1.24, -.06, 18));
+  // 摇晃的小球
+  root.add(cyl(THREE, .012, .012, .24, post, .34, .78, .14, 6));
+  root.add(sph(THREE, .075, plastic(THREE, 0xd8736a, { roughness: .65 }), .34, .64, .14, 12, 10));
+  return root;
+}
+
+function buildFishTank(THREE) {
+  const root = new THREE.Group();
+  const wood = plastic(THREE, 0x6e4a32, { roughness: .7 });
+  const steel = plastic(THREE, 0xbfc8ca, { roughness: .3, metalness: .4 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0xa6e0e6, roughness: .1, metalness: .05, transparent: true, opacity: .28, depthWrite: false });
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x2f9eae, roughness: .2, transparent: true, opacity: .42, emissive: 0x1a6c78, emissiveIntensity: .35 });
+  root.add(M(THREE, roundedBoxGeo(THREE, .86, .52, .42, .04, .02), wood, 0, .26, 0));
+  root.add(box(THREE, .78, .34, .015, plastic(THREE, 0x2c2018, { roughness: .8 }), 0, .27, .216));
+  root.add(box(THREE, .84, .48, .04, glassMat, 0, .78, -.19));
+  root.add(box(THREE, .84, .48, .04, glassMat, 0, .78, .19));
+  root.add(box(THREE, .04, .48, .38, glassMat, -.42, .78, 0));
+  root.add(box(THREE, .04, .48, .38, glassMat, .42, .78, 0));
+  root.add(box(THREE, .88, .05, .42, steel, 0, .53, 0));
+  root.add(box(THREE, .88, .05, .42, steel, 0, 1.03, 0));
+  root.add(box(THREE, .78, .3, .34, waterMat, 0, .8, 0));
+  // 金鱼与气泡
+  root.add(sph(THREE, .06, plastic(THREE, 0xf08a3c, { roughness: .45 }), .12, .78, .02, 12, 8));
+  const tail = M(THREE, new THREE.ConeGeometry(.055, .1, 8), plastic(THREE, 0xf5a623, { roughness: .5 }), .2, .78, .02); tail.rotation.z = Math.PI / 2; root.add(tail);
+  for (const [x, y, r] of [[-.18, .82, .022], [-.21, .9, .016], [-.16, .95, .012]]) root.add(sph(THREE, r, plastic(THREE, 0xd9f5f2, { transparent: true, opacity: .55, roughness: .1 }), x, y, .06, 8, 6));
+  const glow = new THREE.PointLight(0x5fd6dc, 2.2, 2.2, 2); glow.position.set(0, .85, .15); root.add(glow);
+  root.userData = { glow };
+  return root;
+}
+
+function buildNonSlipMat(THREE) {
+  const root = new THREE.Group();
+  const base = plastic(THREE, 0x5e8c86, { roughness: .95 });
+  const stripe = plastic(THREE, 0xa9cfc4, { roughness: .92 });
+  root.add(M(THREE, roundedBoxGeo(THREE, .86, .035, .5, .12, .02), base, 0, .018, 0));
+  for (let i = 0; i < 5; i++) root.add(M(THREE, roundedBoxGeo(THREE, .08, .018, .38, .03, .015), stripe, -.3 + i * .15, .042, 0));
+  // 边缘卷起 + 一双湿脚印
+  const curl = M(THREE, new THREE.CylinderGeometry(.035, .035, .48, 10), base, -.445, .045, 0); curl.rotation.x = Math.PI / 2; root.add(curl);
+  const printMat = plastic(THREE, 0x385b58, { roughness: .45 });
+  for (const [x, z] of [[.16, -.07], [.16, .09]]) {
+    root.add(M(THREE, roundedBoxGeo(THREE, .12, .012, .075, .03, .012), printMat, x, .045, z));
+    root.add(M(THREE, roundedBoxGeo(THREE, .075, .012, .05, .02, .012), printMat, x, .045, z + (z < 0 ? -.065 : .065)));
+  }
+  return root;
+}
+
 export const FURNITURE_BUILDERS = {
   sofa: buildSofa, tv: buildTv, coffee: buildCoffee, floorLamp: buildFloorLamp,
   fridge: buildFridge, stove: buildStove, dining: buildDining, dishwasher: buildDishwasher,
   bedDouble: buildBedDouble, nightstand: buildNightstand, nightLight: buildNightLight,
   sleepPillow: buildSleepPillow, childBed: buildChildBed, childDesk: buildChildDesk,
   deskLamp: buildDeskLamp, heater: buildHeater,
+  airPurifier: buildAirPurifier, washer: buildWasher, wardrobe: buildWardrobe, bookshelf: buildBookshelf,
+  toyBox: buildToyBox, catTree: buildCatTree, fishTank: buildFishTank, nonSlipMat: buildNonSlipMat,
 };
 
 export function buildFurniture(THREE, id) {

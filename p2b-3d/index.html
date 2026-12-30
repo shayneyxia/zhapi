@@ -78,7 +78,9 @@
 
     <div class="status-row">
       <span id="chip-phase" class="chip">布置阶段</span>
-      <span id="chip-layout" class="chip hidden">生效 12/16</span>
+      <span id="chip-season" class="chip season hidden" tabindex="0"></span>
+      <span id="chip-affix" class="chip affix hidden" tabindex="0"></span>
+      <span id="chip-layout" class="chip hidden">生效 12/24</span>
       <span id="chip-events" class="chip hidden">本夜事件</span>
       <span id="chip-hot" class="chip hot hidden">高压 · 伪人态</span>
       <span id="chip-fps" class="chip hidden">FPS --</span>
@@ -92,7 +94,7 @@
   <section id="build-dock" aria-label="家具抽屉">
     <div id="preview-bar" class="preview-bar">
       <button type="button" id="preview-summary" class="preview-summary">
-        <span id="preview-brief">🛏 510min · 生效 12/16</span>
+        <span id="preview-brief">🛏 510min · 生效 12/24</span>
         <span id="preview-toggle-label" class="preview-more">详情 ▾</span>
       </button>
       <div id="preview-chips" class="preview-chips"></div>
@@ -220,6 +222,7 @@
           <div class="help-step"><b>3 · 睡觉安排</b><span>点顶部「🛏 睡觉安排」设置谁睡双人床 / 儿童床（可多人同床）。床位超员会变拥挤：成员初始心情下降，事件解决奖励打折（×0.75 / ×0.5）；夜班开始时所有人躺在自己的床位上。</span></div>
           <div class="help-step"><b>4 · 夜班与自由移动</b><span>夜间点地板任意位置，主角自动寻路前往；电脑端默认开启左手键盘移动：WASD 或 ↑←↓→ 直接控制主角（布置时 Q / E 旋转 45°、R 顺时针、Enter 确认、Esc 取消）；处置面板等二级页面用右手鼠标点击选择处置方法，Esc 关闭当前二级页面。手机下方 / 网页右侧显示家庭成员心情，出问题的成员会高亮；无成员的房屋事件会让对应房间发出诡异绿光；事件只保留底部一条「图标 + 倒计时 + 前往」极简事件条，也可直接点击地板或走到现场处理。</span></div>
           <div class="help-step"><b>5 · 寻路验收规则</b><span>所有玩家可到达的位置必须能直接走出来：不得出现「只能点其他地点闪现出去」的卡点（当前版本厨房个别位置已知存在此问题，本版暂不修，已写入 README 验收规则，后续所有版本必须通过厨房可走出回归测试）。</span></div>
+          <div class="help-step"><b>6 · 时令与事件词缀</b><span>每夜按 24 夜年轮自动带 12 种时令（可叠加，如暑假+台风季、双十一+流感季），并随机 0–2 条事件词缀（13 条，含伴侣出差/社区互助日双轨专属与孩子早睡日互斥）；顶部 chip 显示本夜时令/词缀，点击（触屏）或悬停（鼠标）查看效果，本页下方实时状态列出完整修正。时令/词缀会真实改变初始 H/B/S/M/E、事件 Lv 与出现权重、额外事件数量、动作效果与结算工资倍率；家具新增 8 件（共 24 件，库存 12 件），可在家具抽屉「库存」页查看并摆放。</span></div>
         </div>
         <div id="help-live" class="help-live"></div>
       </div>
@@ -230,7 +233,7 @@
   <div id="toast" class="toast hidden" role="status"></div>
   <div id="loading-cover" class="loading-cover">
     <div class="loader-face">🧸</div>
-    <div>正在搭建 5 室样板间…</div>
+    <div>正在搭建 5 室样板间 · 24 件家具…</div>
   </div>
 </body>
 </html>

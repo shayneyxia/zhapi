@@ -1,5 +1,5 @@
 /* 扎啤家庭 · P2-B 3D 垂直切片 · 纯数据 / 数值 / 摆放 / 寻路核心（与渲染无关）
-   包含：1 户型 5 室（H1 一居）、4 种可切换房间用途、16 件家具、摆放 OBB 碰撞与数值预览、
+   包含：1 户型 5 室（H1 一居）、4 种可切换房间用途、24 件家具、12 时令 + 13 事件词缀、摆放 OBB 碰撞与数值预览、
    事件队列 / 有效 Lv / 动作实际消耗与收益、0.5m 网格 A* 寻路、四指标评分。 */
 
 export const FOOTPRINT = { x0: -5.5, x1: 5.5, z0: -3.1, z1: 3.1 };
@@ -63,7 +63,7 @@ export const DOORS = [
 // 摆放合法性通过 OBB 碰撞 + 临时网格连通性校验（确保不会把门洞 / 房间堵死）
 export const DOOR_ZONES = [];
 
-/* ---------------- 16 件家具 / 软装 ---------------- */
+/* ---------------- 24 件家具 / 软装 ---------------- */
 export const FURNITURE = [
   {
     id: 'sofa', pid: 'P015', name: '三人沙发', icon: '🛋️', fit: ['living'], footprint: [2.7, 0.9],
@@ -177,6 +177,62 @@ export const FURNITURE = [
     default: { placed: true, x: 4.5, z: 0.5, rot: 0 }, recommended: { x: 4.5, z: 0.5, rot: 0 },
     visualTip: '显示屏温度恒定 42℃，从不变',
   },
+  {
+    id: 'airPurifier', pid: 'P051', name: '空气净化器', icon: '💨', fit: ['living', 'second', 'master'], footprint: [0.45, 0.45],
+    effectText: '健康类事件 Lv −1（可抵消流感季 +1）', shortEffect: '健康事件 Lv−1',
+    fx: { type: 'eventLv', tags: ['health'], value: -1, sourceTag: '健康事件' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: 1.55, z: 2.65, rot: 0 },
+    visualTip: '出风口永远吹着冷风，指示灯却一直是红的',
+  },
+  {
+    id: 'washer', pid: 'P052', name: '洗衣机', icon: '🧺', fit: ['balcony'], footprint: [0.7, 0.7],
+    effectText: '家务类动作睡眠 −25%', shortEffect: '家务动作 −25%',
+    fx: { type: 'actionSleepPct', tags: ['chores'], value: -0.25, sourceTag: '洗衣机' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: 2.65, z: 2.25, rot: 0 },
+    visualTip: '滚筒里永远有件衣服转不到底',
+  },
+  {
+    id: 'wardrobe', pid: 'P053', name: '衣柜', icon: '👔', fit: ['master', 'second'], footprint: [1.2, 0.55],
+    effectText: '情绪类事件 H 正向 +1', shortEffect: '情绪事件 H +1',
+    fx: { type: 'hBonus', tags: ['emotion'], value: 1, sourceTag: '情绪事件' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: -1.5, z: -2.3, rot: 90 },
+    visualTip: '柜门缝里夹着一截不属于任何人的袖口',
+  },
+  {
+    id: 'bookshelf', pid: 'P054', name: '书架', icon: '📚', fit: ['second', 'living'], footprint: [1.0, 0.35],
+    effectText: '学习类事件 H 正向 +1', shortEffect: '学习事件 H +1',
+    fx: { type: 'hBonus', tags: ['study'], value: 1, sourceTag: '学习事件' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: 1.1, z: -2.8, rot: 0 },
+    visualTip: '每本书的书脊都朝里放，只有一本朝外',
+  },
+  {
+    id: 'toyBox', pid: 'P055', name: '玩具箱', icon: '🧸', fit: ['second', 'living'], footprint: [0.7, 0.5],
+    effectText: '家庭活动 H 正向 +1（可与餐桌叠加）', shortEffect: '家庭活动 H +1',
+    fx: { type: 'hBonus', tags: ['family'], value: 1, sourceTag: '家庭活动' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: 0.8, z: 2.55, rot: 0 },
+    visualTip: '箱盖永远合不严，里面露出一只玻璃眼珠',
+  },
+  {
+    id: 'catTree', pid: 'P056', name: '猫爬架', icon: '🐈', fit: ['living', 'second'], footprint: [0.8, 0.8],
+    effectText: '宠物类事件 H 正向 +1', shortEffect: '宠物事件 H +1',
+    fx: { type: 'hBonus', tags: ['pet'], value: 1, sourceTag: '宠物事件' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: 0.6, z: 1.0, rot: 0 },
+    visualTip: '顶层猫窝里有一圈还没塌下去的凹痕',
+  },
+  {
+    id: 'fishTank', pid: 'P057', name: '鱼缸', icon: '🐠', fit: ['living', 'balcony'], footprint: [0.9, 0.45],
+    effectText: '情绪类事件 H 正向 +1（可与落地灯叠加）', shortEffect: '情绪事件 H +1',
+    fx: { type: 'hBonus', tags: ['emotion'], value: 1, sourceTag: '情绪事件' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: 1.2, z: 0.3, rot: 0 },
+    visualTip: '鱼缸里的鱼总是面朝客厅门口，一动不动',
+  },
+  {
+    id: 'nonSlipMat', pid: 'P058', name: '防滑垫', icon: '🩴', fit: ['balcony', 'master'], footprint: [0.9, 0.55],
+    effectText: '健康类事件 H 正向 +1', shortEffect: '健康事件 H +1',
+    fx: { type: 'hBonus', tags: ['health'], value: 1, sourceTag: '健康事件' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: 3.6, z: 2.35, rot: 0 },
+    visualTip: '防滑垫上永远有一双湿脚印，从浴室走向客厅',
+  },
 ];
 export const FURNITURE_BY_ID = Object.fromEntries(FURNITURE.map(f => [f.id, f]));
 
@@ -236,42 +292,42 @@ export const EVENTS = {
     wildText: null, prop: null,
   },
   sofa_spill: {
-    id: 'sofa_spill', use: 'living', title: '沙发上的神秘污渍', icon: '🧽', wild: false, baseLv: 3,
+    id: 'sofa_spill', use: 'living', title: '沙发上的神秘污渍', icon: '🧽', wild: false, baseLv: 3, house: true,
     member: null, actor: null, anchor: 'sofa', tags: ['living', 'chores', 'dirt'],
     plan: ['chores', 'solve'],
     short: '沙发上多了一摊温热的黏渍，凑近还能闻到一股说不出的甜味。',
     wildText: null, prop: null,
   },
   wall_knock: {
-    id: 'wall_knock', use: 'living', title: '墙里传来三下敲击', icon: '🔨', wild: false, baseLv: 4,
+    id: 'wall_knock', use: 'living', title: '墙里传来三下敲击', icon: '🔨', wild: false, baseLv: 4, house: true,
     member: null, actor: null, anchor: 'photo', anchorAlt: 'sofa', tags: ['living', 'noise', 'emotion'],
     plan: ['listen', 'solve'],
     short: '墙里传来三下敲击，停两秒，又敲三下——空心的墙后不该有节奏。',
     wildText: null, prop: 'dim',
   },
   kitchen_food: {
-    id: 'kitchen_food', use: 'kitchen', title: '冰箱门大开，食材全遭殃', icon: '🧊', wild: false, baseLv: 5,
+    id: 'kitchen_food', use: 'kitchen', title: '冰箱门大开，食材全遭殃', icon: '🧊', wild: false, baseLv: 5, house: true,
     member: 'parent', actor: null, anchor: 'fridge', tags: ['food', 'chores', 'health'],
     plan: ['solve', 'chores'],
     short: '半夜冰箱自己弹开，冷气混着一股怪味漫出来……',
     wildText: null, prop: 'cold',
   },
   stove_dry: {
-    id: 'stove_dry', use: 'kitchen', title: '锅烧干了', icon: '🍳', wild: false, baseLv: 4,
+    id: 'stove_dry', use: 'kitchen', title: '锅烧干了', icon: '🍳', wild: false, baseLv: 4, house: true,
     member: null, actor: null, anchor: 'stove', anchorAlt: 'fridge', tags: ['kitchen', 'health', 'dirt'],
     plan: ['solve', 'chores'],
     short: '灶上那口锅已经烧得发红，锅底发出细小的噼啪声，厨房里全是焦味。',
     wildText: null, prop: null,
   },
   dining_mess: {
-    id: 'dining_mess', use: 'kitchen', title: '餐桌上的剩菜山', icon: '🍽️', wild: false, baseLv: 3,
+    id: 'dining_mess', use: 'kitchen', title: '餐桌上的剩菜山', icon: '🍽️', wild: false, baseLv: 3, house: true,
     member: null, actor: null, anchor: 'dining', tags: ['kitchen', 'chores', 'dirt'],
     plan: ['chores', 'solve'],
     short: '晚饭的碗碟在桌上垒成了塔，最顶上那碗汤还在慢慢往外淌。',
     wildText: null, prop: null,
   },
   fridge_note: {
-    id: 'fridge_note', use: 'kitchen', title: '冰箱上的陌生便签', icon: '📝', wild: false, baseLv: 4,
+    id: 'fridge_note', use: 'kitchen', title: '冰箱上的陌生便签', icon: '📝', wild: false, baseLv: 4, house: true,
     member: null, actor: null, anchor: 'fridge', tags: ['kitchen', 'emotion'],
     plan: ['listen', 'chores'],
     short: '冰箱门上贴着便签：「今晚别开最下面那层。」字迹和你的一模一样。',
@@ -299,7 +355,7 @@ export const EVENTS = {
     wildText: null, prop: 'dim',
   },
   pillow_missing: {
-    id: 'pillow_missing', use: 'master', title: '枕头又不见了', icon: '🛏️', wild: false, baseLv: 3,
+    id: 'pillow_missing', use: 'master', title: '枕头又不见了', icon: '🛏️', wild: false, baseLv: 3, house: true,
     member: null, actor: null, anchor: 'bedDouble', anchorAlt: 'sleepPillow', tags: ['night', 'emotion'],
     plan: ['chores', 'listen'],
     short: '双人床上只剩一个枕头，另一个被叠得整整齐齐塞进了衣柜最上层。',
@@ -381,6 +437,159 @@ export const EVENT_BY_USE = {
 };
 export const EVENT_POOL_SIZE = Object.keys(EVENTS).length;
 
+/* ---------------- 时令 & 事件词缀（正式版 GDD 11 表 · 3D 切片适配版） ---------------- */
+// 24 夜为一轮；同一夜可叠加多个时令（如暑假+台风季、双十一+流感季），无匹配时令即为平常夜
+export const SEASONS = [
+  {
+    id: 'exam', name: '期末周', icon: '📝', nights: [1, 11],
+    effectText: '学习类事件 Lv +1、出现率 +30%；「提前备书包」效果 ×1.2',
+    fx: { lvRules: [{ tags: ['study'], value: 1 }], weights: [{ tags: ['study'], mult: 1.3 }], actionMult: { prep: 1.2 } },
+  },
+  {
+    id: 'newyear_goods', name: '年货节', icon: '🧧', nights: [2],
+    effectText: '初始预算 +30；20% 概率额外 1 张客厅（年货/快递）事件',
+    fx: { initial: { M: 30 }, extraEvents: [{ prob: .2, filter: { use: 'living' } }] },
+  },
+  {
+    id: 'lunar_new_year', name: '过年', icon: '🏮', nights: [3, 4],
+    effectText: '小孩夜间事件 Lv +1、出现率 +30%；25% 概率额外 1 张客厅事件',
+    fx: {
+      lvRules: [{ members: ['child'], tags: ['night'], value: 1 }],
+      weights: [{ members: ['child'], mult: 1.3 }],
+      extraEvents: [{ prob: .25, filter: { use: 'living' } }],
+    },
+  },
+  {
+    id: 'school', name: '开学季', icon: '🎒', nights: [5, 17],
+    effectText: '学习类事件 Lv +1、出现率 +40%；「提前备书包」效果 ×1.5',
+    fx: { lvRules: [{ tags: ['study'], value: 1 }], weights: [{ tags: ['study'], mult: 1.4 }], actionMult: { prep: 1.5 } },
+  },
+  {
+    id: 'season_change', name: '换季', icon: '🧣', nights: [6, 20],
+    effectText: '老人事件出现率 +20%',
+    fx: { weights: [{ members: ['elder'], mult: 1.2 }] },
+  },
+  {
+    id: 'plum_rain', name: '梅雨季', icon: '🌧️', nights: [12],
+    effectText: '房屋事件 Lv +1、出现率 +50%',
+    fx: { lvRules: [{ house: true, value: 1 }], weights: [{ house: true, mult: 1.5 }] },
+  },
+  {
+    id: 'summer', name: '暑假', icon: '🏖️', nights: [13, 14, 15, 16],
+    effectText: '儿童事件 +1 张/夜、出现率 +30%；初始血压 +5',
+    fx: { initial: { B: 5 }, weights: [{ members: ['child'], mult: 1.3 }], extraEvents: [{ prob: 1, filter: { members: ['child'] } }] },
+  },
+  {
+    id: 'typhoon', name: '台风季', icon: '🌀', nights: [14, 15],
+    effectText: '房屋事件 Lv +1、出现率 ×1.5；「停水/停电」词缀权重 +20%',
+    fx: { lvRules: [{ house: true, value: 1 }], weights: [{ house: true, mult: 1.5 }], affixWeight: { blackout: 1.2 } },
+  },
+  {
+    id: 'midautumn', name: '中秋', icon: '🥮', nights: [18],
+    effectText: '额外 1 张客厅事件；正向 H 收益 +30%；初始预算 +20',
+    fx: { initial: { M: 20 }, hPosMult: 1.3, extraEvents: [{ prob: 1, filter: { use: 'living' } }] },
+  },
+  {
+    id: 'double11', name: '双十一', icon: '📦', nights: [21],
+    effectText: '初始预算 +50；25% 概率额外 1 张客厅（快递/退货）事件',
+    fx: { initial: { M: 50 }, extraEvents: [{ prob: .25, filter: { use: 'living' } }] },
+  },
+  {
+    id: 'flu', name: '流感季', icon: '🤧', nights: [21, 22, 23, 24, 1, 2],
+    effectText: '小孩 / 老人健康类事件 Lv +1；健康类事件出现率 +30%',
+    fx: { lvRules: [{ members: ['child', 'elder'], tags: ['health'], value: 1 }], weights: [{ tags: ['health'], mult: 1.3 }] },
+  },
+  {
+    id: 'winter_solstice', name: '冬至·数九', icon: '🥟', nights: [24],
+    effectText: '全员初始心情 −5；健康 / 取暖类事件出现率 +30%',
+    fx: { initial: { E: -5 }, weights: [{ tags: ['health'], mult: 1.3 }] },
+  },
+];
+
+export const AFFIXES = [
+  { id: 'cold_wave', name: '寒潮', icon: '🧊', type: '负面', effectText: '健康类事件出现率 +30%；房屋事件出现率 +50%', fx: { weights: [{ tags: ['health'], mult: 1.3 }, { house: true, mult: 1.5 }] } },
+  { id: 'blackout', name: '停水/停电', icon: '🔌', type: '负面', effectText: '厨房事件 Lv +1、出现率 +20%', fx: { lvRules: [{ uses: ['kitchen'], value: 1 }], weights: [{ uses: ['kitchen'], mult: 1.2 }] } },
+  { id: 'overtime', name: '公司加班周', icon: '💼', type: '混合', effectText: '初始睡眠 −30min；结算工资 ×1.15', fx: { initial: { S: -30 }, payMult: 1.15 } },
+  { id: 'relatives', name: '亲戚借住', icon: '🧳', type: '混合', effectText: '初始预算 −20；30% 概率额外 1 张客厅事件', fx: { initial: { M: -20 }, extraEvents: [{ prob: .3, filter: { use: 'living' } }] } },
+  { id: 'partner_trip', name: '伴侣出差', icon: '✈️', type: '负面', track: 'partner', effectText: '伴侣不在家：初始睡眠 −15min', fx: { initial: { S: -15 } } },
+  { id: 'community_day', name: '社区互助日', icon: '🤝', type: '正面', track: 'single', effectText: '邻居搭把手：初始睡眠 +20min', fx: { initial: { S: 20 } } },
+  { id: 'payday_eve', name: '工资日前夜', icon: '🏦', type: '混合', effectText: '初始预算 −50；结算工资 ×1.20', fx: { initial: { M: -50 }, payMult: 1.2 } },
+  { id: 'neighbor_drill', name: '邻居装修', icon: '🚧', type: '负面', effectText: '25% 概率额外 1 张客厅 / 噪音事件', fx: { extraEvents: [{ prob: .25, filter: { use: 'living' } }] } },
+  { id: 'double_ot', name: '双职工赶工', icon: '🍱', type: '混合', effectText: '初始预算 +60；初始血压 +10', fx: { initial: { M: 60, B: 10 } } },
+  { id: 'rain_warning', name: '暴雨预警', icon: '⛈️', type: '负面', effectText: '房屋事件出现率 ×1.5', fx: { weights: [{ house: true, mult: 1.5 }] } },
+  { id: 'bonus', name: '公司发了奖金', icon: '💰', type: '正面', effectText: '初始预算 +50', fx: { initial: { M: 50 } } },
+  { id: 'early_sleep', name: '孩子早睡日', icon: '🌙', type: '正面', effectText: '本夜常规事件 −1；全员初始心情 +10', fx: { removeNormal: 1, initial: { E: 10 } } },
+  { id: 'full_moon', name: '月圆夜', icon: '🌕', type: '高风险', effectText: '正面动作 H 收益 +20%；负面动作 H 惩罚 +20%', fx: { hPosMult: 1.2, hNegMult: 1.2 } },
+];
+
+function normalizeCalendarNight(nightNo) { return (((nightNo - 1) % 24) + 24) % 24 + 1; }
+
+function buildNightMods(seasons, affixes) {
+  const mods = {
+    initial: { H: 0, B: 0, S: 0, M: 0, E: 0 },
+    lvRules: [], weights: [], actionMult: {}, actionMultSource: {},
+    hPosMult: 1, hNegMult: 1, hPosSource: [], hNegSource: [],
+    removeNormal: 0, extraEvents: [], payMult: 1, payMultSource: [],
+  };
+  for (const s of [...seasons, ...affixes]) {
+    const fx = s.fx; if (!fx) continue;
+    if (fx.initial) for (const k of Object.keys(mods.initial)) if (fx.initial[k]) mods.initial[k] += fx.initial[k];
+    for (const r of (fx.lvRules || [])) mods.lvRules.push({ ...r, source: s.name });
+    for (const w of (fx.weights || [])) mods.weights.push({ ...w, source: s.name });
+    for (const [tag, mult] of Object.entries(fx.actionMult || {})) {
+      mods.actionMult[tag] = (mods.actionMult[tag] ?? 1) * mult;
+      mods.actionMultSource[tag] = s.name;
+    }
+    if (fx.hPosMult) { mods.hPosMult *= fx.hPosMult; mods.hPosSource.push(s.name); }
+    if (fx.hNegMult) { mods.hNegMult *= fx.hNegMult; mods.hNegSource.push(s.name); }
+    if (fx.removeNormal) mods.removeNormal += fx.removeNormal;
+    for (const e of (fx.extraEvents || [])) mods.extraEvents.push({ ...e, source: s.name });
+    if (fx.payMult) { mods.payMult *= fx.payMult; mods.payMultSource.push(s.name); }
+  }
+  return mods;
+}
+
+export function getNightContext(nightNo = 1, seed = 1) {
+  const idx = normalizeCalendarNight(nightNo);
+  const seasons = SEASONS.filter((s) => s.nights.includes(idx));
+  const rng = makeRng(((seed >>> 0) ^ Math.imul(nightNo + 1, 2654435761)) >>> 0);
+  const track = rng() < 0.5 ? 'single' : 'partner';
+  const affixWeight = {};
+  for (const s of seasons) for (const [id, mult] of Object.entries(s.fx?.affixWeight || {})) affixWeight[id] = (affixWeight[id] ?? 1) * mult;
+  let candidates = AFFIXES
+    .filter((a) => !a.track || a.track === track)
+    .map((a) => ({ a, w: affixWeight[a.id] ?? 1 }));
+  const roll = rng();
+  const count = roll < 0.15 ? 0 : roll < 0.62 ? 1 : 2;
+  const picked = [];
+  while (picked.length < count && candidates.length) {
+    const total = candidates.reduce((sum, c) => sum + c.w, 0);
+    let r = rng() * total;
+    let hit = candidates[candidates.length - 1];
+    for (const c of candidates) { r -= c.w; if (r <= 0) { hit = c; break; } }
+    picked.push(hit.a.id);
+    candidates = candidates.filter((c) => c.a.id !== hit.a.id);
+    // 孩子早睡日与伴侣出差互斥
+    if (hit.a.id === 'partner_trip' || hit.a.id === 'early_sleep') {
+      candidates = candidates.filter((c) => c.a.id !== 'partner_trip' && c.a.id !== 'early_sleep');
+    }
+  }
+  const affixes = picked.map((id) => AFFIXES.find((a) => a.id === id)).filter(Boolean);
+  return { nightNo, nightIndex: idx, seasons, affixes, mods: buildNightMods(seasons, affixes) };
+}
+
+export function weightForEvent(def, weights = []) {
+  let w = 1;
+  for (const wr of weights) {
+    if (wr.tags && !wr.tags.some((t) => def.tags.includes(t))) continue;
+    if (wr.members && !wr.members.includes(def.member)) continue;
+    if (wr.uses && !wr.uses.includes(def.use)) continue;
+    if (wr.house !== undefined && !!def.house !== !!wr.house) continue;
+    w *= wr.mult;
+  }
+  return w;
+}
+
 /* ---------------- 几何 / OBB ---------------- */
 // 摆放网格与墙边余量：房间边界均为 0.1m 的整数倍，0.05m 吸附 + 0.1m 余量可让任意一侧稳定贴墙
 export const PLACE_GRID = 0.05;
@@ -446,7 +655,7 @@ export function validatePlacement(layout, roomUses, def, x, z, rotDeg, excludeId
   const rot = normDeg(rotDeg);
   const sx = snapCoord(x), sz = snapCoord(z);
   if (Math.abs(sx - x) > 1e-6 || Math.abs(sz - z) > 1e-6) {
-    return { valid: false, roomId: null, fits: false, reason: '未对齐 0.5m 网格', x, z, rot };
+    return { valid: false, roomId: null, fits: false, reason: '未对齐 5cm 网格', x, z, rot };
   }
   const roomId = roomContainingObb(def, x, z, rot);
   if (!roomId) {
@@ -510,7 +719,7 @@ export function layoutConnected(layout) {
 }
 
 /* ---------------- 布局 → 数值预览 ---------------- */
-export function evaluateLayout(layout, roomUses) {
+export function evaluateLayout(layout, roomUses, nightMods = null) {
   const effects = {
     smaxBonus: 0, smaxSource: null, smaxValue: 0,
     eventLv: {}, eventLvSource: {},
@@ -564,6 +773,7 @@ export function evaluateLayout(layout, roomUses) {
     }
   }
   effects.smax = BASE_SMAX + effects.smaxBonus;
+  effects.night = nightMods;
   return effects;
 }
 export function hBonusForEvent(tags, effects) {
@@ -587,18 +797,24 @@ export function makeRng(seed = 1) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-export function buildNightQueue(roomUses, rng = Math.random) {
+export function buildNightQueue(roomUses, rng = Math.random, nightMods = null) {
   const normalByUse = {}, wildByUse = {};
   for (const def of Object.values(EVENTS)) {
     const bucket = def.wild ? wildByUse : normalByUse;
     (bucket[def.use] ||= []).push(def.id);
   }
+  const weights = nightMods?.weights || [];
   const used = new Set();
-  const pick = (pool) => {
+  const pickWeighted = (pool, useWeights = weights) => {
     if (!pool || !pool.length) return null;
     const avail = pool.filter((id) => !used.has(id));
     const arr = avail.length ? avail : pool;
-    const id = arr[Math.min(arr.length - 1, Math.floor(rng() * arr.length))];
+    const ws = arr.map((id) => Math.max(0.01, weightForEvent(EVENTS[id], useWeights)));
+    const total = ws.reduce((a, b) => a + b, 0);
+    let r = rng() * total;
+    let idx = arr.length - 1;
+    for (let j = 0; j < arr.length; j++) { r -= ws[j]; if (r <= 0) { idx = j; break; } }
+    const id = arr[idx];
     used.add(id);
     return id;
   };
@@ -607,7 +823,7 @@ export function buildNightQueue(roomUses, rng = Math.random) {
   let i = 0;
   for (const rid of EDITABLE_ROOM_IDS) {
     const use = roomUses[rid];
-    const evId = pick(normalByUse[use]);
+    const evId = pickWeighted(normalByUse[use], weights);
     if (evId) queue.push({ eventId: evId, roomId: rid });
     if (i === 0) {
       // 每夜保底 1 件离谱事件：只在当晚仍有对应房间用途的离谱事件中随机
@@ -617,13 +833,39 @@ export function buildNightQueue(roomUses, rng = Math.random) {
         const allWild = wildUses.flatMap((u) => wildByUse[u]);
         const availWild = allWild.filter((id) => !used.has(id));
         const pool = availWild.length ? availWild : allWild;
-        wildId = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
+        wildId = pickWeighted(pool, []);
         wildRoom = roomOfUse(EVENTS[wildId].use) || rid;
-        used.add(wildId);
       }
       queue.push({ eventId: wildId, roomId: wildRoom });
     }
     i += 1;
+  }
+  // 孩子早睡日等：减少常规事件（保留保底离谱事件）
+  for (let k = 0; k < (nightMods?.removeNormal || 0); k++) {
+    for (let j = queue.length - 1; j >= 0; j--) {
+      if (!EVENTS[queue[j].eventId].wild) { queue.splice(j, 1); break; }
+    }
+  }
+  // 时令 / 词缀追加事件（年货节、亲戚借住、暑假、邻居装修、中秋等）
+  for (const spec of (nightMods?.extraEvents || [])) {
+    if (rng() > (spec.prob ?? 1)) continue;
+    const f = spec.filter || {};
+    const cands = Object.values(EVENTS).filter((def) => {
+      if (def.wild || used.has(def.id)) return false;
+      if (!roomOfUse(def.use)) return false;
+      if (f.use && def.use !== f.use) return false;
+      if (f.members && !f.members.includes(def.member)) return false;
+      if (f.tags && !f.tags.some((t) => def.tags.includes(t))) return false;
+      if (f.house !== undefined && !!def.house !== !!f.house) return false;
+      return true;
+    });
+    if (!cands.length) continue;
+    const ws = cands.map((d) => Math.max(0.01, weightForEvent(d, weights)));
+    const total = ws.reduce((a, b) => a + b, 0);
+    let r = rng() * total, pick = cands[cands.length - 1];
+    for (let j = 0; j < cands.length; j++) { r -= ws[j]; if (r <= 0) { pick = cands[j]; break; } }
+    used.add(pick.id);
+    queue.push({ eventId: pick.id, roomId: roomOfUse(pick.use) || EDITABLE_ROOM_IDS[0], extra: true, source: spec.source || '' });
   }
   return queue;
 }
@@ -637,6 +879,16 @@ export function effectiveEventInfo(def, dynamicRoomUse, effects) {
       lv += m;
     }
   }
+  // 时令 / 事件词缀 Lv 规则（按标签、成员、房间用途、房屋事件过滤）
+  const nightRules = effects.night?.lvRules || [];
+  for (const r of nightRules) {
+    if (r.tags && !r.tags.some((t) => def.tags.includes(t))) continue;
+    if (r.members && !r.members.includes(def.member)) continue;
+    if (r.uses && !r.uses.includes(dynamicRoomUse)) continue;
+    if (r.house !== undefined && !!def.house !== !!r.house) continue;
+    lv += r.value;
+    mods.push({ tag: '时令/词缀', value: r.value, source: r.source || '时令词缀' });
+  }
   lv = Math.max(1, Math.min(8, lv));
   const steps = Math.max(1, Math.min(4, 1 + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0) + (lv >= 7 ? 1 : 0)));
   const patience = Math.max(55, Math.min(100, 40 + lv * 8));
@@ -647,20 +899,43 @@ export const GAIN_COEF = { 1: 1.0, 2: 0.65, 3: 0.50, 4: 0.42 };
 export const TIME_COEF = { 1: 1.0, 2: 0.65, 3: 0.52, 4: 0.45 };
 
 export function computeActionOutcome(action, evInfo, effects) {
+  const night = effects?.night || null;
+  const applyNightMods = (out) => {
+    if (night) {
+      const actEntries = Object.entries(night.actionMult || {})
+        .filter(([tag, mult]) => mult !== 1 && (action.tags.includes(tag) || action.id === tag));
+      if (actEntries.length) {
+        const mult = actEntries.reduce((m, [, v]) => m * v, 1);
+        if (out.dH > 0) out.dH *= mult;
+        if (out.dB < 0) out.dB *= mult;
+        if (out.dE > 0) out.dE *= mult;
+        out.notes.push(`${night.actionMultSource?.[actEntries[0][0]] || '时令词缀'} 动作效果 ×${mult}`);
+      }
+      if (out.dH > 0 && night.hPosMult && night.hPosMult !== 1) {
+        out.dH *= night.hPosMult;
+        out.notes.push(`${(night.hPosSource || []).join('/') || '词缀'} H 收益 ×${night.hPosMult}`);
+      } else if (out.dH < 0 && night.hNegMult && night.hNegMult !== 1) {
+        out.dH *= night.hNegMult;
+        out.notes.push(`${(night.hNegSource || []).join('/') || '词缀'} H 惩罚 ×${night.hNegMult}`);
+      }
+    }
+    out.dH = Math.round(out.dH); out.dB = Math.round(out.dB); out.dE = Math.round(out.dE);
+    return out;
+  };
   if (action.id === 'scold') {
-    return {
+    return applyNightMods({
       actionId: 'scold', sleep: 8, budget: 0, dH: -10, dB: 7, dE: -15,
       instantClose: true, ignore: false, notes: ['固定 8min · 不随阶段 / 家具缩放'],
       hiddenMatch: false, hiddenAbsurd: false,
-    };
+    });
   }
   if (action.id === 'ignore') {
     const absurd = (evInfo.tags || []).some(t => t === 'health');
-    return {
+    return applyNightMods({
       actionId: 'ignore', sleep: 0, budget: 0, dH: absurd ? -7 : -4, dB: absurd ? 5 : 3, dE: absurd ? -12 : -8,
       instantClose: false, ignore: true, notes: ['0 消耗 · 30% 直接消失', ...(absurd ? ['健康事件冷处理将追加惩罚'] : [])],
       hiddenMatch: false, hiddenAbsurd: absurd,
-    };
+    });
   }
   const tScale = TIME_COEF[evInfo.steps] ?? 1;
   const gScale = GAIN_COEF[evInfo.steps] ?? 1;
@@ -694,11 +969,11 @@ export function computeActionOutcome(action, evInfo, effects) {
     dH += hBonusApplied;
     notes.push(`家具加成 H +${hBonusApplied}（${(evInfo.hBonusSources || []).join(' / ')}）`);
   }
-  return {
+  return applyNightMods({
     actionId: action.id, sleep, budget,
-    dH: Math.round(dH), dB: Math.round(dB), dE: Math.round(dE),
+    dH, dB, dE,
     instantClose: false, ignore: false, notes, hiddenMatch, hiddenAbsurd: false, hBonusApplied,
-  };
+  });
 }
 
 /* ---------------- 网格寻路（0.5m，21×12） ---------------- */
