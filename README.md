@@ -53,3 +53,8 @@
 ## 分支保护建议
 
 - 在代码托管平台将 `main` 设为受保护分支：禁止直接推送、禁止强制推送，合并需经过验证确认。
+
+## 正式版 3D 回归（p2b-3d）
+
+- 运行逻辑回归：`node p2b-3d/tests/regression.mjs`（覆盖 100 事件合法性、44 家具 / 58 商品 / 20 成就、H1–H4 布局合法且连通、全可走格单一连通分量、事件数 5/6/7/8、家庭模板过滤、道具/家装/代步车加成、动作隐藏匹配与 UI 入口断言）。
+- 本地预览：`node "C:/Users/xiayu10/.brainmaker/skills/gamespace-studio/scripts/start-preview.mjs" "E:/TianGong/new-game/p2b-3d/index.html"`；`?qa=1&money=200000` 仅用于本地验收（显示 QA 结算按钮与测试余额），正常入口不带参数。

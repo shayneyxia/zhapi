@@ -1,3 +1,6 @@
+import { EXTRA_EVENTS, EXTRA_FURNITURE, FURNITURE_PRICES, STARTER_OWNED, FUNCTION_ITEMS, HOME_UPGRADES, BIG_ITEMS, ACHIEVEMENTS, DEFAULT_SETTINGS } from './formal-data.mjs';
+export { FURNITURE_PRICES, STARTER_OWNED, FUNCTION_ITEMS, HOME_UPGRADES, BIG_ITEMS, ACHIEVEMENTS, DEFAULT_SETTINGS, EXTRA_FURNITURE };
+
 /* 扎啤家庭 · P2-B 3D 垂直切片 · 纯数据 / 数值 / 摆放 / 寻路核心（与渲染无关）
    包含：1 户型 5 室（H1 一居）、4 种可切换房间用途、24 件家具、12 时令 + 13 事件词缀、摆放 OBB 碰撞与数值预览、
    事件队列 / 有效 Lv / 动作实际消耗与收益、0.5m 网格 A* 寻路、四指标评分。 */
@@ -38,8 +41,41 @@ export const USES = {
     desc: '固定用途（不参与切换）；适配热水器，作为宠物活动与晾晒区',
     fitSummary: '冬季房屋事件 Lv−1（本夜暂未生效）',
   },
+  kids: {
+    id: 'kids', name: '儿童房·弹性房', icon: '🧸', color: '#e78f8f', floorTint: '#f3ded8', eventId: 'homework', base: 'second',
+    desc: '按家庭模板命名的第 6 格：儿童房 / 老人房 / 宠物房 / 婴儿房；对应事件 Lv−1',
+    fitSummary: '对应成员事件 Lv−1 · 适配儿童 / 学习家具',
+  },
+  elderRoom: {
+    id: 'elderRoom', name: '老人房', icon: '👵', color: '#9b8ad6', floorTint: '#e9dfe9', eventId: 'elder_night', base: 'master',
+    desc: '弹性老人房：起夜 / 健康事件 Lv−1；适配护理床、小夜灯、扶手',
+    fitSummary: '起夜 / 健康事件 Lv−1',
+  },
+  petRoom: {
+    id: 'petRoom', name: '宠物房', icon: '🐾', color: '#3f9992', floorTint: '#e6f0e8', eventId: 'pet_cat_zoomies', base: 'living',
+    desc: '弹性宠物房：宠物事件 Lv−1；适配猫爬架、狗窝、荷兰猪笼、鸟笼',
+    fitSummary: '宠物事件 Lv−1',
+  },
+  babyRoom: {
+    id: 'babyRoom', name: '婴儿房', icon: '🍼', color: '#9b8ad6', floorTint: '#f0e6ef', eventId: 'baby_cry', base: 'master',
+    desc: '弹性婴儿房：夜啼 / 健康事件 Lv−1；适配加湿器、空气净化器',
+    fitSummary: '健康 / 婴儿事件 Lv−1',
+  },
+  study: {
+    id: 'study', name: '书房', icon: '📚', color: '#e5a152', floorTint: '#f2e4cc', eventId: 'homework', base: 'second',
+    desc: '第 7 格固定书房：学习 / 情绪事件 Lv−1；适配书柜、电脑桌、台灯',
+    fitSummary: '学习 / 情绪事件 Lv−1',
+  },
+  guest: {
+    id: 'guest', name: '客房', icon: '🛏️', color: '#7ec8e3', floorTint: '#e2edf0', eventId: 'child_tv', base: 'living',
+    desc: '第 8 格固定客房：每夜预算再 +10；亲戚借住类事件高发',
+    fitSummary: '每夜预算 +10',
+  },
 };
+export const USE_BASE = { kids: 'second', elderRoom: 'master', petRoom: 'living', babyRoom: 'master', study: 'second', guest: 'living' };
+export function baseUse(useId) { return USE_BASE[useId] || useId; }
 export const EDITABLE_USES = ['living', 'kitchen', 'master', 'second'];
+export const FLEX_USES = ['kids', 'elderRoom', 'petRoom', 'babyRoom'];
 
 export const ROOMS = [
   { id: 'master', name: '主卧', x0: -5.5, x1: -1.9, z0: -3.1, z1: -0.1, editable: true, defaultUse: 'master' },
@@ -62,6 +98,42 @@ export const DOORS = [
 ];
 // 摆放合法性通过 OBB 碰撞 + 临时网格连通性校验（确保不会把门洞 / 房间堵死）
 export const DOOR_ZONES = [];
+
+/* ---------------- 正式版 H1–H4 动态户型 ---------------- */
+const BASE_ROOMS = ROOMS.map(r => ({ ...r }));
+const BASE_DOORS = DOORS.map(d => ({ ...d }));
+export const EXTRA_ROOMS = [
+  { id: 'flex', name: '弹性房', x0: 5.5, x1: 8.7, z0: -0.1, z1: 3.1, editable: true, allowedUses: FLEX_USES, defaultUse: 'kids' },
+  { id: 'study', name: '书房', x0: 5.5, x1: 8.7, z0: -3.1, z1: -0.1, editable: false, allowedUses: ['study'], defaultUse: 'study' },
+  { id: 'guest', name: '客房', x0: 8.7, x1: 11.3, z0: -3.1, z1: -0.1, editable: false, allowedUses: ['guest'], defaultUse: 'guest' },
+];
+const EXTRA_DOORS = {
+  balcony_flex: { id: 'balcony_flex', wall: 'v', x: 5.5, a: 0.45, b: 1.95, rooms: ['balcony', 'flex'] },
+  kitchen_study: { id: 'kitchen_study', wall: 'v', x: 5.5, a: -2.55, b: -1.05, rooms: ['kitchen', 'study'] },
+  study_flex: { id: 'study_flex', wall: 'h', z: -0.1, a: 5.9, b: 7.8, rooms: ['study', 'flex'] },
+  study_guest: { id: 'study_guest', wall: 'v', x: 8.7, a: -2.55, b: -1.05, rooms: ['study', 'guest'] },
+};
+export function setHouseTier(tier = 1) {
+  const t = Math.max(1, Math.min(4, Number(tier) || 1));
+  ROOMS.length = 0;
+  ROOMS.push(...BASE_ROOMS.map(r => ({ ...r })));
+  DOORS.length = 0;
+  DOORS.push(...BASE_DOORS.map(d => ({ ...d })));
+  if (t >= 2) { ROOMS.push({ ...EXTRA_ROOMS[0] }); DOORS.push({ ...EXTRA_DOORS.balcony_flex }); }
+  if (t >= 3) { ROOMS.push({ ...EXTRA_ROOMS[1] }); DOORS.push({ ...EXTRA_DOORS.kitchen_study }, { ...EXTRA_DOORS.study_flex }); }
+  if (t >= 4) { ROOMS.push({ ...EXTRA_ROOMS[2] }); DOORS.push({ ...EXTRA_DOORS.study_guest }); }
+  for (const k of Object.keys(ROOM_BY_ID)) delete ROOM_BY_ID[k];
+  for (const r of ROOMS) ROOM_BY_ID[r.id] = r;
+  const xMax = t >= 4 ? 11.3 : t >= 2 ? 8.7 : 5.5;
+  FOOTPRINT.x1 = xMax;
+  GRID.x0 = -5.0; GRID.z0 = -2.75; GRID.cell = 0.5; GRID.rows = 12;
+  GRID.cols = Math.floor((xMax - 0.45 - GRID.x0) / GRID.cell) + 1;
+  EDITABLE_ROOM_IDS.length = 0;
+  EDITABLE_ROOM_IDS.push('living', 'kitchen', 'master', 'second');
+  if (t >= 2) EDITABLE_ROOM_IDS.push('flex');
+  return t;
+}
+
 
 /* ---------------- 24 件家具 / 软装 ---------------- */
 export const FURNITURE = [
@@ -234,13 +306,21 @@ export const FURNITURE = [
     visualTip: '防滑垫上永远有一双湿脚印，从浴室走向客厅',
   },
 ];
+FURNITURE.push(...EXTRA_FURNITURE);
+FURNITURE.forEach((f, i) => { if (!f.pid) f.pid = 'P' + String(60 + i).padStart(3, '0'); if (!f.price) f.price = FURNITURE_PRICES[f.id] ?? 500; });
 export const FURNITURE_BY_ID = Object.fromEntries(FURNITURE.map(f => [f.id, f]));
+export const SHOP_ITEMS = [
+  ...FUNCTION_ITEMS.map(x => ({ ...x, shopCategory: 'function' })),
+  ...HOME_UPGRADES.map(x => ({ ...x, shopCategory: 'upgrade' })),
+  ...BIG_ITEMS.map(x => ({ ...x, shopCategory: 'big' })),
+  ...FURNITURE.map(f => ({ id: f.id, pid: f.pid, name: f.name, icon: f.icon, price: FURNITURE_PRICES[f.id] ?? f.price ?? 500, desc: f.effectText, effectText: f.effectText, shopCategory: 'furniture', fit: f.fit })),
+];
 
 export const DEFAULT_LAYOUT = Object.fromEntries(FURNITURE.map(f => [
   f.id, { placed: f.default.placed, x: f.default.x, z: f.default.z, rot: f.default.rot },
 ]));
 export const RECOMMENDED_LAYOUT = Object.fromEntries(FURNITURE.map(f => [
-  f.id, { placed: true, x: f.recommended.x, z: f.recommended.z, rot: f.recommended.rot },
+  f.id, { placed: f.recommended.placed !== undefined ? f.recommended.placed : true, x: f.recommended.x, z: f.recommended.z, rot: f.recommended.rot },
 ]));
 export const DEFAULT_ROOM_USES = Object.fromEntries(ROOMS.map(r => [r.id, r.defaultUse]));
 
@@ -513,6 +593,7 @@ export const EVENTS = {
     wildText: null, prop: 'dim',
   },
 };
+Object.assign(EVENTS, Object.fromEntries(EXTRA_EVENTS.map(e => [e.id, e])));
 export const EVENT_BY_USE = {
   living: 'dog_chew', kitchen: 'kitchen_food', master: 'elder_night', second: 'homework',
 };
@@ -889,7 +970,7 @@ export function layoutConnected(layout) {
 }
 
 /* ---------------- 布局 → 数值预览 ---------------- */
-export function evaluateLayout(layout, roomUses, nightMods = null) {
+export function evaluateLayout(layout, roomUses, nightMods = null, meta = null) {
   const effects = {
     smaxBonus: 0, smaxSource: null, smaxValue: 0,
     eventLv: {}, eventLvSource: {},
@@ -908,7 +989,7 @@ export function evaluateLayout(layout, roomUses, nightMods = null) {
     if (!placed) reason = '库存中';
     else if (!roomId) reason = '在房间外';
     else if (!use) reason = '未识别房间';
-    else if (!def.fit.includes(use)) reason = `未适配「${USES[use].name}」不生效`;
+    else if (!def.fit.includes(use) && !def.fit.includes(baseUse(use))) reason = `未适配「${USES[use].name}」不生效`;
     else active = true;
     effects.items[def.id] = { placed, active, roomId, use, reason };
     if (!active || !def.fx) continue;
@@ -941,6 +1022,41 @@ export function evaluateLayout(layout, roomUses, nightMods = null) {
     } else if (fx.type === 'eventPool') {
       effects.eventPools.push({ item: def.name, label: fx.label });
     }
+  }
+  if (meta) {
+    const addLv = (tag, value, source) => {
+      const cur = effects.eventLv[tag] ?? 0;
+      if (value < cur) { effects.eventLv[tag] = value; effects.eventLvSource[tag] = source; }
+    };
+    const addMin = (tag, value, source) => {
+      const cur = effects.actionSleepMin[tag] ?? 0;
+      if (value < cur) { effects.actionSleepMin[tag] = value; effects.actionSleepMinSource[tag] = source; }
+    };
+    for (const id of (meta.carried || [])) {
+      const it = FUNCTION_ITEMS.find(x => x.id === id);
+      if (!it || !it.fx) continue;
+      const fx = it.fx;
+      if (fx.type === 'sleepMax' && fx.value > effects.smaxBonus) { effects.smaxBonus = fx.value; effects.smaxSource = fx.sourceTag; effects.smaxValue = fx.value; }
+      else if (fx.type === 'eventLv') for (const tag of fx.tags) addLv(tag, fx.value, fx.sourceTag);
+      else if (fx.type === 'actionSleepMin') for (const tag of fx.tags) addMin(tag, fx.value, fx.sourceTag);
+      else if (fx.type === 'actionSleepPct') for (const tag of fx.tags) {
+        effects.actionSleepPct[tag] = (effects.actionSleepPct[tag] ?? 0) + fx.value;
+        effects.actionSleepPctSource[tag] = [effects.actionSleepPctSource[tag], fx.sourceTag].filter(Boolean).join(' + ');
+      }
+    }
+    for (const id of (meta.upgrades || [])) {
+      if (id === 'up_curtain' && 20 > effects.smaxBonus) { effects.smaxBonus = 20; effects.smaxSource = '主卧遮光窗帘'; effects.smaxValue = 20; }
+      else if (id === 'up_storage') {
+        effects.actionSleepPct.chores = (effects.actionSleepPct.chores ?? 0) - 0.20;
+        effects.actionSleepPctSource.chores = [effects.actionSleepPctSource.chores, '客厅收纳墙'].filter(Boolean).join(' + ');
+      } else if (id === 'up_window') addLv('noise', -1, '阳台封窗');
+      else if (id === 'up_wifi') addLv('wifi', -1, '全屋网络升级');
+    }
+    if (meta.car) {
+      effects.actionSleepPct.study = (effects.actionSleepPct.study ?? 0) - 0.30;
+      effects.actionSleepPctSource.study = '代步车';
+    }
+    effects.houseTier = meta.houseTier || nightMods?.houseTier || 1;
   }
   effects.smax = BASE_SMAX + effects.smaxBonus;
   effects.night = nightMods;
@@ -997,11 +1113,13 @@ export function buildNightQueue(roomUses, rng = Math.random, nightMods = null, r
     used.add(id);
     return id;
   };
-  const roomOfUse = (use) => EDITABLE_ROOM_IDS.find((rid) => roomUses[rid] === use) || null;
+  const roomIds = [...EDITABLE_ROOM_IDS];
+  for (const r of ROOMS) if (!roomIds.includes(r.id) && r.id !== 'balcony') roomIds.push(r.id);
+  const roomOfUse = (use) => roomIds.find((rid) => baseUse(roomUses[rid]) === use) || null;
   const queue = [];
   let i = 0;
-  for (const rid of EDITABLE_ROOM_IDS) {
-    const use = roomUses[rid];
+  for (const rid of roomIds) {
+    const use = baseUse(roomUses[rid]);
     let evId = pickWeighted(normalByUse[use], weights);
     if (!evId) evId = pickWeighted(fallbackPool, weights);
     if (evId) queue.push({ eventId: evId, roomId: rid });
@@ -1069,8 +1187,23 @@ export function effectiveEventInfo(def, dynamicRoomUse, effects) {
     lv += r.value;
     mods.push({ tag: '时令/词缀', value: r.value, source: r.source || '时令词缀' });
   }
+  const roomUseMods = {
+    kids: { tags: ['study', 'emotion'], value: -1, source: '弹性儿童房' },
+    elderRoom: { tags: ['night', 'health'], value: -1, source: '弹性老人房' },
+    petRoom: { tags: ['pet'], value: -1, source: '弹性宠物房' },
+    babyRoom: { tags: ['health', 'emotion'], value: -1, source: '弹性婴儿房' },
+    study: { tags: ['study', 'emotion'], value: -1, source: '书房' },
+  }[dynamicRoomUse];
+  if (roomUseMods && def.tags.some(t => roomUseMods.tags.includes(t))) {
+    lv += roomUseMods.value; mods.push({ tag: roomUseMods.tags[0], value: roomUseMods.value, source: roomUseMods.source });
+  }
+  let houseExtraStep = 0;
+  if ((effects.houseTier || 1) >= 3) {
+    lv += 1; houseExtraStep = 1;
+    mods.push({ tag: '大户型', value: 1, source: '两居·大/三居：全体事件 Lv+1' });
+  }
   lv = Math.max(1, Math.min(8, lv));
-  const steps = Math.max(1, Math.min(4, 1 + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0) + (lv >= 7 ? 1 : 0)));
+  const steps = Math.max(1, Math.min(4, 1 + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0) + (lv >= 7 ? 1 : 0) + houseExtraStep));
   const patience = Math.max(55, Math.min(100, 40 + lv * 8));
   const hb = hBonusForEvent(def.tags, effects);
   return { lv, steps, lvMods: mods, patience, hBonus: hb.value, hBonusSources: hb.sources, roomUse: dynamicRoomUse, tags: def.tags, plan: def.plan, member: def.member };
@@ -1127,6 +1260,11 @@ export function computeActionOutcome(action, evInfo, effects) {
     sleep = Math.round(sleep * (1 + pct));
     notes.push(`${effects.actionSleepPctSource.chores || '家具'} 睡眠 ${Math.round(pct * 100)}%`);
   }
+  if (action.tags.includes('study') && effects.actionSleepPct.study) {
+    const pct = effects.actionSleepPct.study;
+    sleep = Math.round(sleep * (1 + pct));
+    notes.push(`${effects.actionSleepPctSource.study || '代步车'} 学习动作睡眠 ${Math.round(pct * 100)}%`);
+  }
   if (action.tags.includes('study') && effects.actionSleepMin.study) {
     const mod = effects.actionSleepMin.study;
     sleep = Math.max(4, sleep + mod);
@@ -1161,28 +1299,27 @@ export const GRID = { cols: 21, rows: 12, cell: 0.5, x0: -5.0, z0: -2.75 };
 export const NAV_PAD = 0.22;
 
 function wallBlocked(x, z) {
-  // 竖墙 x = -1.9（后区 主卧/次卧）
-  if (Math.abs(x + 1.9) <= 0.32 && z < -0.1) {
-    const door = DOORS.find(d => d.id === 'master_second');
-    if (!(z >= door.a && z <= door.b)) return true;
-  }
-  // 竖墙 x = 1.9（后区 次卧/厨房；前区 客厅/阳台）
+  const doorOk = (id, v) => { const d = DOORS.find(t => t.id === id); return d ? v >= d.a && v <= d.b : false; };
+  if (Math.abs(x + 1.9) <= 0.32 && z < -0.1 && !doorOk('master_second', z)) return true;
   if (Math.abs(x - 1.9) <= 0.32) {
-    if (z < -0.1) {
-      const door = DOORS.find(d => d.id === 'second_kitchen');
-      if (!(z >= door.a && z <= door.b)) return true;
-    } else {
-      const door = DOORS.find(d => d.id === 'living_balcony');
-      if (!(z >= door.a && z <= door.b)) return true;
-    }
+    if (z < -0.1) { if (!doorOk('second_kitchen', z)) return true; }
+    else { if (!doorOk('living_balcony', z)) return true; }
   }
-  // 横墙 z = -0.1（后区 ↔ 前区）
-  if (Math.abs(z + 0.1) <= 0.32) {
-    let door;
-    if (x < -1.9) door = DOORS.find(d => d.id === 'master_living');
-    else if (x <= 1.9) door = DOORS.find(d => d.id === 'second_living');
-    else door = DOORS.find(d => d.id === 'kitchen_balcony');
-    if (!(x >= door.a && x <= door.b)) return true;
+  if (Math.abs(z + 0.1) <= 0.32 && x < 5.5) {
+    if (x < -1.9) { if (!doorOk('master_living', x)) return true; }
+    else if (x <= 1.9) { if (!doorOk('second_living', x)) return true; }
+    else { if (!doorOk('kitchen_balcony', x)) return true; }
+  }
+  if (Math.abs(x - 5.5) <= 0.32) {
+    if (z < -0.1) { if (DOORS.some(d => d.id === 'kitchen_study') && !doorOk('kitchen_study', z)) return true; }
+    else { if (DOORS.some(d => d.id === 'balcony_flex') && !doorOk('balcony_flex', z)) return true; }
+  }
+  if (Math.abs(z + 0.1) <= 0.32 && x > 5.5 && x < 8.7) {
+    if (DOORS.some(d => d.id === 'study_flex') && !doorOk('study_flex', x)) return true;
+  }
+  if (Math.abs(x - 8.7) <= 0.32) {
+    if (z < -0.1) { if (DOORS.some(d => d.id === 'study_guest') && !doorOk('study_guest', z)) return true; }
+    else if (DOORS.some(d => d.id === 'study_guest')) return true;
   }
   return false;
 }
@@ -1199,6 +1336,7 @@ export function buildNavGrid(layout, actorPad = NAV_PAD) {
       const x = x0 + c * cell, z = z0 + r * cell;
       let b = 0;
       if (x < FOOTPRINT.x0 + 0.45 || x > FOOTPRINT.x1 - 0.45 || z < FOOTPRINT.z0 + 0.45 || z > FOOTPRINT.z1 - 0.45) b = 1;
+      if (!b && !ROOMS.some(r => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1)) b = 1;
       if (!b && wallBlocked(x, z)) b = 1;
       if (!b) {
         for (const o of obstacles) {
@@ -1208,6 +1346,29 @@ export function buildNavGrid(layout, actorPad = NAV_PAD) {
       blocked[r * cols + c] = b ? 1 : 0;
     }
   }
+  // 只保留最大连通分量：家具缝隙里形成的孤岛格标为不可走，保证「可到达即可走出」不留单向死角
+  const comp = new Int32Array(cols * rows).fill(-1);
+  let bestId = -1, bestSize = 0, compCount = 0;
+  for (let i = 0; i < cols * rows; i++) {
+    if (blocked[i] || comp[i] >= 0) continue;
+    const id = compCount++;
+    const q = [i]; comp[i] = id; let size = 0;
+    for (let qi = 0; qi < q.length; qi++) {
+      const cur = q[qi]; size++;
+      const cc = cur % cols, cr = Math.floor(cur / cols);
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        if (!dc && !dr) continue;
+        const nc = cc + dc, nr = cr + dr;
+        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+        const ni = nr * cols + nc;
+        if (blocked[ni] || comp[ni] >= 0) continue;
+        if (dc && dr && (blocked[cr * cols + nc] || blocked[nr * cols + cc])) continue;
+        comp[ni] = id; q.push(ni);
+      }
+    }
+    if (size > bestSize) { bestSize = size; bestId = id; }
+  }
+  if (compCount > 1) for (let i = 0; i < cols * rows; i++) if (!blocked[i] && comp[i] !== bestId) blocked[i] = 1;
   return { cols, rows, cell, x0, z0, blocked };
 }
 export function cellToWorld(c, r) {
@@ -1359,3 +1520,5 @@ export function scoreStats({ H, B, S, M, Mmax = BASE_BUDGET }) {
   const pay = Math.round(basePay * 1.0 * sleepCoef / 10) * 10;
   return { hScore, sScore, bScore, mScore, total, grade, basePay, sleepCoef, pay };
 }
+
+setHouseTier(1);

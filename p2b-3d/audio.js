@@ -32,6 +32,9 @@
   let activeBus = null;
   let btn = null;
 
+  let volume = 0.7;
+  function setVolume(v) { volume = Math.max(0, Math.min(1, Number(v))); try { if (bgmMaster) bgmMaster.gain.value = 0.85 * volume; } catch (e) { /* ignore */ } }
+  function setMuted(force) { return toggleMute(force); }
   function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
   /* ---------- 基础：AudioContext & 主总线 ---------- */
@@ -42,7 +45,7 @@
     try {
       audioCtx = new Ctor();
       bgmMaster = audioCtx.createGain();
-      bgmMaster.gain.value = 0.85;
+      bgmMaster.gain.value = 0.85 * volume;
       bgmMaster.connect(audioCtx.destination);
       return audioCtx;
     } catch (e) { audioCtx = null; bgmMaster = null; return null; }
@@ -366,6 +369,8 @@
     unlock,
     toggleMute,
     playSfx,
+    setVolume,
+    setMuted,
     isMuted: () => muted,
     isUnlocked: () => unlocked,
     currentScene: () => currentScene,

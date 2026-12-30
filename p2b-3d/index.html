@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <script src="https://inner-game-gamespace.netease.com/api/gamehub/play-sdk/v1" data-work-id="wk_a96f9f7f41"></script>
-  <title>扎啤家庭 · P2-B 3D 垂直切片</title>
+  <title>扎啤家庭 · 3D 正式版样板（H1–H4 / 100 事件 / 58 道具）</title>
   <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./clean-ui.css">
@@ -18,21 +18,27 @@
 
   <section id="home-screen" class="screen-overlay" role="dialog" aria-label="扎啤家庭首页">
     <div class="home-card">
-      <div class="home-badge">3D 家庭值班 Roguelike · P2-B / P3-A 切片</div>
+      <div class="home-badge">3D 家庭值班 Roguelike · 正式版样板（3D 可玩）</div>
       <h1 class="home-title">扎啤家庭<span class="home-sub">FAMILY NIGHT SHIFT</span></h1>
       <p class="home-tagline">白天，你在外面挣钱撑起这个家；夜里，你回家值班守护这个家——22:00 到 06:00，轮到你当这个家的一家主君 / 当家主母。</p>
       <div class="home-actions">
         <button type="button" id="btn-home-new" class="btn btn-primary home-btn">🎬 开始新游戏</button>
         <button type="button" id="btn-home-continue" class="btn home-btn" disabled>▶ 继续值班 <small id="home-save-info"></small></button>
+        <button type="button" id="btn-home-daily" class="btn home-btn">📅 每日挑战（固定种子 · 每日 1 局）</button>
+        <button type="button" id="btn-home-endless" class="btn home-btn">♾ 无尽夜班（最高 0 夜）</button>
         <button type="button" id="btn-home-tutorial" class="btn home-btn">🎓 新手教程（3 件事）</button>
         <div class="home-minor">
+          <button type="button" id="btn-home-slots" class="btn btn-ghost btn-small">💾 存档槽（4）</button>
+          <button type="button" id="btn-home-achievements" class="btn btn-ghost btn-small">🏅 成就</button>
+          <button type="button" id="btn-home-collection" class="btn btn-ghost btn-small">📖 图鉴</button>
+          <button type="button" id="btn-home-settings" class="btn btn-ghost btn-small">⚙️ 设置</button>
           <button type="button" id="btn-home-layouts" class="btn btn-ghost btn-small">🏘 户型图鉴（4 档）</button>
           <button type="button" id="btn-home-help" class="btn btn-ghost btn-small">❓ 玩法说明</button>
           <button type="button" id="btn-home-reset" class="btn btn-ghost btn-small">🗑 重置存档</button>
         </div>
       </div>
       <div class="home-meta">
-        <span>3D 五室一居</span><span>30 款事件</span><span>13 角色 / 5 类宠物</span><span>6 套家庭模板</span><span>12 时令 / 13 词缀</span>
+        <span>H1–H4 4 档 3D 户型</span><span>100 款事件 / 12 离谱</span><span>58 件道具 / 44 件家具</span><span>13 角色 / 5 类宠物</span><span>20 项成就 / 每日挑战 / 无尽</span><span>4 个存档槽</span>
       </div>
     </div>
     <div class="home-scene-hint">背后是实时 3D 样板间</div>
@@ -85,6 +91,10 @@
         <button type="button" id="btn-more" class="btn btn-ghost" title="更多 / 设置">⋯</button>
       </div>
       <div id="more-menu" class="more-menu hidden" role="menu">
+        <button type="button" id="btn-shop-menu" class="menu-item">🛒 家庭商店（道具 / 家装 / 家具 / 户型 / 车）</button>
+        <button type="button" id="btn-achievements-menu" class="menu-item">🏅 成就（20 项）</button>
+        <button type="button" id="btn-collection-menu" class="menu-item">📖 图鉴（事件 100 / 道具 58 / 角色 13）</button>
+        <button type="button" id="btn-settings-menu" class="menu-item">⚙️ 设置（音量 / 画质 / 镜头 / 镜头旋转）</button>
         <button type="button" id="btn-recommend" class="menu-item">✨ 推荐布局</button>
         <button type="button" id="btn-family" class="menu-item">👪 家庭成员 / 模板</button>
         <button type="button" id="btn-qa" class="menu-item">🧪 资产验收台（事件 / 道具 / 角色）</button>
@@ -134,6 +144,8 @@
       <span id="chip-layout" class="chip hidden">生效 12/24</span>
       <span id="chip-events" class="chip hidden">本夜事件</span>
       <span id="chip-hot" class="chip hot hidden">高压 · 伪人态</span>
+      <span id="chip-money" class="chip money" tabindex="0">💰 ¥0</span>
+      <span id="chip-bag" class="chip hidden"></span>
       <span id="chip-fps" class="chip hidden">FPS --</span>
     </div>
   </header>
@@ -305,8 +317,10 @@
         <div class="settle-box"><h3>布局 → 数值生效回顾</h3><div id="settle-layout"></div></div>
         <div class="settle-box"><h3>事件处理与解决奖励</h3><div id="settle-events"></div></div>
       </div>
+      <div id="settle-share-info" class="settle-share-info"></div>
       <div class="settle-actions">
-        <button type="button" id="btn-redecorate" class="btn btn-primary">↩ 回到布置（保留布局）</button>
+        <button type="button" id="btn-share" class="btn btn-primary">🖼 生成 3D 分享图（720×960）</button>
+        <button type="button" id="btn-redecorate" class="btn">↩ 回到布置（保留布局）</button>
         <button type="button" id="btn-settle-home" class="btn">🏠 返回首页</button>
         <button type="button" id="btn-restart-slice" class="btn">↺ 重置切片</button>
       </div>
@@ -330,12 +344,67 @@
           <div class="help-step"><b>7 · 角色与宠物 / 家庭模板</b><span>「⋯」菜单 →「👪 家庭成员 / 模板」可切换 6 套家庭模板 + 默认家庭：家庭动物园（猫/狗/三只荷兰猪/鹦鹉）、上有老下有小（爷爷/奶奶/婴儿/儿童）、新手家长（伴侣+婴儿）、三口之家、二胎家庭（婴儿+青少年）、毛孩子与娃；可一键切换玩家造型「一家主君 / 当家主母」。当前切片共 13 个角色与 5 类宠物（金鱼为「鱼缸」家具陈设），不同模板会自动过滤夜间事件池并排出床位，人数超过床位时自动在客厅「打地铺」；成员专属事件包括伴侣电视自语、爷爷广场舞音响、婴儿干哭、大宝刷手机、黑猫跑酷、荷兰猪啃纸箱、鹦鹉学舌、次卧灰尘脚印。</span></div>
           <div class="help-step"><b>8 · 资产验收台（事件 / 场景道具 / 角色宠物）</b><span>「⋯」菜单 →「🧪 资产验收台」：①事件页列出全部 30 款事件（24 常规 + 6 离谱）的图标、房间、Lv、成员、阶段序列、道具与文案，点「▶ 试演」自动切到含该成员的家庭并进入单事件夜班，可实际查看角色寻路、事件道具、处置面板与离谱/伪人态；试演中可随时点顶部「退出试演」返回布置，解决后也会自动返回。②场景道具页列出 7 类固定场景/事件道具 + 24 件可摆放家具及适配/效果/状态，点「摆放查看 / 定位」进入场景摆放，Esc 取消。③角色宠物页列出 13 个角色与 5 类宠物图鉴，可切换家庭出场、切换主君/主母造型、摆放鱼缸查看金鱼，或「全员同框」一次查看 7 个人形 + 4 只宠物。</span></div>
           <div class="help-step"><b>9 · 首页 / 存档 / 新手教学</b><span>进入游戏先是 3D 首页：开始新游戏 → 分页向导（① 身份 主君/主母 → ② 有伴侣/单身家长 → ③ 伴侣称呼（有伴侣时）→ ④ 家庭模板 → ⑤ 确认）；继续值班读取本地存档回到布置；新手教程可直接进入 3 件脚本事件（睡前小情绪 1 步 → 明早要用的东西不见了 2 步 → 离谱：全家福里多了一个人 3 步）。教学夜不计时、不会超时，房间标签金色脉冲 + 左上角教学卡引导，三件解决后进入「新手教学完成」结算；「⋯」菜单可随时「🏠 返回首页」或「🎓 重看新手教程」。存档字段：布局 / 房间用途 / 家庭模板 / 玩家造型 / 称呼 / 睡觉安排 / 夜数，自动保存。</span></div>
-          <div class="help-step"><b>10 · 户型图鉴（H1–H4）</b><span>首页「🏘 户型图鉴」或「⋯ → 🏘 户型图鉴（H1–H4）」可看正式版 4 档户型平面图：H1 一居 5 格（当前 3D 可玩）/ H2 两居 6 格（¥15,000，第 6 格弹性房，预算 180 / 收益 ×1.10 / 槽 3）/ H3 两居·大 7 格（+¥8,000，第 7 格书房，预算 200 / 收益 ×1.15）/ H4 三居 8 格（¥40,000 累计，第 8 格客房，预算 220 / 收益 ×1.20 / 槽 4）。H2–H4 当前为平面预览，3D 场景切换待接入。</span></div>
+          <div class="help-step"><b>10 · 户型图鉴（H1–H4）</b><span>首页「🏘 户型图鉴」或「⋯ → 🏘 户型图鉴（H1–H4）」可看正式版 4 档户型平面图：H1 一居 5 格（当前 3D 可玩）/ H2 两居 6 格（¥15,000，第 6 格弹性房，预算 180 / 收益 ×1.10 / 槽 3）/ H3 两居·大 7 格（+¥8,000，第 7 格书房，预算 200 / 收益 ×1.15）/ H4 三居 8 格（¥40,000 累计，第 8 格客房，预算 220 / 收益 ×1.20 / 槽 4）。H2–H4 现在可在商店购买并实时切换到 3D 场景（本图鉴仍保留平面预览与价格 / 效果说明）。</span></div>
+          <div class="help-step"><b>11 · 正式版 3D 户型 H1–H4</b><span>商店「大件」可依次购买 H2 两居（¥15,000 / 6 格 / 预算 180 / 收益 ×1.10 / 携带槽 3）、H3 两居·大（¥8,000 / 7 格 / 书房 / 预算 200 / 收益 ×1.15）、H4 三居（¥40,000 / 8 格 / 客房 / 预算 220+10 / 收益 ×1.20 / 携带槽 4）；每次换房会真实扩展 3D 场景（弹性房 / 书房 / 客房 / 车位）并重建寻路与房间标签。第 6 格弹性房随家庭模板命名（儿童房 / 老人房 / 宠物房 / 婴儿房，对应事件 Lv−1）；书房使学习 / 情绪事件 Lv−1；H3 起全体事件 Lv+1 且阶段 +1（封顶 4 步）；客房每夜预算 +10；每夜事件数随房间数变为 5 / 6 / 7 / 8 件。</span></div>
+          <div class="help-step"><b>12 · 家庭商店与 58 件道具</b><span>布置阶段「⋯ → 🛒 家庭商店」：6 功能道具（小夜灯 / 耳塞 / 辅导书 / 助眠枕 / 空气净化器 / 洗碗机，购买后放入携带槽才生效，携带槽 2→3→3→4）、4 家装（遮光窗帘 / 收纳墙 / 封窗 / 全屋网络升级，永久生效）、4 大件（H2/H3/H4 与代步车，代步车使学习动作时间 ×0.7、结算收益 ×1.05，3D 车位可见）、44 家具（原有 24 件 + 新增 20 件 3D 家具：地毯 / 扫地机器人 / 挂钟 / 微波炉 / 咖啡机 / 净水器 / 加湿器 / 全身镜 / 书柜 / 电脑桌 / 护理床 / 扶手 / 家庭药箱 / 狗窝 / 荷兰猪笼 / 鸟笼 / 隔音地毯 / 全家福相框 / 香薰 / 气球）。每夜工资入账到家庭账户，余额在顶部显示。</span></div>
+          <div class="help-step"><b>13 · 4 个存档槽</b><span>首页或设置中打开「💾 存档槽」：4 个独立槽位分别保存布局 / 家庭 / 存款 / 库存 / 成就 / 图鉴 / 设置；支持新建、继续、设为当前槽、删除与导出全部存档 JSON（设置中支持导入）；旧版单存档自动迁移到槽 1。每个槽位在布置阶段自动保存，结算后也会写档。</span></div>
+          <div class="help-step"><b>14 · 每日挑战 / 无尽夜班 / 成就 / 图鉴</b><span>每日挑战：按日期固定种子、固定家庭模板 / 时令 / 词缀 / 事件序列，每日 1 局记录最佳分数，重复进入会被拦截；无尽夜班：基于当前存档的户型 / 布局 / 家产，血压跨夜继承（每夜结算后恢复 15，150 爆炸即结束，记录最高夜数），每 5 夜额外 1 件离谱大事件；成就 20 项（首次天亮 / S 档 / 0 超时 / 离谱 12 全收集 / 伪人态 10 秒 / 新家 / 8 格 / 单身 30 夜 / 全 100 事件 / 44 家具 / 58 道具 / 角色 13 / 代步车 / 每日 / 无尽 5·10 夜等）；图鉴汇总事件 100、离谱 12、家具 44、角色 13、难度脸 7 的收集进度。</span></div>
+          <div class="help-step"><b>15 · 设置 / 分享图</b><span>设置支持主音量滑杆、画质低/中/高、伪人强度标准/柔和、镜头自动旋转、触屏震动、键盘移动、存档导入导出；天亮结算新增「🖼 生成 3D 分享图（720×960）」：以当前 3D 场景快照为底图，叠加难度脸贴纸、评级 / 总分 / 工资 / 家庭账户与事件列表，可保存 PNG。</span></div>
         </div>
         <div id="help-live" class="help-live"></div>
       </div>
     </div>
   </div>
+
+
+  <section id="slots-modal" class="modal hidden" role="dialog" aria-label="存档槽">
+    <div class="modal-card slots-card">
+      <div class="modal-head"><div><div class="eyebrow">本地存档 · 4 个槽位 · 自动保存</div><h2>💾 存档槽</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="slots-modal">✕ 关闭</button></div>
+      <div id="slots-list" class="slots-list"></div>
+      <div class="modal-foot"><span>每个槽位独立保存家庭、布局、存款、库存、成就与图鉴</span><button type="button" id="btn-slots-export" class="btn btn-small">⬇ 导出全部存档</button></div>
+    </div>
+  </section>
+
+  <section id="shop-modal" class="modal hidden" role="dialog" aria-label="家庭商店">
+    <div class="modal-card shop-card">
+      <div class="modal-head"><div><div class="eyebrow">家庭账户 · 工资入账后购买 · 58 件商品</div><h2>🛒 家庭商店 <span id="shop-money" class="shop-money">¥0</span></h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="shop-modal">✕ 关闭</button></div>
+      <div id="shop-tabs" class="shop-tabs"></div>
+      <div class="shop-layout">
+        <div id="shop-list" class="shop-list"></div>
+        <aside id="shop-carry" class="shop-carry"></aside>
+      </div>
+    </div>
+  </section>
+
+  <section id="achievements-modal" class="modal hidden" role="dialog" aria-label="成就">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><div><div class="eyebrow">20 项成就 · 成就点 / 称号 / 图鉴奖励</div><h2>🏅 成就</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="achievements-modal">✕ 关闭</button></div>
+      <div id="achievements-list" class="achievements-list"></div>
+    </div>
+  </section>
+
+  <section id="collection-modal" class="modal hidden" role="dialog" aria-label="图鉴">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><div><div class="eyebrow">事件 100 · 离谱 12 · 家具 44 · 角色 13 · 难度脸 7</div><h2>📖 家庭图鉴</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="collection-modal">✕ 关闭</button></div>
+      <div id="collection-body" class="collection-body"></div>
+    </div>
+  </section>
+
+  <section id="settings-modal" class="modal hidden" role="dialog" aria-label="设置">
+    <div class="modal-card settings-card">
+      <div class="modal-head"><div><div class="eyebrow">音频 / 画质 / 镜头 / 数据</div><h2>⚙️ 设置</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="settings-modal">✕ 关闭</button></div>
+      <div id="settings-body" class="settings-body"></div>
+      <input type="file" id="settings-import-file" accept="application/json,.json" hidden>
+    </div>
+  </section>
+
+  <section id="share-modal" class="modal hidden" role="dialog" aria-label="分享图">
+    <div class="modal-card share-card">
+      <div class="modal-head"><div><div class="eyebrow">3D 场景快照 + 难度脸贴纸 · 720×960</div><h2>🖼 今日值班工资单</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="share-modal">✕ 关闭</button></div>
+      <div class="share-body"><canvas id="share-canvas" width="720" height="960"></canvas></div>
+      <div class="modal-foot"><span>可保存图片发到 POPO / 小红书 / 朋友圈</span><a id="btn-share-download" class="btn btn-primary btn-small" download="zhapi-family-share.png">⬇ 保存 PNG</a></div>
+    </div>
+  </section>
 
   <div id="info-popover" class="info-popover hidden" role="tooltip"></div>
   <div id="toast" class="toast hidden" role="status"></div>

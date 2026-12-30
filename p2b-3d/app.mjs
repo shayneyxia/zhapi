@@ -8,10 +8,12 @@ import {
   faceKeyForE, overallFaceKey, scoreStats, BASE_BUDGET, GRID, NAV_PAD,
   roomInterior, PLACE_GRID, makeRng, getNightContext,
   CHARACTERS, CHARACTER_BY_CID, FAMILY_TEMPLATES, TEMPLATE_BY_ID, HOUSE_TIERS,
+  setHouseTier, baseUse, FLEX_USES, FURNITURE_PRICES, STARTER_OWNED, FUNCTION_ITEMS, HOME_UPGRADES,
+  BIG_ITEMS, ACHIEVEMENTS, DEFAULT_SETTINGS, SHOP_ITEMS, EXTRA_FURNITURE,
 } from './core.mjs';
 import {
   buildHouse, buildParent, buildParentLady, buildPartner, buildChild, buildTeen, buildBaby,
-  buildElder, buildElderY, buildDog, buildCat, buildGuineaPig, buildParrot, buildFurniture, buildEventProps,
+  buildElder, buildElderY, buildDog, buildCat, buildGuineaPig, buildParrot, buildFurniture, buildEventProps, buildCar,
 } from './models.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -57,6 +59,21 @@ const cloneLayout = (l) => JSON.parse(JSON.stringify(l));
 const cloneUses = (u) => ({ ...u });
 
 const SAVE_KEY = 'zhapi_p2b_slice_v1';
+const SAVE_PREFIX = 'zhapi_family_v3_slot_';
+const ACTIVE_SLOT_KEY = 'zhapi_family_v3_active';
+const SLOT_COUNT = 4;
+const QA_PARAMS = new URLSearchParams(location.search);
+const QA_MODE = QA_PARAMS.get('qa') === '1';
+if (QA_MODE) {
+  window.addEventListener('error', (ev) => {
+    try {
+      const msg = `JS错误：${ev.message} @ ${ev.lineno}:${ev.colno}`;
+      localStorage.setItem('zhapi_qa_err', msg);
+      const el = document.getElementById('toast');
+      if (el) { el.textContent = msg; el.classList.remove('hidden'); el.style.opacity = '1'; }
+    } catch (e) { /* ignore */ }
+  });
+}
 function freshStats() {
   return { layoutEdits: 0, layoutEditsBeforeStart: 0, layoutEditsAfterStart: 0, useChanges: 0, undoUsed: 0, pickups: 0, interactions: 0, timeouts: 0, firstNightDone: false };
 }
@@ -101,6 +118,24 @@ const state = {
   previewSnapshot: null,
   showcaseAll: false,
   qa: { tab: 'events', filter: 'all' },
+  slotId: 1,
+  money: 0,
+  houseTier: 1,
+  owned: [...STARTER_OWNED],
+  upgrades: [],
+  carried: [],
+  car: false,
+  achievements: {},
+  collection: { events: [], wild: [], chars: [] },
+  settings: { ...DEFAULT_SETTINGS },
+  nightsDone: 0,
+  singleNights: 0,
+  mode: 'normal',
+  daily: { date: '', seed: 0, best: 0, done: false },
+  endless: { active: false, night: 0, bp: 90, best: 0 },
+  shopFilter: 'all',
+  hotIdle: 0,
+  uiOpen: null,
 };
 
 /* ================= 渲染器 / 场景 / 相机 ================= */
@@ -158,11 +193,25 @@ const placeRoomPlane = new THREE.Mesh(
 );
 placeRoomPlane.rotation.x = -Math.PI / 2; placeRoomPlane.position.y = .049; placeRoomPlane.visible = false; scene.add(placeRoomPlane);
 
-/* ===== 静态房屋 ===== */
-const house = buildHouse(THREE);
-scene.add(house.group);
-const roomFloorMats = house.roomFloors;
-const roomBorderMats = house.roomBorders;
+/* ===== 静态房屋（支持 H1–H4 动态切换） ===== */
+let house = null;
+let labelsReady = false;
+let roomFloorMats = {};
+let roomBorderMats = {};
+let photo = null;
+let basePhotoTexture = null;
+function rebuildHouseVisual(tier = state.houseTier || 1) {
+  if (house) scene.remove(house.group);
+  house = buildHouse(THREE, tier);
+  scene.add(house.group);
+  roomFloorMats = house.roomFloors;
+  roomBorderMats = house.roomBorders;
+  photo = house.photo;
+  basePhotoTexture = photo.baseTexture;
+  if (photo.extra) photo.extra.visible = false;
+  if (labelsReady) buildRoomChips();
+}
+rebuildHouseVisual(1);
 
 /* ===== 家具网格 ===== */
 const furnitureRoot = new THREE.Group(); furnitureRoot.name = 'furniture-root'; scene.add(furnitureRoot);
@@ -174,13 +223,13 @@ for (const def of FURNITURE) {
   furnitureRoot.add(m);
   furnitureMeshes[def.id] = m;
 }
+// 代步车（购车后显示在车位）
+const carMesh = buildCar(THREE); carMesh.visible = false; scene.add(carMesh);
+
 // 事件道具
 const props = buildEventProps(THREE);
 props.group.visible = true; scene.add(props.group);
 props.cold.visible = false; props.papers.visible = false; props.dim.visible = false;
-const photo = house.photo;
-const basePhotoTexture = photo.baseTexture;
-photo.extra.visible = false;
 
 /* ===== 角色 ===== */
 const actors = {};
@@ -512,10 +561,12 @@ function movePlayerByClick(wx, wz) {
 }
 function resetCameraHome(snap = false) {
   const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  cam.home.tx = 0; cam.home.ty = .42; cam.home.tz = .15;
-  if (aspect < .95) { cam.home.theta = .5; cam.home.phi = .8; cam.home.dist = 25.2; cam.home.tx = .35; cam.home.tz = .05; }
-  else if (aspect < 1.3) { cam.home.theta = .54; cam.home.phi = .72; cam.home.dist = 16.4; }
-  else { cam.home.theta = .58; cam.home.phi = .64; cam.home.dist = 12.8; }
+  const ext = Math.max(0, (FOOTPRINT.x1 - 5.5));
+  const baseDist = aspect < .95 ? 25.2 : aspect < 1.3 ? 16.4 : 12.8;
+  cam.home.tx = ext / 2; cam.home.ty = .42; cam.home.tz = .15;
+  if (aspect < .95) { cam.home.theta = .5; cam.home.phi = .8; cam.home.dist = baseDist * (1 + ext * .075); cam.home.tx = ext / 2 + .2; cam.home.tz = .05; }
+  else if (aspect < 1.3) { cam.home.theta = .54; cam.home.phi = .72; cam.home.dist = baseDist * (1 + ext * .065); }
+  else { cam.home.theta = .58; cam.home.phi = .64; cam.home.dist = baseDist * (1 + ext * .065); }
   if (snap) { cam.curTheta = cam.home.theta; cam.curPhi = cam.home.phi; cam.curDist = cam.home.dist; cam.curTarget.set(cam.home.tx, cam.home.ty, cam.home.tz); }
 }
 
@@ -530,6 +581,39 @@ function syncFurnitureMeshes() {
       mesh.position.set(p.x, 0, p.z);
       mesh.rotation.y = -(p.rot || 0) * Math.PI / 180;
     }
+  }
+}
+function flexUseForTemplate(tplId) {
+  if (tplId === 'zoo') return 'petRoom';
+  if (tplId === 'oldyoung') return 'elderRoom';
+  if (tplId === 'newparents') return 'babyRoom';
+  return 'kids';
+}
+function ensureTierRoomUses(tier, tplId = state.templateId) {
+  if (tier >= 2 && !state.roomUses.flex) state.roomUses.flex = flexUseForTemplate(tplId);
+  if (tier >= 3 && !state.roomUses.study) state.roomUses.study = 'study';
+  if (tier >= 4 && !state.roomUses.guest) state.roomUses.guest = 'guest';
+}
+function applyHouseTier(tier, opts = {}) {
+  const t = Math.max(1, Math.min(4, Number(tier) || 1));
+  state.houseTier = t;
+  setHouseTier(t);
+  ensureTierRoomUses(t);
+  rebuildHouseVisual(t);
+  // 车辆位置：H4 停在客房前车位，否则在阳台外
+  carMesh.visible = !!state.car;
+  if (state.car) carMesh.position.set(t >= 4 ? 10.0 : 6.4, .02, t >= 4 ? 1.45 : 3.72);
+  if (state.phase === 'layout' && state.effects) {
+    state.Mmax = budgetBase(); state.M = state.Mmax;
+  }
+  if (opts.camera !== false) resetCameraHome(!!opts.snap);
+  if ($('room-chips')) buildRoomChips();
+  syncRoomColors();
+  computeDerived();
+  if (state.phase === 'layout') state.S = state.effects.smax;
+  if (opts.commit !== false) {
+    commitAll();
+    if (state.screen === 'game') { updateActorBadges(); renderRoomChipsStatic(); projectLabels(); }
   }
 }
 function syncRoomColors(uses = state.roomUses) {
@@ -563,7 +647,7 @@ function livePreviewUses() {
   return state.roomUses;
 }
 function previewEffects() {
-  return evalLayout(livePreviewLayout(), livePreviewUses());
+  return evaluateLayout(livePreviewLayout(), livePreviewUses(), getContext().mods, metaCtx());
 }
 function freshQueueSeed() { return ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) & 0x7fffffff) || 1; }
 let _ctxCache = null;
@@ -580,8 +664,11 @@ function getContext() {
   }
   return _ctxCache;
 }
+function currentTier() { return HOUSE_TIERS[Math.max(0, Math.min(3, (state.houseTier || 1) - 1))]; }
+function budgetBase() { return (currentTier()?.budget || BASE_BUDGET) + ((state.houseTier || 1) >= 4 ? 10 : 0); }
+function metaCtx() { return { carried: state.carried, upgrades: state.upgrades, car: state.car, houseTier: state.houseTier }; }
 function evalLayout(layout, uses) {
-  return evaluateLayout(layout, uses, getContext().mods);
+  return evaluateLayout(layout, uses, getContext().mods, metaCtx());
 }
 function queueFor(uses, effects) {
   const raw = buildNightQueue(uses, makeRng(state.queueSeed), effects?.night || null, state.roster);
@@ -752,8 +839,8 @@ function updateGhostVisual() {
 }
 function tryMoveGhost(wx, wz, silent = false) {
   const pl = state.placing; if (!pl) return;
-  const nx = clamp(snapCoord(wx), -5.4, 5.4);
-  const nz = clamp(snapCoord(wz), -3.0, 3.0);
+  const nx = clamp(snapCoord(wx), FOOTPRINT.x0 + .1, FOOTPRINT.x1 - .1);
+  const nz = clamp(snapCoord(wz), FOOTPRINT.z0 + .1, FOOTPRINT.z1 - .1);
   if (nx === pl.x && nz === pl.z) return;
   pl.x = nx; pl.z = nz;
   updateGhostValidity();
@@ -845,9 +932,8 @@ function commitAll() {
   // 布局阶段把 S 展示为可睡上限
   if (state.phase === 'layout') {
     state.S = state.effects.smax;
-    state.Mmax = BASE_BUDGET;
-    state.M = BASE_BUDGET;
-    state.Mmax = BASE_BUDGET;
+    state.Mmax = budgetBase();
+    state.M = state.Mmax;
   }
   // 夜班中房间用途不可改；确保演员不在新家具里（若在则就近挪到可行走格）
   for (const a of Object.values(actors)) {
@@ -865,7 +951,9 @@ function commitAll() {
 function openRoomModal(roomId) {
   if (state.phase !== 'layout') return;
   if (state.placing) cancelPlacement(true);
-  const rid = EDITABLE_USES.includes(roomId) ? roomId : 'living';
+  const rmDef = ROOM_BY_ID[roomId];
+  if (!rmDef || rmDef.editable === false) { toast('该房间为固定用途，不可切换'); return; }
+  const rid = roomId;
   state.roomModal = { open: true, room: rid, pendingUse: state.roomUses[rid] };
   $('room-modal').classList.remove('hidden');
   renderRoomModal();
@@ -892,6 +980,7 @@ function applyRoomUseChange() {
 /* ================= 音频 / Toast ================= */
 function sfx(name) {
   try { if (window.AudioDirector && window.AudioDirector.playSfx) window.AudioDirector.playSfx(name); } catch (e) { /* ignore */ }
+  try { if (state.settings?.vibration && (name === 'faceUp' || name === 'absurd' || name === 'match') && navigator.vibrate) navigator.vibrate(name === 'absurd' ? [18, 30, 18] : 14); } catch (e) { /* ignore */ }
 }
 let toastSeq = 0;
 function toast(msg, ms = 2700) {
@@ -1370,7 +1459,7 @@ function exitAssetPreview(auto = false) {
   }
   resetEventPropsVisual();
   state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
-  state.H = 10; state.B = 90; state.M = BASE_BUDGET; state.Mmax = BASE_BUDGET;
+  state.H = 10; state.B = 90; state.Mmax = budgetBase(); state.M = state.Mmax;
   computeDerived();
   state.S = state.effects.smax;
   placeActorsHome(true);
@@ -1396,33 +1485,173 @@ const TUTORIAL_COPY = [
   { title: '明早要用的东西不见了 · 2 步', tip: '多步骤事件要做满 2 步才解决。动作卡上的 ⏱ = 扣睡眠、¥ = 扣预算；指针停在动作卡上，看哪段数值会闪烁。' },
   { title: '离谱：全家福里多了一个人 · 3 步', tip: '离谱事件会让客厅进入高压伪人态并切换配乐；它只是多要 1 个动作，做满 3 步就能搞定。' },
 ];
-function getSavedGame() {
+let activeSlot = 1;
+function slotKey(i) { return SAVE_PREFIX + i; }
+function readSlotRaw(i) {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    const d = JSON.parse(raw);
-    if (!d || d.v !== 1) return null;
+    const raw = localStorage.getItem(slotKey(i)); if (!raw) return null;
+    const d = JSON.parse(raw); if (!d) return null;
     return d;
   } catch (e) { return null; }
+}
+function getSavedGame(slot = activeSlot) {
+  const d = readSlotRaw(slot);
+  if (!d) return null;
+  if (d.v === 1) return { v: 3, layout: d.layout, roomUses: d.roomUses, roster: d.roster, templateId: d.templateId, parentStyle: d.parentStyle, spouseTitle: d.spouseTitle, sleepPlan: d.sleepPlan, nightNo: d.nightNo, stats: d.stats, savedAt: d.savedAt };
+  return d;
+}
+function writeSlotData(slot, data) { localStorage.setItem(slotKey(slot), JSON.stringify({ ...data, v: 3, savedAt: Date.now() })); }
+function initSlots() {
+  activeSlot = Math.max(1, Math.min(SLOT_COUNT, parseInt(localStorage.getItem(ACTIVE_SLOT_KEY) || '1', 10) || 1));
+  // 旧版单存档迁移到槽 1
+  if (!readSlotRaw(1)) {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (d && d.v === 1) writeSlotData(1, { layout: d.layout, roomUses: d.roomUses, roster: d.roster, templateId: d.templateId, parentStyle: d.parentStyle, spouseTitle: d.spouseTitle, sleepPlan: d.sleepPlan, nightNo: d.nightNo || 0, stats: d.stats || freshStats() });
+      }
+    } catch (e) { /* ignore */ }
+  }
+  state.slotId = activeSlot;
+  const sv = getSavedGame(activeSlot); if (sv) applyMetaFromSave(sv);
+}
+function setActiveSlot(i) {
+  activeSlot = Math.max(1, Math.min(SLOT_COUNT, Number(i) || 1));
+  state.slotId = activeSlot;
+  try { localStorage.setItem(ACTIVE_SLOT_KEY, String(activeSlot)); } catch (e) { /* ignore */ }
+}
+function metaSnapshot() {
+  return {
+    money: state.money, houseTier: state.houseTier, owned: [...state.owned], upgrades: [...state.upgrades],
+    carried: [...state.carried], car: !!state.car, achievements: { ...state.achievements },
+    collection: { events: [...state.collection.events], wild: [...state.collection.wild], chars: [...state.collection.chars] },
+    settings: { ...state.settings }, nightsDone: state.nightsDone, singleNights: state.singleNights,
+    mode: state.mode, daily: { ...state.daily }, endless: { ...state.endless },
+  };
+}
+function applyMetaFromSave(s) {
+  state.money = Math.max(0, Number(s.money) || 0);
+  state.houseTier = Math.max(1, Math.min(4, Number(s.houseTier) || 1));
+  state.owned = Array.isArray(s.owned) && s.owned.length ? [...new Set(['parent', ...STARTER_OWNED, ...s.owned])].filter(x => x !== 'parent') : [...STARTER_OWNED];
+  state.upgrades = Array.isArray(s.upgrades) ? [...s.upgrades] : [];
+  state.carried = Array.isArray(s.carried) ? [...s.carried] : [];
+  state.car = !!s.car || state.owned.includes('car');
+  state.achievements = s.achievements && typeof s.achievements === 'object' ? { ...s.achievements } : {};
+  const col = s.collection || {};
+  state.collection = { events: [...new Set(col.events || [])], wild: [...new Set(col.wild || [])], chars: [...new Set(col.chars || [])] };
+  state.settings = { ...DEFAULT_SETTINGS, ...(s.settings || {}) };
+  state.nightsDone = Math.max(0, Number(s.nightsDone) || 0);
+  state.singleNights = Math.max(0, Number(s.singleNights) || 0);
+  state.daily = { date: '', seed: 0, best: 0, done: false, ...(s.daily || {}) };
+  state.endless = { active: false, night: 0, bp: 90, best: 0, ...(s.endless || {}) };
+}
+function mergeMetaOnly() {
+  try {
+    const prev = readSlotRaw(state.slotId) || { v: 3, layout: cloneLayout(DEFAULT_LAYOUT), roomUses: cloneUses(DEFAULT_ROOM_USES), nightNo: 0, stats: freshStats() };
+    writeSlotData(state.slotId, {
+      ...prev,
+      achievements: { ...state.achievements },
+      collection: { events: [...state.collection.events], wild: [...state.collection.wild], chars: [...state.collection.chars] },
+      settings: { ...state.settings }, daily: { ...state.daily }, endless: { ...state.endless },
+      savedAt: Date.now(),
+    });
+  } catch (e) { /* ignore */ }
+}
+function saveProgress(force = false) {
+  try {
+    if (state.assetPreview || state.screen !== 'game') return;
+    if (state.mode !== 'normal') { mergeMetaOnly(); updateHomeContinue(); return; }
+    if (!force && state.phase !== 'layout') { mergeMetaOnly(); return; }
+    writeSlotData(state.slotId, {
+      ...metaSnapshot(),
+      layout: state.layout, roomUses: state.roomUses, roster: state.roster, templateId: state.templateId,
+      parentStyle: state.parentStyle, spouseTitle: state.spouseTitle, sleepPlan: state.sleepPlan,
+      nightNo: state.nightNo, stats: state.stats, structure: state.structure, queueSeed: state.queueSeed,
+    });
+    updateHomeContinue();
+  } catch (e) { /* ignore */ }
+}
+function slotSummary(d) {
+  if (!d) return null;
+  const tpl = TEMPLATE_BY_ID[d.templateId] || FAMILY_TEMPLATES[0];
+  const tier = HOUSE_TIERS[Math.max(0, Math.min(3, (d.houseTier || 1) - 1))];
+  return { night: Math.max(1, (d.nightNo || 0) + 1), tpl, tier, money: d.money || 0, achievements: Object.keys(d.achievements || {}).length, events: (d.collection?.events || []).length, savedAt: d.savedAt || 0, mode: d.mode || 'normal' };
 }
 function updateHomeContinue() {
   const b = $('btn-home-continue'); if (!b) return;
   const s = getSavedGame();
   b.disabled = !s;
   const info = $('home-save-info');
-  if (info) info.textContent = s ? `· 第 ${Math.max(1, (s.nightNo || 0) + 1)} 夜 · ${TEMPLATE_BY_ID[s.templateId]?.icon || '🏠'} ${TEMPLATE_BY_ID[s.templateId]?.name || '家庭'}` : '· 暂无存档';
+  const sum = slotSummary(s);
+  if (info) info.textContent = sum ? `· 槽${activeSlot} 第 ${sum.night} 夜 · ${sum.tpl.icon} ${sum.tpl.name} · 存款 ¥${sum.money}` : '· 暂无存档';
+  const metaDaily = (s && s.daily) || state.daily || {};
+  const metaEndless = (s && s.endless) || state.endless || {};
+  const dailyInfo = $('btn-home-daily'); if (dailyInfo) {
+    const done = metaDaily.date === todayKey() && metaDaily.done;
+    dailyInfo.textContent = done ? `📅 每日挑战（今日已完成 · ${metaDaily.best} 分）` : '📅 每日挑战（固定种子·每日 1 局）';
+  }
+  const endlessInfo = $('btn-home-endless'); if (endlessInfo) endlessInfo.textContent = `♾ 无尽夜班（最高 ${metaEndless.best || 0} 夜）`;
 }
-function saveProgress() {
-  try {
-    if (state.assetPreview || state.phase === 'night' || state.phase === 'settle') return;
-    if (state.screen !== 'game') return;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
-      v: 1, layout: state.layout, roomUses: state.roomUses, roster: state.roster, templateId: state.templateId,
-      parentStyle: state.parentStyle, spouseTitle: state.spouseTitle, sleepPlan: state.sleepPlan,
-      nightNo: state.nightNo, stats: state.stats, savedAt: Date.now(),
-    }));
-    updateHomeContinue();
-  } catch (e) { /* ignore */ }
+function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) || 1; }
+function applySettingsToRuntime() {
+  const st = state.settings || DEFAULT_SETTINGS;
+  state.uncanny = st.uncanny === 'soft' ? 'soft' : 'standard';
+  document.body.classList.toggle('soft', state.uncanny === 'soft');
+  state.wasd = st.wasd !== false;
+  const q = st.quality || 'high';
+  try { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'low' ? .85 : q === 'medium' ? 1.3 : 1.75)); } catch (e) { /* ignore */ }
+  try { window.AudioDirector?.setVolume?.((Number(st.volume) || 0) / 100); } catch (e) { /* ignore */ }
+  if (typeof st.muted === 'boolean') { try { window.AudioDirector?.setMuted?.(st.muted); } catch (e) { /* ignore */ } }
+  updateMuteBtn();
+}
+function collectRosterChars() {
+  const set = new Set(state.collection.chars || []);
+  for (const c of CHARACTERS) {
+    if (c.member === 'parent' || state.roster.includes(c.member)) set.add(c.cid);
+    if (c.member === 'fish' && state.owned.includes('fishTank')) set.add(c.cid);
+  }
+  state.collection.chars = [...set];
+}
+function unlockAchievement(id) {
+  if (!ACHIEVEMENTS.some(a => a.id === id) || state.achievements[id]) return false;
+  state.achievements[id] = Date.now();
+  const a = ACHIEVEMENTS.find(x => x.id === id);
+  toast(`🏅 成就解锁：${a.icon} ${a.name}（+${a.points} 点）`, 3400);
+  sfx('faceUp');
+  return true;
+}
+function checkAchievements(opts = {}) {
+  const col = state.collection;
+  const owned = new Set(state.owned);
+  if (state.nightsDone >= 1) unlockAchievement('first_morning');
+  if (opts.grade === 'S') unlockAchievement('first_s');
+  if (opts.noTimeout) unlockAchievement('no_timeout');
+  if (col.wild.length >= 12) unlockAchievement('wild_12');
+  if ((state.hotIdle || 0) >= 10) unlockAchievement('not_human');
+  if (state.houseTier >= 2) unlockAchievement('new_home');
+  if (state.houseTier >= 3) unlockAchievement('study_home');
+  if (state.houseTier >= 4) unlockAchievement('eight_rooms');
+  if (state.singleNights >= 30) unlockAchievement('single_30');
+  if (state.nightsDone >= 20) unlockAchievement('twenty_nights');
+  if (col.events.length >= 100) unlockAchievement('event_100');
+  if (FURNITURE.every(f => owned.has(f.id))) unlockAchievement('furniture_44');
+  const all58 = FURNITURE.every(f => owned.has(f.id)) && FUNCTION_ITEMS.every(i => owned.has(i.id)) && HOME_UPGRADES.every(i => owned.has(i.id)) && state.car && state.houseTier >= 4;
+  if (all58) unlockAchievement('all_58');
+  if (state.car) unlockAchievement('bought_car');
+  if (col.chars.length >= 13) unlockAchievement('char_13');
+  if (state.daily.done && state.daily.date === todayKey()) unlockAchievement('daily_first');
+  if ((state.endless.best || 0) >= 5) unlockAchievement('endless_5');
+  if ((state.endless.best || 0) >= 10) unlockAchievement('endless_10');
+  if (state.owned.length > STARTER_OWNED.length) unlockAchievement('first_purchase');
+  if (HOME_UPGRADES.every(i => state.upgrades.includes(i.id))) unlockAchievement('all_home');
+}
+function closeAllMetaModals() {
+  ['slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'settings-modal', 'share-modal', 'mode-modal'].forEach(id => $(id)?.classList.add('hidden'));
 }
 function showScreen(name) {
   state.screen = name;
@@ -1439,12 +1668,12 @@ function applySpouseTitle(title) {
 }
 function resetGameState() {
   if (state.placing) { state.layout = cloneLayout(state.placing.originLayout); state.placing = null; disposeGhost(); }
-  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'layout-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
+  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'layout-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble', 'slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'settings-modal', 'share-modal', 'mode-modal'].forEach(id => $(id)?.classList.add('hidden'));
   state.phase = 'layout';
   state.layout = cloneLayout(DEFAULT_LAYOUT);
   state.roomUses = cloneUses(DEFAULT_ROOM_USES);
   state.useChangeLeft = 1; state.undoStack = [];
-  state.H = 10; state.B = 90; state.M = BASE_BUDGET; state.Mmax = BASE_BUDGET; state.S = 0;
+  state.H = 10; state.B = 90; state.Mmax = budgetBase(); state.M = state.Mmax; state.S = 0;
   state.roster = ['parent', 'child', 'elder', 'dog'];
   state.templateId = 'default';
   state.parentStyle = 'lord';
@@ -1460,6 +1689,7 @@ function resetGameState() {
   state.roomModal = { open: false, room: 'living', pendingUse: 'living' };
   state.dockFilter = 'all'; state.dockOpen = false;
   state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
+  state.structure = 'couple'; state.mode = 'normal'; state.hotIdle = 0;
   document.body.classList.remove('panel-open', 'dock-open');
   ['action-panel', 'event-card', 'event-bubble', 'settle-modal'].forEach(id => $(id)?.classList.add('hidden'));
   $('preview-banner')?.classList.add('hidden');
@@ -1467,34 +1697,80 @@ function resetGameState() {
   computeDerived();
   state.S = state.effects.smax;
 }
-function beginNewGame(draft, beginTutorial) {
+function applyQaBootstrap() {
+  if (!QA_MODE) return;
+  if (QA_PARAMS.has('money')) state.money = Math.max(0, Number(QA_PARAMS.get('money')) || 0);
+  if (QA_PARAMS.get('all') === '1') {
+    state.money = Math.max(state.money, 200000);
+    state.owned = [...new Set([...STARTER_OWNED, ...FURNITURE.map(f => f.id), ...FUNCTION_ITEMS.map(i => i.id), ...HOME_UPGRADES.map(i => i.id), ...BIG_ITEMS.map(i => i.id)])];
+    state.upgrades = HOME_UPGRADES.map(i => i.id);
+    state.carried = FUNCTION_ITEMS.slice(0, 2).map(i => i.id);
+  }
+}
+function resetMetaForNewSlot() {
+  state.money = 0; state.houseTier = 1; state.owned = [...STARTER_OWNED]; state.upgrades = []; state.carried = []; state.car = false;
+  state.achievements = {}; state.collection = { events: [], wild: [], chars: [] };
+  state.nightsDone = 0; state.singleNights = 0;
+  state.daily = { date: '', seed: 0, best: 0, done: false };
+  state.endless = { active: false, night: 0, bp: 90, best: 0 };
+  state.settings = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
+  state.hotIdle = 0;
+}
+function beginNewGame(draft, beginTutorial, opts = {}) {
   if (!draft) return;
+  if (opts.slotId) setActiveSlot(opts.slotId);
   if (state.placing) cancelPlacement(true);
-  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu();
+  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu(); closeAllMetaModals();
   state.setup = null;
   showScreen('game');
   resetGameState();
+  if (!opts.keepMeta) resetMetaForNewSlot();
+  if (state.mode !== 'daily') applyQaBootstrap();
+  // 每日挑战固定 H1、固定卡组前不继承家产（但保留成就 / 图鉴 / 设置）
+  if (opts.mode === 'daily') { state.houseTier = 1; state.owned = [...STARTER_OWNED]; state.upgrades = []; state.carried = []; state.car = false; }
+  state.mode = opts.mode || 'normal';
+  state.structure = draft.structure === 'single' ? 'single' : 'couple';
+  setHouseTier(state.houseTier || 1);
+  rebuildHouseVisual(state.houseTier || 1);
+  carMesh.visible = !!state.car;
   state.parentStyle = draft.identity === 'lady' ? 'lady' : 'lord';
   rebuildParentForStyle(state.parentStyle);
   applySpouseTitle(draft.structure === 'couple' ? (draft.spouse || '伴侣') : '伴侣');
-  const tplId = TEMPLATE_BY_ID[draft.templateId] ? draft.templateId : 'default';
+  const tplId = TEMPLATE_BY_ID[opts.templateId || draft.templateId] ? (opts.templateId || draft.templateId) : 'default';
   applyFamilyTemplate(tplId, { silent: true });
+  ensureTierRoomUses(state.houseTier || 1, tplId);
+  syncRoomColors();
   state.stats = freshStats(); state.useChangeLeft = 1; state.undoStack = [];
   state.H = 10; state.B = 90; state.nightNo = 0;
   computeDerived();
-  state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET; state.S = state.effects.smax;
+  state.Mmax = budgetBase(); state.M = state.Mmax; state.S = state.effects.smax;
   state.phase = 'layout';
+  if (opts.mode === 'daily') {
+    const date = opts.date || todayKey();
+    const seed = hashStr('zhapi-daily-' + date);
+    state.queueSeed = seed;
+    const prevDaily = state.daily && state.daily.date === date ? state.daily : { ...state.daily, best: 0, done: false, grade: '', score: 0 };
+    state.daily = { ...prevDaily, date, seed, done: false, templateId: tplId, attempts: (prevDaily.attempts || 0) + 1 };
+    state.stats.daily = true;
+  }
+  if (opts.mode === 'endless') {
+    state.queueSeed = state.queueSeed || freshQueueSeed();
+    state.endless = { ...state.endless, active: true, night: 0, bp: 90, best: state.endless.best || 0, failed: false };
+  }
   resetEventPropsVisual();
   placeActorsHome(true);
   resetCameraHome(true);
   state.hot = false; state.hotTarget = 0; state.hotSmooth = 0;
+  applySettingsToRuntime();
   computeHotAndAudio(); syncAudioScene();
+  collectRosterChars(); checkAchievements();
   commitAll(); updateActorBadges(); renderRoomChipsStatic(); renderAllBuildUI(); projectLabels(); updateEventCard(); updateHUD();
-  if (beginTutorial) startTutorialNight();
+  if (beginTutorial && state.mode === 'normal') startTutorialNight();
   else {
     saveProgress();
     const tpl = TEMPLATE_BY_ID[tplId];
-    toast(`🏠 已就位：${tpl.icon} ${tpl.name} · 点击「🌙 开始夜班」值班`, 3200);
+    const modeTxt = state.mode === 'daily' ? '📅 每日挑战' : state.mode === 'endless' ? '♾ 无尽夜班' : '🏠 已就位';
+    toast(`${modeTxt}：${tpl.icon} ${tpl.name} · 点击「🌙 开始夜班」`, 3200);
     sfx('match');
   }
 }
@@ -1534,14 +1810,14 @@ function goHomeFromGame() {
     $('action-panel')?.classList.add('hidden'); $('event-card')?.classList.add('hidden'); $('event-bubble')?.classList.add('hidden');
     state.tutorial = null; state.pendingTutorial = false;
     resetEventPropsVisual(); state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
-    state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
+    state.H = 10; state.B = 90; state.Mmax = budgetBase(); state.M = state.Mmax;
     computeDerived(); state.S = state.effects.smax;
     placeActorsHome(true); computeHotAndAudio(); commitAll(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard();
   } else if (state.phase === 'settle') {
     $('settle-modal')?.classList.add('hidden');
     state.phase = 'layout'; state.settle = null; state.night = null; state.active = null;
     state.tutorial = null; hideTutorialCard?.();
-    state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
+    state.H = 10; state.B = 90; state.Mmax = budgetBase(); state.M = state.Mmax;
     computeDerived(); state.S = state.effects.smax;
     placeActorsHome(true); computeHotAndAudio(); commitAll(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard();
   }
@@ -1553,39 +1829,54 @@ function goHomeFromGame() {
   sfx('click');
 }
 function hideTutorialCard() { $('tutorial-card')?.classList.add('hidden'); }
-function continueFromSave() {
-  const s = getSavedGame();
-  if (!s) { toast('暂无存档，先开始新游戏吧'); return; }
+function continueFromSave(slot = activeSlot) {
+  const s = getSavedGame(slot);
+  if (!s) { toast('该存档槽为空，先开始新游戏吧'); return; }
+  setActiveSlot(slot);
   if (state.placing) cancelPlacement(true);
   state.setup = null;
   showScreen('game');
-  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu(); hideTip();
+  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu(); hideTip(); closeAllMetaModals();
   $('settle-modal')?.classList.add('hidden');
-  state.phase = 'layout'; state.layout = { ...cloneLayout(DEFAULT_LAYOUT), ...(s.layout || {}) };
+  applyMetaFromSave(s);
+  applyQaBootstrap();
+  state.phase = 'layout';
+  state.layout = { ...cloneLayout(DEFAULT_LAYOUT), ...(s.layout || {}) };
   state.roomUses = { ...cloneUses(DEFAULT_ROOM_USES), ...(s.roomUses || {}) };
+  state.templateId = TEMPLATE_BY_ID[s.templateId] ? s.templateId : 'default';
+  state.structure = s.structure === 'single' ? 'single' : (TEMPLATE_BY_ID[state.templateId]?.members.includes('partner') ? 'couple' : 'single');
+  state.houseTier = Math.max(1, Math.min(4, Number(s.houseTier) || 1));
+  setHouseTier(state.houseTier);
+  ensureTierRoomUses(state.houseTier, state.templateId);
+  rebuildHouseVisual(state.houseTier);
+  syncRoomColors();
   state.roster = (Array.isArray(s.roster) ? s.roster : ['parent', 'child', 'elder', 'dog']).filter(id => !!actors[id]);
   if (!state.roster.includes('parent')) state.roster.unshift('parent');
-  state.templateId = TEMPLATE_BY_ID[s.templateId] ? s.templateId : 'default';
   state.parentStyle = s.parentStyle === 'lady' ? 'lady' : 'lord';
   rebuildParentForStyle(state.parentStyle);
   applySpouseTitle(s.spouseTitle || '伴侣');
   state.sleepPlan = s.sleepPlan && typeof s.sleepPlan === 'object' ? { ...s.sleepPlan } : buildAutoSleepPlan();
   state.nightNo = Math.max(0, Number(s.nightNo) || 0);
   state.stats = { ...freshStats(), ...(s.stats || {}) };
+  state.queueSeed = Number(s.queueSeed) || freshQueueSeed();
+  state.mode = 'normal';
   state.showcaseAll = false; state.assetPreview = null; state.pendingPreviewEvent = null; state.previewSnapshot = null;
   state.tutorial = null; state.pendingTutorial = false; state.tutorialPrevNightNo = 0;
   state.settle = null; state.night = null; state.active = null; state.panelOpen = false; state.keys = {};
   state.undoStack = []; state.useChangeLeft = 1;
   state.members = freshMembers(0);
   state.H = 10; state.B = 90;
+  if (state.car) { carMesh.visible = true; carMesh.position.set(state.houseTier >= 4 ? 10.0 : 6.4, .02, state.houseTier >= 4 ? 1.45 : 3.72); } else carMesh.visible = false;
+  applySettingsToRuntime();
   computeDerived();
-  state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET; state.S = state.effects.smax;
+  state.Mmax = budgetBase(); state.M = state.Mmax; state.S = state.effects.smax;
   placeActorsHome(true); resetEventPropsVisual(); resetCameraHome(true);
   state.hot = false; state.hotTarget = 0; state.hotSmooth = 0; state.threatReason = '';
+  collectRosterChars();
   computeHotAndAudio(); syncAudioScene();
   commitAll(); updateActorBadges(); renderRoomChipsStatic(); renderAllBuildUI(); projectLabels(); updateEventCard(); updateHUD();
   const tpl = TEMPLATE_BY_ID[state.templateId];
-  toast(`▶ 已继续值班：第 ${state.nightNo + 1} 夜 · ${tpl.icon} ${tpl.name}`, 3000);
+  toast(`▶ 槽${slot} 继续值班：第 ${state.nightNo + 1} 夜 · ${currentTier().icon} ${currentTier().name} · ${tpl.icon} ${tpl.name}`, 3000);
   sfx('select');
 }
 function resetSaveFromHome() {
@@ -1599,12 +1890,14 @@ function resetSaveFromHome() {
     return;
   }
   if (btn) { btn.dataset.armed = ''; btn.textContent = '🗑 重置存档'; }
-  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
+  try { localStorage.removeItem(slotKey(activeSlot)); } catch (e) { /* ignore */ }
+  resetMetaForNewSlot();
   resetGameState();
+  setHouseTier(1); rebuildHouseVisual(1); carMesh.visible = false;
   placeActorsHome(true); resetCameraHome(true); computeHotAndAudio();
   showScreen('home');
   updateHomeContinue();
-  toast('🗑 存档已重置', 2000);
+  toast(`🗑 存档槽 ${activeSlot} 已重置`, 2000);
   sfx('click');
 }
 /* ---- 开局向导 ---- */
@@ -1671,7 +1964,8 @@ function renderSetup() {
         <div class="sc-row"><span>家庭结构</span><span>${s.structure === 'couple' ? '有伴侣 · ' + s.spouse : '单身家长'}</span></div>
         <div class="sc-row"><span>家庭模板</span><span>${t.icon} ${t.name}</span></div>
         <div class="sc-row"><span>家庭成员</span><span>${memNames}</span></div>
-        <div class="sc-row"><span>初始场景</span><span>H1 一居 · 5 室样板间 · 默认摆好 12 / 24 件家具</span></div>
+        <div class="sc-row"><span>存档槽位</span><span>💾 存档槽 ${activeSlot} / 4（独立保存家庭、布局、存款与图鉴）</span></div>
+        <div class="sc-row"><span>初始场景</span><span>H1 一居 · 5 室样板间 · 默认摆好 12 / 24 件家具（可在商店升级到 6 / 7 / 8 格）</span></div>
         <div class="sc-row"><span>初始资源</span><span>和谐 +10 · 血压 90/150 · 预算 ¥${BASE_BUDGET} · 睡眠上限按布局计算</span></div>
         <div class="sc-row"><span>新手教学</span><span>3 件事脚本事件 · 不计时 · 不会超时</span></div>
       </div>
@@ -1773,7 +2067,7 @@ function updateHUD() {
   const sb = $('stat-b');
   sb.classList.toggle('warn', B >= 110 && B < 130);
   sb.classList.toggle('dead', B >= 130);
-  const Mmax = state.Mmax || BASE_BUDGET;
+  const Mmax = state.Mmax || budgetBase();
   const Mv = layoutPhase ? Mmax : Math.max(0, Math.round(state.M));
   $('val-m').textContent = Mv;
   $('den-m').textContent = `/${Mmax}`;
@@ -1822,7 +2116,21 @@ function updateHUD() {
   $('btn-undo').title = `撤销（${state.undoStack.length}/20）`;
   $('btn-soft').textContent = `伪人强度：${state.uncanny === 'standard' ? '标准' : '柔和'}`;
   const bWasd = $('btn-wasd'); if (bWasd) bWasd.textContent = `⌨️ 键盘移动（WASD/方向键）：${state.wasd ? '开' : '关'}`;
-  $('top-title').textContent = state.phase === 'layout' ? 'H1 一居' : state.phase === 'night' ? `第 ${state.nightNo} 夜` : '天亮结算';
+  const tier = currentTier();
+  const modeTag = state.mode === 'daily' ? ' · 📅每日' : state.mode === 'endless' ? ` · ♾无尽${state.endless.night || 0}` : '';
+  $('top-title').textContent = (state.phase === 'layout' ? `${tier.id} ${tier.name}` : state.phase === 'night' ? `第 ${state.nightNo} 夜` : '天亮结算') + modeTag;
+  const mc = $('chip-money');
+  if (mc) {
+    mc.textContent = `💰 ¥${state.money}`;
+    mc.dataset.tip = `<b>家庭账户：¥${state.money}</b><br>每夜工资入账后可在家商店购买 58 件道具 / 家装 / 家具 / 户型 / 代步车。`;
+  }
+  const bag = $('chip-bag');
+  if (bag) {
+    const cap = tier.carry;
+    bag.classList.toggle('hidden', !state.carried.length);
+    bag.textContent = `🎒 携带 ${state.carried.length}/${cap}`;
+    bag.dataset.tip = `<b>随身携带（${state.carried.length}/${cap}）</b><br>${state.carried.map(id => { const it = FUNCTION_ITEMS.find(x => x.id === id); return it ? it.icon + it.name + '：' + it.effectText : id; }).join('<br>') || '点击顶层「🛒 商店」或在⋯菜单购买功能道具并携带'}`;
+  }
   document.body.dataset.phase = state.phase === 'night' ? 'night' : state.phase === 'settle' ? 'settle' : 'layout';
   document.body.dataset.hot = state.hot ? 'true' : 'false';
   const fab = $('fab-badge'); if (fab) fab.textContent = stock;
@@ -1832,11 +2140,13 @@ function updateHUD() {
 }
 
 /* ================= 布置面板 UI ================= */
+function ownedFurniture() { return FURNITURE.filter(f => state.owned.includes(f.id)); }
 function countFit(filter) {
-  if (filter === 'all') return FURNITURE.length;
+  const owned = ownedFurniture();
+  if (filter === 'all') return owned.length;
   const placingId = state.placing ? state.placing.itemId : null;
-  if (filter === 'inventory') return FURNITURE.filter(f => !state.layout[f.id].placed && f.id !== placingId).length;
-  return FURNITURE.filter(f => f.fit.includes(filter)).length;
+  if (filter === 'inventory') return owned.filter(f => !state.layout[f.id].placed && f.id !== placingId).length;
+  return owned.filter(f => f.fit.includes(filter) || f.fit.includes(baseUse(filter))).length;
 }
 function renderDockTabs() {
   const tabs = $('dock-tabs').querySelectorAll('.tab');
@@ -1852,10 +2162,10 @@ function renderItemList() {
   const list = $('item-list'); if (!list) return;
   const f = state.dockFilter;
   const placingId = state.placing ? state.placing.itemId : null;
-  const defs = FURNITURE.filter((def) => {
+  const defs = ownedFurniture().filter((def) => {
     if (f === 'all') return true;
     if (f === 'inventory') return !state.layout[def.id].placed && def.id !== placingId;
-    return def.fit.includes(f);
+    return def.fit.includes(f) || def.fit.includes(baseUse(f));
   });
   const eff = state.effects || evalLayout(state.layout, state.roomUses);
   list.innerHTML = defs.map((def) => {
@@ -1967,7 +2277,7 @@ function renderRoomModal() {
   const ae = state.effects || evalLayout(state.layout, state.roomUses);
   // 左侧房间列表
   $('room-list').innerHTML = ROOMS.map((room) => {
-    const isEd = EDITABLE_USES.includes(room.id);
+    const isEd = room.editable !== false;
     const cur = USES[state.roomUses[room.id]];
     const pending = room.id === rm.room ? USES[rm.pendingUse] : cur;
     const activeCnt = FURNITURE.filter(f => { const p = state.layout[f.id]; return p.placed && p.x >= room.x0 && p.x <= room.x1 && p.z >= room.z0 && p.z <= room.z1 && ae.items[f.id].active; }).length;
@@ -1979,7 +2289,8 @@ function renderRoomModal() {
   }).join('');
   // 右侧详情
   const room = ROOM_BY_ID[rm.room];
-  const useOpts = EDITABLE_USES.map((uid) => {
+  const allowedUses = room.allowedUses || EDITABLE_USES;
+  const useOpts = allowedUses.map((uid) => {
     const u = USES[uid];
     const isCur = state.roomUses[rm.room] === uid;
     const isPend = rm.pendingUse === uid;
@@ -2035,6 +2346,9 @@ const ROOM_ANCHORS = {
   kitchen: { x: 4.55, y: 1.78, z: -2.82 },
   living: { x: -1.55, y: 1.22, z: 0.05 },
   balcony: { x: 4.2, y: 1.0, z: 0.75 },
+  flex: { x: 6.3, y: 1.18, z: 0.25 },
+  study: { x: 7.05, y: 1.66, z: -2.85 },
+  guest: { x: 9.95, y: 1.66, z: -2.85 },
 };
 const roomChipEls = {};
 const actorBadges = {};
@@ -2044,9 +2358,10 @@ function projectToScreen(x, y, z) {
   const w = window.innerWidth, h = window.innerHeight;
   return { x: (_v.x * .5 + .5) * w, y: (-_v.y * .5 + .5) * h, visible: _v.z < 1 && _v.z > -1 };
 }
-function initWorldLabels() {
-  const rc = $('room-chips');
+function buildRoomChips() {
+  const rc = $('room-chips'); if (!rc) return;
   rc.innerHTML = '';
+  for (const k of Object.keys(roomChipEls)) delete roomChipEls[k];
   for (const room of ROOMS) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'room-chip'; b.dataset.room = room.id;
@@ -2054,6 +2369,10 @@ function initWorldLabels() {
     rc.appendChild(b);
     roomChipEls[room.id] = b;
   }
+}
+function initWorldLabels() {
+  buildRoomChips();
+  labelsReady = true;
   $('event-bubble').addEventListener('click', (e) => { e.stopPropagation(); goToEvent(); });
 }
 function renderRoomChipsStatic() {
@@ -2111,7 +2430,7 @@ function openHelp() {
   const q = queueFor(state.roomUses, eff);
   const ctx = getContext();
   const ctxTxt = [...ctx.seasons.map(s => `${s.icon}${s.name}（${s.effectText}）`), ...ctx.affixes.map(a => `${a.icon}${a.name}（${a.effectText}）`)].join('；') || '平常夜（无时令 / 词缀）';
-  const initM = BASE_BUDGET + (ctx.mods.initial?.M || 0);
+  const initM = budgetBase() + (ctx.mods.initial?.M || 0);
   const tpl = TEMPLATE_BY_ID[state.templateId] || FAMILY_TEMPLATES[0];
   const famTxt = state.roster.map((id) => MEMBER_SHORT[id] || id).join('、');
   $('help-live').innerHTML = `<b>实时状态</b>：阶段 ${state.phase === 'layout' ? '布置' : state.phase === 'night' ? '夜班' : '结算'} · 家庭 ${tpl.icon}${tpl.name}（${famTxt}）· 玩家造型 ${state.parentStyle === 'lady' ? '当家主母' : '一家主君'} · 生效家具 ${active}/${FURNITURE.length} · 库存 ${stock} · 睡眠上限 ${eff.smax}min · 初始预算 ¥${initM}<br>
@@ -2202,7 +2521,7 @@ function toggleWasd() {
   sfx('click');
 }
 function anyOverlayOpen() {
-  return ['help-modal', 'sleep-modal', 'room-modal', 'settle-modal', 'more-menu', 'family-modal', 'qa-modal', 'layout-modal'].some((id) => {
+  return ['help-modal', 'sleep-modal', 'room-modal', 'settle-modal', 'more-menu', 'family-modal', 'qa-modal', 'layout-modal', 'slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'settings-modal', 'share-modal'].some((id) => {
     const el = $(id); return el && !el.classList.contains('hidden');
   });
 }
@@ -2325,8 +2644,10 @@ function startNight() {
   const sleepInfo = computeSleepInfo();
   state.members = freshMembers(init.E, sleepInfo);
   state.H = 10 + init.H;
-  state.B = clamp(90 + init.B, 80, 145);
-  state.Mmax = Math.max(20, BASE_BUDGET + init.M);
+  let startB = 90 + init.B;
+  if (state.mode === 'endless' && state.endless.night > 0) startB = (Number(state.endless.bp) || 90) + init.B;
+  state.B = clamp(startB, 80, 149);
+  state.Mmax = Math.max(20, budgetBase() + init.M);
   state.M = state.Mmax;
   state.S = Math.max(0, state.effects.smax + init.S);
   state.roomModal.open = false;
@@ -2358,7 +2679,15 @@ function startNight() {
     state.tutorial = null;
     hideTutorialCard();
   }
-  state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt, finishAt: null, ctx };
+  // 无尽模式：每 5 夜一次大事件夜（额外保底 1 件离谱事件）
+  if (state.mode === 'endless' && state.nightNo % 5 === 0) {
+    const wilds = Object.values(EVENTS).filter(d => d.wild);
+    const def = wilds[(state.nightNo / 5 - 1) % wilds.length];
+    const roomId = EDITABLE_ROOM_IDS.find(r => baseUse(state.roomUses[r]) === baseUse(def.use)) || 'living';
+    q.push({ eventId: def.id, def, roomId, roomUse: state.roomUses[roomId], info: effectiveEventInfo(def, state.roomUses[roomId], state.effects), bigNight: true });
+  }
+  state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt, finishAt: null, ctx, mode: state.mode };
+  state.hotIdle = 0;
   state.hot = false; state.hotTarget = 0; state.threatReason = '';
   hideEventProps(); resetEventPropsVisual();
   resetCameraHome();
@@ -2510,6 +2839,13 @@ function doAction(actionId) {
     sfx('absurd'); return;
   }
   applyDelta(out.dH, out.dB, -out.sleep, -out.budget, out.dE, ev.def.member);
+  if (state.B >= 150) {
+    state.bloodCrash = true;
+    toast('🚨 血压 150 爆炸！住院半个月——立即结束本夜', 3400);
+    finishEvent(ev, 'timeout');
+    if (state.phase === 'night' && state.night) endNight();
+    return;
+  }
   parentActor.gesture = .65;
   state.stats.interactions++;
   blinkStat('val-h');
@@ -2561,6 +2897,10 @@ function finishEvent(ev, mode) {
     rb = resolutionBonusFor(ev.def.member);
     applyDelta(rb.h, 0, 0, 0, rb.e, ev.def.member);
   }
+  if (!state.collection.events.includes(ev.def.id)) state.collection.events.push(ev.def.id);
+  if (ev.def.wild && !state.collection.wild.includes(ev.def.id)) state.collection.wild.push(ev.def.id);
+  collectRosterChars();
+  checkAchievements();
   night.records.push({
     uid: ev.uid, eventId: ev.def.id, title: ev.def.title, icon: ev.def.icon, roomId: ev.roomId, roomUse: ev.roomUse,
     baseLv: ev.def.baseLv, effLv: ev.info.lv, steps: ev.info.steps, stepIdx: ev.stepIdx, mode, timeoutCount: ev.timeoutCount,
@@ -2663,13 +3003,16 @@ function renderSettle() {
   const stockCount = items.filter(i => !i.placed).length;
   const wrongItems = FURNITURE.filter(def => { const i = eff.items[def.id]; return i.placed && !i.active; });
   const ctxLabel = s.ctx ? [...s.ctx.seasons.map(x => `${x.icon}${x.name}`), ...s.ctx.affixes.map(x => `${x.icon}${x.name}`)].join(' · ') : '';
-  $('settle-title').textContent = s.tutorialDone
-    ? `🎓 新手教学完成 · 天亮结算（${s.records.length}/${s.queue.length} 件全部解决）`
-    : `🌅 第 ${s.nightNo} 夜 · 天亮结算（${s.records.length}/${s.queue.length} 件事件已处理）`;
+  if (s.collapsed) $('settle-title').textContent = `🚨 血压 150 爆炸！住院半个月 · ${s.mode === 'endless' ? '无尽结束 · ' : ''}第 ${s.nightNo} 夜`;
+  else if (s.tutorialDone) $('settle-title').textContent = `🎓 新手教学完成 · 天亮结算（${s.records.length}/${s.queue.length} 件全部解决）`;
+  else if (s.mode === 'daily') $('settle-title').textContent = `📅 每日挑战完成 · ${sc.grade} 档 · ${sc.total} 分（${s.records.length}/${s.queue.length} 件）`;
+  else if (s.mode === 'endless') $('settle-title').textContent = s.endlessFailed ? `♾ 无尽夜班结束 · 撑过 ${s.endlessNight} 夜` : `♾ 无尽第 ${s.endlessNight} 夜 · 天亮结算（${s.records.length}/${s.queue.length} 件）`;
+  else $('settle-title').textContent = `🌅 第 ${s.nightNo} 夜 · 天亮结算（${s.records.length}/${s.queue.length} 件事件已处理）`;
   const payMultTxt = sc.payMult ? ` · 时令/词缀工资 ×${sc.payMult}（${(sc.payMultSource || []).join('/')}，原 ¥${sc.payBeforeMult}）` : '';
-  $('settle-summary').innerHTML = `🏠 家庭难度脸：<b>${overallKey.toUpperCase()}</b> · 总分 <b>${sc.total}</b> · 评级 <b>${sc.grade}</b> · 预计工资 <b>¥${sc.pay}</b>（基础 ¥${sc.basePay} × 睡眠系数 ${sc.sleepCoef}${payMultTxt}）\n` +
+  $('settle-summary').innerHTML = `🏠 家庭难度脸：<b>${overallKey.toUpperCase()}</b> · 总分 <b>${sc.total}</b> · 评级 <b>${sc.grade}</b> · ${s.collapsed ? '⚠ 血压爆炸 · 本夜工资 ¥0' : `预计工资 <b>¥${sc.pay}</b>（基础 ¥${sc.basePay} × 睡眠系数 ${sc.sleepCoef}${payMultTxt}${sc.incomeText ? ` × ${sc.incomeText}` : ''}）`}\n` +
     `📅 本夜时令 / 词缀：<b>${ctxLabel || '平常夜'}</b>${s.ctx && (s.ctx.seasons.length || s.ctx.affixes.length) ? `（${[...s.ctx.seasons, ...s.ctx.affixes].map(x => `${x.name}：${x.effectText}`).join('；')}）` : ''}\n` +
     `☀️ 天亮了，该去上班了。昨夜 ${s.queue.length} 件事件：${s.records.map(r => `${r.icon}${r.title} ${MODE_LABEL[r.mode] || r.mode}`).join('；')}\n` +
+    `💰 家庭账户余额：<b>¥${s.money ?? state.money}</b>（工资已入账） ｜ ${s.mode === 'daily' ? '每日挑战不累计家庭账户，仅记录最佳分数' : '可到商店购买道具 / 家装 / 家具 / 户型 / 代步车'}\n` +
     `📊 权重：和谐 40% · 睡眠 30% · 血压 20% · 预算 10% ｜ 操作：布局改动 ${s.stats.layoutEdits} 次（开夜前 ${s.stats.layoutEditsBeforeStart} / 开夜后 ${s.stats.layoutEditsAfterStart}）· 改用途 ${s.stats.useChanges} 次 · 撤销 ${s.stats.undoUsed} 次 · 前往事件 ${s.stats.pickups} 次 · 处置 ${s.stats.interactions} 次`;
   const cards = [
     { t: '和谐 H', v: signed(state.H), sub: `得分 ${Math.round(sc.hScore)} · 权重 40%`, cls: '' },
@@ -2708,11 +3051,17 @@ function renderSettle() {
     return `<div class="srow"><span>${r.icon} ${r.title}${modTxt}</span><span>基础 Lv${r.baseLv} → <span class="${diffCls}">Lv${r.effLv}</span> · ${r.steps}步 · ${MODE_LABEL[r.mode] || r.mode}${r.timeoutCount ? `（超时×${r.timeoutCount}）` : ''}${rb}</span></div>`;
   }).join('');
   $('settle-events').innerHTML = evRows || '<div class="muted">本夜没有记录</div>';
+  const bR = $('btn-redecorate');
+  if (bR) bR.textContent = (s.mode === 'daily' || (s.mode === 'endless' && s.endlessFailed)) ? '🏠 返回首页' : s.mode === 'endless' ? '🌙 继续下一夜（无尽）' : '↩ 回到布置（保留布局）';
+  const shareInfo = $('settle-share-info');
+  if (shareInfo) shareInfo.textContent = `存档槽 ${state.slotId} · 家庭账户 ¥${s.money ?? state.money} · 成就 ${Object.keys(state.achievements).length}/20 · 图鉴 ${state.collection.events.length}/100`;
 }
 function endNight() {
   if (state.phase !== 'night' || !state.night) return;
   const night = state.night;
   const wasTutorial = !!state.tutorial;
+  const wasDaily = state.mode === 'daily';
+  const wasEndless = state.mode === 'endless';
   state.phase = 'settle';
   state.panelOpen = false; state.active = null; state.keys = {};
   document.body.classList.remove('panel-open');
@@ -2732,6 +3081,19 @@ function endNight() {
     score.payMultSource = nightMods.payMultSource || [];
     score.pay = Math.round(score.pay * nightMods.payMult / 10) * 10;
   }
+  // 户型收益倍率 + 代步车收益 ×1.05
+  const tier = currentTier();
+  const houseMult = parseFloat(String(tier.income).replace('×', '')) || 1;
+  const carMult = state.car ? 1.05 : 1;
+  score.houseMult = houseMult; score.carMult = carMult;
+  score.payBeforeHouse = score.pay;
+  score.pay = Math.round(score.pay * houseMult * carMult / 10) * 10;
+  score.incomeText = `${tier.id} ${tier.name} ×${houseMult}${state.car ? ' · 代步车 ×1.05' : ''}`;
+  let reward = score.pay;
+  const collapsed = state.B >= 150 || !!state.bloodCrash;
+  if (collapsed) { reward = 0; score.pay = 0; score.collapsed = true; }
+  const recordAll = night.records.length >= night.queue.length;
+  const noTimeout = (night.records.every(r => !r.timeoutCount) && recordAll);
   state.stats.firstNightDone = true;
   if (wasTutorial) {
     const prev = state.tutorial?.prevNightNo || 0;
@@ -2739,23 +3101,57 @@ function endNight() {
     state.tutorial = null;
     hideTutorialCard();
   }
-  state.settle = { nightNo: state.nightNo, score, records: night.records.slice(), stats: { ...state.stats }, effects: state.effects, queue: night.queue, ctx: night.ctx || getContext(), tutorialDone: wasTutorial };
+  state.nightsDone = (state.nightsDone || 0) + 1;
+  if (state.structure === 'single') state.singleNights = (state.singleNights || 0) + 1;
+  state.money = Math.max(0, Math.round((state.money || 0) + (wasDaily ? 0 : reward)));
+  if (wasDaily) {
+    const prevBest = Math.max(0, state.daily.best || 0);
+    state.daily = { ...state.daily, done: true, best: Math.max(prevBest, score.total), score: score.total, grade: score.grade };
+  }
+  if (wasEndless) {
+    if (!collapsed) {
+      const doneN = state.endless.night + 1;
+      state.endless.night = doneN;
+      state.endless.bp = Math.max(80, Math.min(149, Math.round(state.B - 15)));
+      state.endless.best = Math.max(state.endless.best || 0, doneN);
+    } else {
+      state.endless.failed = true;
+    }
+  }
+  collectRosterChars();
+  checkAchievements({ grade: score.grade, noTimeout });
+  state.settle = {
+    nightNo: state.nightNo, score, records: night.records.slice(), stats: { ...state.stats }, effects: state.effects,
+    queue: night.queue, ctx: night.ctx || getContext(), tutorialDone: wasTutorial, mode: state.mode,
+    collapsed, daily: wasDaily, endless: wasEndless, endlessNight: wasEndless ? state.endless.night : 0,
+    reward, noTimeout, money: state.money, endlessFailed: wasEndless && collapsed,
+  };
+  state.bloodCrash = false;
   state.night = null;
   placeActorsHome(true);
   computeHotAndAudio(); syncAudioScene();
   renderSettle();
   $('settle-modal').classList.remove('hidden');
   updateHUD(); updateActorBadges(); renderRoomChipsStatic(); projectLabels();
+  // 普通模式 / 无尽推进：立即写档
+  if (state.mode === 'normal') saveProgress(true);
+  else mergeMetaOnly();
+  updateHomeContinue();
   sfx('faceUp');
 }
 function goRedecorate() {
   if (state.phase !== 'settle') return;
+  if (state.mode === 'daily' || (state.mode === 'endless' && state.settle?.endlessFailed)) {
+    state.mode = 'normal'; state.endless.active = false;
+    goHomeFromGame();
+    return;
+  }
   $('settle-modal').classList.add('hidden');
   closeSleepModal(); closeMoreMenu(); hideTip();
   state.phase = 'layout'; state.settle = null; state.night = null; state.active = null; state.panelOpen = false;
   state.keys = {}; state.tutorial = null; state.pendingTutorial = false; hideTutorialCard();
   document.body.classList.remove('panel-open');
-  state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
+  state.H = 10; state.B = 90; state.Mmax = budgetBase(); state.M = state.Mmax;
   state.members = freshMembers(0);
   state.useChangeLeft = 1;
   if (!state.assetPreview) state.queueSeed = freshQueueSeed();
@@ -2766,6 +3162,10 @@ function goRedecorate() {
   commitAll();
   updateActorBadges(); renderRoomChipsStatic(); renderAllBuildUI(); projectLabels(); updateEventCard();
   saveProgress();
+  if (state.mode === 'endless') {
+    $('btn-redecorate').textContent = '🌙 继续下一夜（无尽）';
+    state.H = 10; state.B = clamp(state.endless.bp || 90, 80, 149); state.Mmax = budgetBase(); state.M = state.Mmax; updateHUD();
+  }
   toast('↩ 回到布置：保留当前布局、房间用途与睡觉安排');
   sfx('click');
 }
@@ -2773,15 +3173,19 @@ function resetSlice() {
   if (state.placing) { state.layout = cloneLayout(state.placing.originLayout); state.placing = null; disposeGhost(); }
   ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'qa-modal', 'layout-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
   state.assetPreview = null; state.pendingPreviewEvent = null; state.previewSnapshot = null; state.showcaseAll = false;
+  state.mode = 'normal'; state.endless.active = false;
+  resetMetaForNewSlot();
+  setHouseTier(1); rebuildHouseVisual(1); carMesh.visible = false;
   state.tutorial = null; state.pendingTutorial = false; hideTutorialCard();
   state.stats = freshStats();
   $('preview-banner')?.classList.add('hidden');
   state.phase = 'layout';
   state.layout = cloneLayout(DEFAULT_LAYOUT);
   state.roomUses = cloneUses(DEFAULT_ROOM_USES);
+  applySettingsToRuntime();
   state.sleepPlan = { parent: 'bedDouble', child: 'childBed', elder: 'bedDouble' };
   state.useChangeLeft = 1; state.undoStack = [];
-  state.H = 10; state.B = 90; state.M = BASE_BUDGET; state.Mmax = BASE_BUDGET; state.S = 0;
+  state.H = 10; state.B = 90; state.Mmax = budgetBase(); state.M = state.Mmax; state.S = 0;
   state.roster = ['parent', 'child', 'elder', 'dog'];
   state.templateId = 'default';
   state.parentStyle = 'lord';
@@ -2799,6 +3203,7 @@ function resetSlice() {
   resetEventPropsVisual(); resetCameraHome(true);
   commitAll();
   computeHotAndAudio();
+  applyHouseTier(1, { camera: true, commit: false, snap: true });
   updateActorBadges(); renderRoomChipsStatic(); updateEventCard(); projectLabels();
   updateDockMetrics(); updateFurnitureFab(); hideTip();
   toast('↺ 已重置：恢复默认布局与 4 件库存家具');
@@ -3092,6 +3497,460 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
+
+/* ================= 正式版：存档槽 / 商店 / 成就 / 图鉴 / 设置 / 分享 / 每日&无尽 ================= */
+const DAILY_TEMPLATE_IDS = ['three', 'default', 'oldyoung', 'petkid'];
+function openMetaModal(id) {
+  if (state.screen === 'home') { const sv = getSavedGame(activeSlot); if (sv) applyMetaFromSave(sv); }
+  closeAllMetaModals(); closeMoreMenu(); hideTip();
+  if (id === 'slots-modal') renderSlotsModal();
+  if (id === 'shop-modal') renderShopModal();
+  if (id === 'achievements-modal') renderAchievementsModal();
+  if (id === 'collection-modal') renderCollectionModal();
+  if (id === 'settings-modal') renderSettingsModal();
+  const el = $(id); if (el) el.classList.remove('hidden');
+  sfx('click');
+}
+function closeMetaModal(id) { $(id)?.classList.add('hidden'); }
+
+function renderSlotsModal() {
+  const list = $('slots-list'); if (!list) return;
+  list.innerHTML = Array.from({ length: SLOT_COUNT }, (_, k) => {
+    const i = k + 1;
+    const d = getSavedGame(i);
+    const sum = slotSummary(d);
+    const active = i === activeSlot;
+    if (!d) {
+      return `<div class="slot-card empty${active ? ' active' : ''}">
+        <div class="slot-head"><b>💾 存档槽 ${i}</b>${active ? '<span class="slot-cur">当前槽</span>' : ''}</div>
+        <div class="slot-empty-txt">空存档 · 点击下方新建家庭</div>
+        <div class="slot-actions"><button type="button" class="btn btn-primary btn-small" data-slot-new="${i}">🎬 在此新建</button>${active ? '' : `<button type="button" class="btn btn-small" data-slot-focus="${i}">设为当前槽</button>`}</div>
+      </div>`;
+    }
+    const when = sum.savedAt ? new Date(sum.savedAt).toLocaleString('zh-CN', { hour12: false }) : '—';
+    return `<div class="slot-card${active ? ' active' : ''}">
+      <div class="slot-head"><b>💾 存档槽 ${i}</b>${active ? '<span class="slot-cur">当前槽</span>' : ''}<span class="slot-night">第 ${sum.night} 夜</span></div>
+      <div class="slot-main"><span class="slot-tier">${sum.tier.icon} ${sum.tier.id} ${sum.tier.name}</span><span>${sum.tpl.icon} ${sum.tpl.name}</span></div>
+      <div class="slot-meta"><span>💰 存款 ¥${sum.money}</span><span>🏅 ${sum.achievements}/20</span><span>📖 图鉴 ${sum.events}/100</span></div>
+      <div class="slot-time">保存于 ${when}</div>
+      <div class="slot-actions">
+        <button type="button" class="btn btn-primary btn-small" data-slot-continue="${i}">▶ 继续值班</button>
+        <button type="button" class="btn btn-small" data-slot-new="${i}">🎬 新建（覆盖）</button>
+        ${active ? '' : `<button type="button" class="btn btn-small" data-slot-focus="${i}">设为当前槽</button>`}
+        <button type="button" class="btn btn-small btn-ghost" data-slot-delete="${i}">🗑 删除</button>
+      </div>
+    </div>`;
+  }).join('');
+  updateHomeContinue();
+}
+function exportAllSlots() {
+  const obj = { app: 'zhapi-family', v: 3, exportedAt: Date.now(), activeSlot, slots: {} };
+  for (let i = 1; i <= SLOT_COUNT; i++) { const d = readSlotRaw(i); if (d) obj.slots[i] = d; }
+  downloadBlob(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }), 'zhapi-family-saves.json');
+  toast('⬇ 已导出全部存档 JSON', 2200);
+}
+function importAllSlots(text) {
+  try {
+    const obj = JSON.parse(text);
+    let n = 0;
+    if (obj && obj.slots && typeof obj.slots === 'object') {
+      for (let i = 1; i <= SLOT_COUNT; i++) if (obj.slots[i]) { writeSlotData(i, { ...obj.slots[i], v: 3 }); n++; }
+    } else if (obj && (obj.layout || obj.v)) {
+      writeSlotData(activeSlot, { ...obj, v: 3 }); n = 1;
+    }
+    if (!n) throw new Error('no slots');
+    initSlots(); updateHomeContinue();
+    toast(`✅ 已导入 ${n} 个存档槽`, 2600);
+    if (!$('slots-modal')?.classList.contains('hidden')) renderSlotsModal();
+    if (!$('settings-modal')?.classList.contains('hidden')) renderSettingsModal();
+  } catch (e) { toast('❌ 导入失败：不是有效的存档 JSON', 2600); sfx('absurd'); }
+}
+function downloadBlob(blob, filename) {
+  try {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  } catch (e) { /* ignore */ }
+}
+
+/* ---- 商店 ---- */
+const SHOP_TABS = [['all', '全部 58'], ['function', '🎒 功能道具 6'], ['upgrade', '🏠 家装 4'], ['big', '🏡 大件 4'], ['furniture', '🪑 家具 44']];
+function shopItemOwned(it) {
+  if (it.shopCategory === 'big') {
+    if (it.id === 'house_2') return state.houseTier >= 2;
+    if (it.id === 'house_3') return state.houseTier >= 3;
+    if (it.id === 'house_4') return state.houseTier >= 4;
+    if (it.id === 'car') return state.car;
+  }
+  if (it.shopCategory === 'upgrade') return state.upgrades.includes(it.id) || state.owned.includes(it.id);
+  return state.owned.includes(it.id);
+}
+function shopPrereqMet(it) {
+  if (it.id === 'house_2') return state.houseTier === 1;
+  if (it.id === 'house_3') return state.houseTier === 2;
+  if (it.id === 'house_4') return state.houseTier === 3;
+  return true;
+}
+function renderShopModal() {
+  if ($('shop-modal')?.classList.contains('hidden') && !state.shopOpen) { /* still allow pre-render */ }
+  const moneyEl = $('shop-money'); if (moneyEl) moneyEl.textContent = `¥${state.money}`;
+  const tabs = $('shop-tabs');
+  if (tabs) tabs.innerHTML = SHOP_TABS.map(([id, label]) => `<button type="button" class="shop-tab${state.shopFilter === id ? ' active' : ''}" data-shop-tab="${id}">${label}</button>`).join('');
+  const list = $('shop-list'); if (!list) return;
+  const items = SHOP_ITEMS.filter(it => state.shopFilter === 'all' || it.shopCategory === state.shopFilter);
+  list.innerHTML = items.map((it) => {
+    const owned = shopItemOwned(it);
+    const prereq = shopPrereqMet(it);
+    const can = !owned && prereq && state.money >= it.price;
+    const carried = state.carried.includes(it.id);
+    const cat = it.shopCategory === 'function' ? '🎒 功能道具' : it.shopCategory === 'upgrade' ? '🏠 家装' : it.shopCategory === 'big' ? '🏡 大件' : '🪑 家具';
+    const desc = it.effectText || it.desc || '';
+    let btn = '';
+    if (owned) btn = '<span class="shop-owned">✅ 已拥有</span>';
+    else if (!prereq) btn = `<span class="shop-lock">🔒 需先 ${it.id === 'house_3' ? '换两居' : it.id === 'house_4' ? '升级两居·大' : '满足条件'}</span>`;
+    else btn = `<button type="button" class="btn btn-small ${can ? 'btn-primary' : ''}" data-shop-buy="${it.id}" ${can ? '' : 'disabled'}>${can ? '购买' : '余额不足'} ¥${it.price}</button>`;
+    const carryBtn = (it.shopCategory === 'function' && owned) ? `<button type="button" class="btn btn-small ${carried ? 'btn-primary' : 'btn-ghost'}" data-shop-carry="${it.id}">${carried ? '🎒 携带中（点击卸下）' : '🎒 携带生效'}</button>` : '';
+    return `<div class="shop-item${owned ? ' owned' : ''}">
+      <div class="si-icon">${it.icon || '📦'}</div>
+      <div class="si-main">
+        <div class="si-name">${it.name} <em>${cat} · ${it.pid || ''}</em></div>
+        <div class="si-desc">${desc}</div>
+        <div class="si-actions">${btn}${carryBtn}</div>
+      </div>
+      <div class="si-price">¥${it.price}</div>
+    </div>`;
+  }).join('');
+  const carry = $('shop-carry');
+  if (carry) {
+    const slots = currentTier().carry;
+    const itemsC = state.carried.map(id => FUNCTION_ITEMS.find(x => x.id === id)).filter(Boolean);
+    carry.innerHTML = `<h3>🎒 携带槽 ${state.carried.length} / ${slots}</h3>
+      <div class="carry-note">功能道具买下后需放入携带槽才生效；户型越大携带槽越多（H1 2 / H2 3 / H3 3 / H4 4）。</div>
+      <div class="carry-list">${itemsC.length ? itemsC.map(it => `<button type="button" class="carry-chip" data-shop-carry="${it.id}">${it.icon} ${it.name} ✕</button>`).join('') : '<span class="muted">尚未携带任何功能道具</span>'}</div>
+      <div class="carry-summary"><div>家庭成员：${state.roster.length} 位</div><div>当前户型：${currentTier().icon} ${currentTier().id} ${currentTier().name}</div><div>每夜预算：¥${budgetBase()} · 收益 ${currentTier().income}</div><div>存款：¥${state.money}</div></div>
+      <button type="button" class="btn btn-small btn-ghost" data-shop-recommend="1">✨ 应用推荐布局</button>`;
+  }
+}
+function buyShopItem(id) {
+  if (state.phase !== 'layout') { toast('请在布置阶段打开商店购买'); return; }
+  const it = SHOP_ITEMS.find(x => x.id === id); if (!it) return;
+  if (shopItemOwned(it)) { toast('已经拥有该商品'); return; }
+  if (!shopPrereqMet(it)) { toast('🔒 需按 H1 → H2 → H3 → H4 顺序升级户型'); sfx('absurd'); return; }
+  if (state.money < it.price) { toast(`💰 余额不足：还差 ¥${it.price - state.money}（完成夜班赚取工资）`, 2600); sfx('absurd'); return; }
+  if (state.placing) cancelPlacement(true);
+  state.money -= it.price;
+  state.owned.push(id);
+  if (it.shopCategory === 'upgrade') { if (!state.upgrades.includes(id)) state.upgrades.push(id); }
+  if (it.shopCategory === 'function') {
+    if (state.carried.length < currentTier().carry) state.carried.push(id);
+  }
+  if (it.shopCategory === 'big') {
+    if (id === 'house_2') applyHouseTier(2, { snap: true });
+    else if (id === 'house_3') applyHouseTier(3, { snap: true });
+    else if (id === 'house_4') applyHouseTier(4, { snap: true });
+    else if (id === 'car') {
+      state.car = true; carMesh.visible = true;
+      carMesh.position.set(state.houseTier >= 4 ? 10.0 : 6.4, .02, state.houseTier >= 4 ? 1.45 : 3.72);
+    }
+  }
+  if (it.shopCategory === 'furniture') {
+    if (!state.layout[id]) state.layout[id] = { placed: false, x: -9, z: -9, rot: 0 };
+    if (!state.layout[id].placed) { state.layout[id].x = -9; state.layout[id].z = -9; state.layout[id].rot = 0; }
+  }
+  computeDerived();
+  if (state.phase === 'layout') { state.S = state.effects.smax; state.Mmax = budgetBase(); state.M = state.Mmax; }
+  collectRosterChars(); checkAchievements();
+  commitAll(); renderAllBuildUI();
+  if (state.mode === 'normal') saveProgress(); else mergeMetaOnly();
+  renderShopModal(); updateHUD();
+  toast(`🛒 已购买：${it.icon} ${it.name}（−¥${it.price}）${it.shopCategory === 'furniture' ? ' · 已放入家具抽屉' : ''}`, 3000);
+  sfx('match');
+}
+function toggleCarryItem(id) {
+  if (!state.owned.includes(id)) { toast('需要先购买该功能道具'); return; }
+  const idx = state.carried.indexOf(id);
+  if (idx >= 0) state.carried.splice(idx, 1);
+  else {
+    const cap = currentTier().carry;
+    if (state.carried.length >= cap) { toast(`🎒 携带槽已满（${cap} 个）；升级户型可增加携带槽`); sfx('absurd'); return; }
+    state.carried.push(id);
+  }
+  computeDerived();
+  if (state.phase === 'layout') state.S = state.effects.smax;
+  commitAll(); if (state.mode === 'normal') saveProgress(); else mergeMetaOnly();
+  renderShopModal(); updateHUD();
+  sfx('click');
+}
+
+/* ---- 成就 ---- */
+function renderAchievementsModal() {
+  const el = $('achievements-list'); if (!el) return;
+  const pts = ACHIEVEMENTS.filter(a => state.achievements[a.id]).reduce((s, a) => s + a.points, 0);
+  const totalPts = ACHIEVEMENTS.reduce((s, a) => s + a.points, 0);
+  el.innerHTML = `<div class="ach-head"><b>已解锁 ${Object.keys(state.achievements).length} / ${ACHIEVEMENTS.length}</b><span>成就点 ${pts} / ${totalPts}</span></div>` +
+    ACHIEVEMENTS.map(a => {
+      const got = !!state.achievements[a.id];
+      const when = got ? new Date(state.achievements[a.id]).toLocaleDateString('zh-CN') : '';
+      return `<div class="ach-item${got ? ' got' : ''}"><div class="ach-ico">${got ? a.icon : '🔒'}</div><div class="ach-main"><b>${a.name} <em>+${a.points}</em></b><span>${a.desc}</span></div><div class="ach-state">${got ? '已解锁 · ' + when : '未解锁'}</div></div>`;
+    }).join('');
+}
+
+/* ---- 图鉴 ---- */
+function renderCollectionModal() {
+  const el = $('collection-body'); if (!el) return;
+  const collected = new Set(state.collection.events);
+  const allEvents = Object.values(EVENTS);
+  const wilds = allEvents.filter(e => e.wild);
+  const ownedSet = new Set(state.owned);
+  const pct = (a, b) => Math.round(a / Math.max(1, b) * 100);
+  const evPct = pct(collected.size, allEvents.length), wildPct = pct(state.collection.wild.length, wilds.length), fPct = pct(FURNITURE.filter(f => ownedSet.has(f.id)).length, FURNITURE.length), cPct = pct(state.collection.chars.length, CHARACTERS.length);
+  const eventCards = allEvents.map((e, i) => {
+    const got = collected.has(e.id);
+    return `<div class="col-ev${got ? ' got' : ' locked'}${e.wild ? ' wild' : ''}" title="${got ? e.short : '尚未处置收集'}"><span>${got ? e.icon : '❔'}</span><b>${got ? e.title : '未收集'}</b><em>#${String(i + 1).padStart(3, '0')}${e.wild ? ' 离谱' : ''}</em></div>`;
+  }).join('');
+  const furnCards = FURNITURE.map(f => {
+    const got = ownedSet.has(f.id);
+    return `<div class="col-furn${got ? ' got' : ''}"><span>${got ? f.icon : '🔒'}</span><b>${got ? f.name : '未拥有'}</b><em>${f.effectText}</em></div>`;
+  }).join('');
+  const charCards = CHARACTERS.map(c => {
+    const got = state.collection.chars.includes(c.cid);
+    return `<div class="col-char${got ? ' got' : ''}"><span>${got ? c.icon : '🔒'}</span><b>${c.cid} · ${got ? c.name : '未遇见'}</b><em>${c.category}</em></div>`;
+  }).join('');
+  const faceKeys = ['auto', 'easy', 'normal', 'hard', 'harder', 'insane', 'demon'];
+  const faces = faceKeys.map(k => `<div class="col-face">${faceSVGByKey(k)}<b>${k.toUpperCase()}</b></div>`).join('');
+  el.innerHTML = `
+    <div class="col-summary">
+      <div><small>事件卡</small><b>${collected.size} / ${allEvents.length}</b><i><u style="width:${evPct}%"></u></i><span>${evPct}%</span></div>
+      <div><small>离谱事件</small><b>${state.collection.wild.length} / ${wilds.length}</b><i><u style="width:${wildPct}%"></u></i><span>${wildPct}%</span></div>
+      <div><small>家具收藏</small><b>${FURNITURE.filter(f => ownedSet.has(f.id)).length} / ${FURNITURE.length}</b><i><u style="width:${fPct}%"></u></i><span>${fPct}%</span></div>
+      <div><small>角色 / 宠物</small><b>${state.collection.chars.length} / ${CHARACTERS.length}</b><i><u style="width:${cPct}%"></u></i><span>${cPct}%</span></div>
+      <div><small>难度脸</small><b>7 / 7</b><i><u style="width:100%"></u></i><span>已收录</span></div>
+    </div>
+    <div class="col-section"><h3>😱 离谱事件图鉴（${state.collection.wild.length}/${wilds.length}）</h3><div class="col-wild">${wilds.map(e => `<div class="col-wild-card${collected.has(e.id) ? ' got' : ''}"><b>${collected.has(e.id) ? e.icon + ' ' + e.title : '❔ 未收集离谱事件'}</b><span>${collected.has(e.id) ? e.short : '在夜班中处置后解锁完整记录'}</span></div>`).join('')}</div></div>
+    <div class="col-section"><h3>🎭 事件卡 100 张</h3><div class="col-events">${eventCards}</div></div>
+    <div class="col-section"><h3>🪑 家具 44 件</h3><div class="col-furniture">${furnCards}</div></div>
+    <div class="col-section"><h3>👪 角色与宠物 13 个</h3><div class="col-chars">${charCards}</div></div>
+    <div class="col-section"><h3>🎯 难度脸 7 级</h3><div class="col-faces">${faces}</div></div>`;
+}
+
+/* ---- 设置 ---- */
+function renderSettingsModal() {
+  const el = $('settings-body'); if (!el) return;
+  const st = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
+  el.innerHTML = `
+    <div class="set-row"><label>🔊 主音量 <b id="set-volume-val">${st.muted ? 0 : st.volume}%</b></label><input type="range" min="0" max="100" step="5" data-setting="volume" value="${st.volume}"></div>
+    <div class="set-row"><label>🎨 画质</label><div class="set-opts">${[['low', '低（省电）'], ['medium', '中'], ['high', '高']].map(([v, n]) => `<button type="button" class="btn btn-small${st.quality === v ? ' btn-primary' : ''}" data-setting-quality="${v}">${n}</button>`).join('')}</div></div>
+    <div class="set-row"><label>👁 伪人强度</label><div class="set-opts"><button type="button" class="btn btn-small${st.uncanny === 'standard' ? ' btn-primary' : ''}" data-setting-uncanny="standard">标准（强凝视 / 扫描线 / 镜头推近）</button><button type="button" class="btn btn-small${st.uncanny === 'soft' ? ' btn-primary' : ''}" data-setting-uncanny="soft">柔和</button></div></div>
+    <div class="set-row"><label><input type="checkbox" data-setting="autoRotate" ${st.autoRotate !== false ? 'checked' : ''}> 首页 / 布置时镜头自动旋转</label></div>
+    <div class="set-row"><label><input type="checkbox" data-setting="vibration" ${st.vibration !== false ? 'checked' : ''}> 触屏震动反馈（设备支持时）</label></div>
+    <div class="set-row"><label><input type="checkbox" data-setting="wasd" ${st.wasd !== false ? 'checked' : ''}> 夜班键盘移动（WASD / 方向键）</label></div>
+    <div class="set-row set-data"><label>💾 存档数据（当前槽 ${activeSlot}，共 4 槽）</label><div class="set-opts"><button type="button" class="btn btn-small" data-settings-action="slots">打开存档槽</button><button type="button" class="btn btn-small" data-settings-action="export">导出全部 JSON</button><button type="button" class="btn btn-small" data-settings-action="import">导入 JSON</button></div></div>`;
+}
+function handleSettingChange(el) {
+  const key = el.dataset.setting;
+  if (!key) return;
+  let val;
+  if (el.type === 'checkbox') val = el.checked;
+  else if (el.type === 'range') val = Number(el.value);
+  else val = el.value;
+  state.settings[key] = val;
+  applySettingsToRuntime();
+  mergeMetaOnly();
+  const vol = $('set-volume-val'); if (vol && key === 'volume') vol.textContent = `${val}%`;
+  updateHUD();
+  if (key === 'uncanny') computeHotAndAudio();
+  sfx('click');
+}
+
+/* ---- 分享图 ---- */
+function openShareModal() {
+  if (!state.settle) { toast('结算后才可以生成分享图'); return; }
+  renderShareCanvas();
+  $('share-modal')?.classList.remove('hidden');
+}
+function renderShareCanvas() {
+  const cv = $('share-canvas'); if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const W = 720, H = 960;
+  ctx.clearRect(0, 0, W, H);
+  // 背景渐变
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#121823'); bg.addColorStop(1, '#070a10');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  // 3D 场景快照（裁剪中间区域）
+  try {
+    renderer.render(scene, camera);
+    const gl = renderer.domElement;
+    const sw = gl.width, sh = gl.height;
+    const cropH = Math.min(sh, sw * (420 / W));
+    ctx.drawImage(gl, 0, Math.max(0, (sh - cropH) / 2), sw, cropH, 0, 70, W, 420);
+  } catch (e) { /* ignore */ }
+  // 渐变遮罩
+  const fade = ctx.createLinearGradient(0, 300, 0, 540);
+  fade.addColorStop(0, 'rgba(10,14,20,0)'); fade.addColorStop(1, 'rgba(10,14,20,.98)');
+  ctx.fillStyle = fade; ctx.fillRect(0, 300, W, 260);
+  // 标题
+  ctx.fillStyle = '#f6ecd9'; ctx.font = 'bold 44px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('扎啤家庭 · 值班工资单', 42, 58);
+  ctx.fillStyle = '#9db4c8'; ctx.font = '20px "Microsoft YaHei", sans-serif';
+  ctx.fillText(`FAMILY NIGHT SHIFT · ${new Date().toLocaleDateString('zh-CN')}`, 44, 92);
+  const s = state.settle; const sc = s.score || {};
+  // 难度脸贴纸
+  const key = overallFaceKey(state.H);
+  const palette = { easy: '#1aa2ff', normal: '#22c63f', hard: '#ffb62c', harder: '#ff6a28', insane: '#ff42d8', demon: '#e0162c' }[key] || '#ffb62c';
+  ctx.beginPath(); ctx.arc(608, 470, 62, 0, Math.PI * 2); ctx.fillStyle = palette; ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = '#111418'; ctx.stroke();
+  ctx.fillStyle = '#111418'; ctx.font = 'bold 28px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(key.toUpperCase(), 608, 480);
+  ctx.fillStyle = '#f6ecd9'; ctx.font = 'bold 46px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText(s.mode === 'endless' ? `♾ 无尽第 ${s.endlessNight} 夜` : s.mode === 'daily' ? '📅 每日挑战' : `🌅 第 ${s.nightNo} 夜 · 天亮了`, 42, 468);
+  ctx.fillStyle = '#9db4c8'; ctx.font = '24px "Microsoft YaHei", sans-serif';
+  ctx.fillText(`${currentTier().id} ${currentTier().name} · ${TEMPLATE_BY_ID[state.templateId]?.name || '家庭'} · ${state.roster.length} 位成员`, 44, 506);
+  // 评分卡
+  const grade = sc.grade || 'C';
+  const gradeCol = { S: '#ffd75e', A: '#6fe39b', B: '#5cc8ff', C: '#cfd6e0', D: '#ff7c7c' }[grade] || '#fff';
+  ctx.fillStyle = 'rgba(255,255,255,.06)'; roundRect(ctx, 42, 560, 636, 170, 22); ctx.fill();
+  ctx.fillStyle = gradeCol; ctx.font = 'bold 96px Georgia, serif'; ctx.textAlign = 'left';
+  ctx.fillText(grade, 68, 668);
+  ctx.fillStyle = '#f6ecd9'; ctx.font = 'bold 34px "Microsoft YaHei", sans-serif';
+  ctx.fillText(`${sc.total} 分 · 工资 ¥${sc.pay}`, 190, 632);
+  ctx.font = '22px "Microsoft YaHei", sans-serif'; ctx.fillStyle = '#b9c8d8';
+  ctx.fillText(`和谐 ${signed(Math.round(state.H))} · 睡眠 ${Math.round(state.S)}/${s.effects?.smax || 480}min`, 190, 668);
+  ctx.fillText(`血压 ${Math.round(state.B)}/150 · 预算 ¥${Math.round(state.M)} · 已解决 ${s.records.filter(r => r.mode === 'solved').length}/${s.records.length} 件`, 190, 698);
+  ctx.fillText(`家庭账户 ¥${s.money ?? state.money} · 成就 ${Object.keys(state.achievements).length}/20`, 64, 745);
+  // 事件列表
+  ctx.fillStyle = '#f6ecd9'; ctx.font = 'bold 26px "Microsoft YaHei", sans-serif';
+  ctx.fillText('今晚处理的事件', 44, 790);
+  ctx.font = '22px "Microsoft YaHei", sans-serif'; ctx.fillStyle = '#cfd6e0';
+  const lines = s.records.slice(0, 5).map(r => `${r.icon} ${r.title} · ${MODE_LABEL[r.mode] || r.mode}`);
+  lines.forEach((ln, i) => { if (ln.length > 26) ln = ln.slice(0, 25) + '…'; ctx.fillText(ln, 48, 832 + i * 30); });
+  // 底部
+  ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fillRect(0, 920, W, 40);
+  ctx.fillStyle = '#7f93a8'; ctx.font = '18px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('扎啤家庭 · 3D 家庭值班 Roguelike · 「你在看吗？」', W / 2, 946);
+  const a = $('btn-share-download'); if (a) a.href = cv.toDataURL('image/png');
+}
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+/* ---- 每日挑战 / 无尽夜班 ---- */
+function startDailyChallenge() {
+  if (state.phase === 'night') { toast('夜班进行中，先结束当前夜班'); return; }
+  const date = todayKey();
+  const saved = getSavedGame(activeSlot);
+  applyMetaFromSave(saved || {});
+  if (state.daily.date === date && state.daily.done) {
+    toast(`📅 今日每日挑战已完成：${state.daily.grade || ''} 档 ${state.daily.best} 分，明天 05:00 刷新`, 3200);
+    sfx('click'); return;
+  }
+  const seed = hashStr('zhapi-daily-' + date);
+  const tplId = DAILY_TEMPLATE_IDS[seed % DAILY_TEMPLATE_IDS.length];
+  const tpl = TEMPLATE_BY_ID[tplId];
+  const structure = tpl.members.includes('partner') ? 'couple' : 'single';
+  beginNewGame({ identity: 'lord', structure, spouse: '伴侣', templateId: tplId }, false, { mode: 'daily', keepMeta: true, templateId: tplId, date });
+  state.queueSeed = seed; _ctxCache = null;
+  applyRecommended();
+  state.Mmax = budgetBase(); state.M = state.Mmax; state.S = state.effects.smax;
+  updateHUD();
+  toast(`📅 每日挑战 ${date} · 固定种子 ${seed} · 模板 ${tpl.icon}${tpl.name} · 每日 1 局计分`, 4200);
+}
+function startEndlessRun() {
+  if (state.phase === 'night') { toast('夜班进行中，先结束当前夜班'); return; }
+  const saved = getSavedGame(activeSlot);
+  if (saved) continueFromSave(activeSlot);
+  else beginNewGame({ identity: 'lord', structure: 'couple', spouse: '伴侣', templateId: 'default' }, false, { mode: 'normal' });
+  state.mode = 'endless';
+  state.screen = 'game'; showScreen('game');
+  state.endless = { ...(state.endless || {}), active: true, night: 0, bp: 90, failed: false, best: Math.max(0, state.endless?.best || 0) };
+  state.nightNo = 0; state.phase = 'layout'; state.night = null; state.settle = null; state.active = null;
+  state.H = 10; state.B = 90; state.Mmax = budgetBase(); state.M = state.Mmax;
+  state.queueSeed = freshQueueSeed(); _ctxCache = null;
+  state.stats = { ...freshStats(), endless: true };
+  computeDerived(); state.S = state.effects.smax;
+  placeActorsHome(true); commitAll(); renderAllBuildUI(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard(); updateHUD();
+  toast(`♾ 无尽夜班开始：血压跨夜继承（每夜恢复 15，150 爆炸即结束）· 每 5 夜一次大事件夜`, 4200);
+  sfx('faceUp');
+}
+
+function initFormalUI() {
+  if (QA_MODE) {
+    const qb = document.createElement('button');
+    qb.id = 'qa-end-night'; qb.type = 'button'; qb.textContent = 'QA 结算当前夜';
+    qb.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;padding:6px 10px;font-size:11px;background:#7a2c2c;color:#fff;border:1px solid #ff9a9a;border-radius:8px';
+    qb.addEventListener('click', () => { if (state.phase === 'night' && state.night) { state.night.resolvedCount = state.night.queue.length; endNight(); } else if (state.phase === 'settle') { endNight; } });
+    document.body.appendChild(qb);
+  }
+  $('btn-home-slots')?.addEventListener('click', () => openMetaModal('slots-modal'));
+  $('btn-home-achievements')?.addEventListener('click', () => openMetaModal('achievements-modal'));
+  $('btn-home-collection')?.addEventListener('click', () => openMetaModal('collection-modal'));
+  $('btn-home-settings')?.addEventListener('click', () => openMetaModal('settings-modal'));
+  $('btn-shop-menu')?.addEventListener('click', () => openMetaModal('shop-modal'));
+  $('btn-achievements-menu')?.addEventListener('click', () => openMetaModal('achievements-modal'));
+  $('btn-collection-menu')?.addEventListener('click', () => openMetaModal('collection-modal'));
+  $('btn-settings-menu')?.addEventListener('click', () => openMetaModal('settings-modal'));
+  $('btn-home-daily')?.addEventListener('click', startDailyChallenge);
+  $('btn-home-endless')?.addEventListener('click', startEndlessRun);
+  $('btn-share')?.addEventListener('click', openShareModal);
+  $('btn-slots-export')?.addEventListener('click', exportAllSlots);
+
+  document.addEventListener('click', (e) => {
+    const cl = e.target.closest && e.target.closest('[data-close-meta]');
+    if (cl) { closeMetaModal(cl.dataset.closeMeta); return; }
+    if (e.target.matches && e.target.matches('.modal')) {
+      if (e.target.id === 'slots-modal' || e.target.id === 'shop-modal' || e.target.id === 'achievements-modal' || e.target.id === 'collection-modal' || e.target.id === 'settings-modal' || e.target.id === 'share-modal') { e.target.classList.add('hidden'); }
+    }
+    const cont = e.target.closest && e.target.closest('[data-slot-continue]');
+    if (cont) { closeMetaModal('slots-modal'); continueFromSave(Number(cont.dataset.slotContinue)); return; }
+    const foc = e.target.closest && e.target.closest('[data-slot-focus]');
+    if (foc) { setActiveSlot(Number(foc.dataset.slotFocus)); renderSlotsModal(); toast(`已将存档槽 ${activeSlot} 设为当前槽`, 2000); return; }
+    const nw = e.target.closest && e.target.closest('[data-slot-new]');
+    if (nw) {
+      const slot = Number(nw.dataset.slotNew);
+      if (getSavedGame(slot) && !window.confirm(`存档槽 ${slot} 已有进度，确定用新家庭覆盖吗？`)) return;
+      setActiveSlot(slot); closeMetaModal('slots-modal'); openSetup();
+      return;
+    }
+    const del = e.target.closest && e.target.closest('[data-slot-delete]');
+    if (del) {
+      const slot = Number(del.dataset.slotDelete);
+      if (!window.confirm(`确定删除存档槽 ${slot}？此操作不可撤销`)) return;
+      try { localStorage.removeItem(slotKey(slot)); } catch (err) { /* ignore */ }
+      if (slot === activeSlot) { resetMetaForNewSlot(); resetGameState(); setHouseTier(1); rebuildHouseVisual(1); carMesh.visible = false; showScreen('home'); }
+      renderSlotsModal(); updateHomeContinue(); toast(`🗑 已删除存档槽 ${slot}`, 2000); return;
+    }
+    const stab = e.target.closest && e.target.closest('[data-shop-tab]');
+    if (stab) { state.shopFilter = stab.dataset.shopTab; renderShopModal(); return; }
+    const sbuy = e.target.closest && e.target.closest('[data-shop-buy]');
+    if (sbuy) { buyShopItem(sbuy.dataset.shopBuy); return; }
+    const scarry = e.target.closest && e.target.closest('[data-shop-carry]');
+    if (scarry) { toggleCarryItem(scarry.dataset.shopCarry); return; }
+    const srec = e.target.closest && e.target.closest('[data-shop-recommend]');
+    if (srec) { applyRecommended(); renderShopModal(); return; }
+    const qset = e.target.closest && e.target.closest('[data-setting-quality]');
+    if (qset) { state.settings.quality = qset.dataset.settingQuality; applySettingsToRuntime(); mergeMetaOnly(); renderSettingsModal(); toast(`画质：${state.settings.quality}`, 1600); return; }
+    const uset = e.target.closest && e.target.closest('[data-setting-uncanny]');
+    if (uset) { state.settings.uncanny = uset.dataset.settingUncanny; applySettingsToRuntime(); mergeMetaOnly(); computeHotAndAudio(); updateHUD(); renderSettingsModal(); return; }
+    const sact = e.target.closest && e.target.closest('[data-settings-action]');
+    if (sact) {
+      const a = sact.dataset.settingsAction;
+      if (a === 'slots') openMetaModal('slots-modal');
+      else if (a === 'export') exportAllSlots();
+      else if (a === 'import') $('settings-import-file')?.click();
+      return;
+    }
+  });
+  $('settings-body')?.addEventListener('change', (e) => {
+    const el = e.target.closest && e.target.closest('[data-setting]');
+    if (el) handleSettingChange(el);
+  });
+  $('settings-import-file')?.addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    f.text().then(importAllSlots).catch(() => toast('❌ 读取文件失败', 2200));
+    e.target.value = '';
+  });
+}
+
 function bindEvents() {
   window.addEventListener('resize', () => { resize(); updateDockMetrics(); });
   $('btn-rooms').addEventListener('click', () => openRoomModal('living'));
@@ -3109,8 +3968,12 @@ function bindEvents() {
   $('btn-qa').addEventListener('click', openQAModal);
   $('btn-qa-close').addEventListener('click', closeQAModal);
   $('btn-preview-exit').addEventListener('click', () => exitAssetPreview(false));
-  $('btn-home-new').addEventListener('click', () => openSetup());
-  $('btn-home-continue').addEventListener('click', continueFromSave);
+  $('btn-home-new').addEventListener('click', () => {
+    const sv = getSavedGame(activeSlot);
+    if (sv && !window.confirm(`存档槽 ${activeSlot} 已有进度，开始新游戏将在完成向导后覆盖该槽。继续？`)) return;
+    openSetup();
+  });
+  $('btn-home-continue').addEventListener('click', () => continueFromSave(activeSlot));
   $('btn-home-tutorial').addEventListener('click', () => {
     if (getSavedGame()) { continueFromSave(); startTutorialNight(); }
     else beginNewGame({ identity: 'lord', structure: 'single', spouse: '伴侣', templateId: 'default' }, true);
@@ -3256,7 +4119,7 @@ function bindEvents() {
   $('room-list').addEventListener('click', (e) => {
     const c = e.target.closest('.room-opt'); if (!c || c.disabled) return;
     const rid = c.dataset.room;
-    if (!EDITABLE_USES.includes(rid)) return;
+    if (!ROOM_BY_ID[rid] || ROOM_BY_ID[rid].editable === false) return;
     state.roomModal.room = rid; state.roomModal.pendingUse = state.roomUses[rid];
     renderRoomModal(); renderPreview(); renderRoomChipsStatic(); updateHUD(); sfx('click');
   });
@@ -3274,6 +4137,9 @@ function bindEvents() {
     const k = (e.key || '').toLowerCase();
     if (e.key === 'Escape') {
       if (state.screen === 'setup') { cancelSetup(); return; }
+      const metaModals = ['slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'settings-modal', 'share-modal'];
+      const openMeta = metaModals.find(id => { const el = $(id); return el && !el.classList.contains('hidden'); });
+      if (openMeta) { closeMetaModal(openMeta); return; }
       if (!$('layout-modal').classList.contains('hidden')) closeLayoutModal();
       else if (!$('help-modal').classList.contains('hidden')) closeHelp();
       else if (!$('qa-modal').classList.contains('hidden')) closeQAModal();
@@ -3315,11 +4181,15 @@ function animate(now) {
     fpsNow = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0;
     const f = $('chip-fps'); if (f) f.textContent = `FPS ${Math.round(fpsNow)}`;
   }
-  if (state.screen === 'home' || state.screen === 'setup') cam.theta += dt * .045;
+  if ((state.screen === 'home' || state.screen === 'setup') && state.settings.autoRotate !== false) cam.theta += dt * .045;
   updateAtmosphere(dt, t);
   updateCamera(dt);
   updateActors(dt, t);
   updateEventRuntime(dt);
+  if (state.phase === 'night' && state.hot && !state.panelOpen) {
+    state.hotIdle = (state.hotIdle || 0) + dt;
+    if (state.hotIdle >= 10 && !state.achievements.not_human) checkAchievements();
+  } else if (state.phase !== 'night') state.hotIdle = 0;
   projectLabels();
   renderer.render(scene, camera);
 }
@@ -3329,6 +4199,9 @@ function boot() {
   initWorldLabels();
   initTips();
   bindEvents();
+  initFormalUI();
+  initSlots();
+  applySettingsToRuntime();
   if (typeof ResizeObserver !== 'undefined') {
     try { new ResizeObserver(() => updateDockMetrics()).observe($('build-dock')); } catch (e) { /* ignore */ }
   }
@@ -3336,7 +4209,7 @@ function boot() {
   resetCameraHome(true);
   computeDerived();
   state.S = state.effects.smax;
-  state.M = BASE_BUDGET; state.Mmax = BASE_BUDGET;
+  state.M = budgetBase(); state.Mmax = budgetBase();
   syncFurnitureMeshes();
   syncRoomColors();
   placeActorsHome(true);

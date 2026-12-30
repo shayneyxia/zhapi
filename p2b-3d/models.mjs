@@ -196,7 +196,7 @@ function paperTexture(THREE) {
 }
 
 /* ================= 户型外壳 ================= */
-export function buildHouse(THREE) {
+export function buildHouse(THREE, tier = 1) {
   const group = new THREE.Group(); group.name = 'house';
   const wallMat = std(THREE, 0xf3e6d2, { roughness: .9 });
   const wallInnerMat = std(THREE, 0xf7efe2, { roughness: .88 });
@@ -205,9 +205,15 @@ export function buildHouse(THREE) {
   const woodMat = std(THREE, 0x7a5434, { roughness: .7 });
   const brassMat = std(THREE, 0xd9b262, { roughness: .35, metalness: .55 });
 
-  // 地板底座
+  // 地板底座（H2–H4 向右扩展，按户型拼合）
   const base = box(THREE, 11.35, .24, 6.55, baseMat, 0, -.13, 0);
   base.castShadow = true; base.receiveShadow = true; group.add(base);
+  if (tier >= 2) { const b = box(THREE, 3.25, .24, 3.25, baseMat, 7.1, -.13, 1.5); b.castShadow = true; b.receiveShadow = true; group.add(b); }
+  if (tier >= 3) { const b = box(THREE, 3.25, .24, 3.05, baseMat, 7.1, -.13, -1.6); b.castShadow = true; b.receiveShadow = true; group.add(b); }
+  if (tier >= 4) { const b = box(THREE, 2.65, .24, 3.05, baseMat, 9.98, -.13, -1.6); b.castShadow = true; b.receiveShadow = true; group.add(b);
+    const park = box(THREE, 2.65, .2, 3.2, std(THREE, 0x4a545f, { roughness: .95 }), 9.98, -.11, 1.5); park.receiveShadow = true; group.add(park);
+    for (const lx of [9.35, 10.6]) group.add(box(THREE, .08, .015, 2.7, std(THREE, 0xd6c06a, { roughness: .8 }), lx, .0, 1.5, false));
+  }
 
   // 每个房间独立地板 + 边框
   const woodTex = lightWoodTexture(THREE); woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
@@ -239,19 +245,26 @@ export function buildHouse(THREE) {
   }
 
   // 外墙：后墙与左墙（高墙），右侧矮墙（cutaway）
-  const backWall = box(THREE, 11.15, WALL_HEIGHT_OUTER, .16, wallMat, 0, WALL_HEIGHT_OUTER / 2, -3.1);
+  const backRight = tier >= 4 ? 11.3 : tier >= 3 ? 8.7 : 5.5;
+  const backW = backRight + 5.65;
+  const backWall = box(THREE, backW, WALL_HEIGHT_OUTER, .16, wallMat, (-5.58 + backRight) / 2, WALL_HEIGHT_OUTER / 2, -3.1);
   backWall.castShadow = false; group.add(backWall);
   const leftWall = box(THREE, .16, WALL_HEIGHT_OUTER, 6.26, wallMat, -5.5, WALL_HEIGHT_OUTER / 2, 0);
   leftWall.castShadow = false; group.add(leftWall);
-  const rightLow = box(THREE, .14, .72, 6.2, wallMat, 5.5, .36, 0);
+  let rightLow;
+  if (tier >= 4) rightLow = box(THREE, .14, .72, 3.1, wallMat, 11.3, .36, -1.6);
+  else if (tier >= 3) rightLow = box(THREE, .14, .72, 6.2, wallMat, 8.7, .36, 0);
+  else if (tier >= 2) rightLow = box(THREE, .14, .72, 3.2, wallMat, 8.7, .36, 1.5);
+  else rightLow = box(THREE, .14, .72, 6.2, wallMat, 5.5, .36, 0);
   rightLow.castShadow = false; group.add(rightLow);
+  if (tier >= 2) group.add(box(THREE, .14, .72, 3.05, wallMat, 8.7, .36, -1.6));
   // 墙顶收边、踢脚线
-  group.add(box(THREE, 11.3, .1, .24, trimMat, 0, WALL_HEIGHT_OUTER + .05, -3.1));
+  group.add(box(THREE, backW + .1, .1, .24, trimMat, (-5.58 + backRight) / 2, WALL_HEIGHT_OUTER + .05, -3.1));
   group.add(box(THREE, .24, .1, 6.34, trimMat, -5.5, WALL_HEIGHT_OUTER + .05, 0));
-  group.add(box(THREE, 11.0, .13, .07, trimMat, 0, .07, -3.0));
+  group.add(box(THREE, backW - .15, .13, .07, trimMat, (-5.58 + backRight) / 2, .07, -3.0));
   group.add(box(THREE, .07, .13, 6.14, trimMat, -5.4, .07, 0));
   // 墙裙线
-  group.add(box(THREE, 11.0, .055, .05, trimMat, 0, .98, -3.005));
+  group.add(box(THREE, backW - .15, .055, .05, trimMat, (-5.58 + backRight) / 2, .98, -3.005));
   group.add(box(THREE, .05, .055, 6.1, trimMat, -5.405, .98, 0));
 
   // 后墙窗户（3 间后排房间各一扇）+ 左墙一扇小窗
@@ -274,6 +287,8 @@ export function buildHouse(THREE) {
   addWindow(0, 1.38, -3.01, 1.45, 1.02);
   addWindow(3.7, 1.38, -3.01, 1.35, 1.02);
   addWindow(-5.41, 1.42, 0.65, 1.15, .86, Math.PI / 2);
+  if (tier >= 3) addWindow(7.1, 1.38, -3.01, 1.35, 1.02);
+  if (tier >= 4) addWindow(10.0, 1.38, -3.01, 1.35, 1.02);
 
   // 内墙（cutaway 低墙）与门洞
   const innerH = WALL_HEIGHT_INNER;
@@ -300,6 +315,23 @@ export function buildHouse(THREE) {
   // 厨房|阳台 门 x 2.35..4.25
   addInnerWall(1.9, 2.35, -0.16, -0.04);
   addInnerWall(4.25, 5.5, -0.16, -0.04);
+  // H2–H4 扩展内墙与门洞（与核心 DOORS 一致）
+  if (tier >= 2) {
+    addInnerWall(5.44, 5.56, -0.1, 0.45);
+    addInnerWall(5.44, 5.56, 1.95, 3.1);
+  }
+  if (tier >= 3) {
+    addInnerWall(5.44, 5.56, -3.1, -2.55);
+    addInnerWall(5.44, 5.56, -1.05, -0.1);
+    addInnerWall(5.5, 5.9, -0.16, -0.04);
+    addInnerWall(7.8, 8.7, -0.16, -0.04);
+  }
+  if (tier >= 4) {
+    addInnerWall(8.64, 8.76, -3.1, -2.55);
+    addInnerWall(8.64, 8.76, -1.05, -0.1);
+    addInnerWall(8.7, 11.3, -0.16, -0.04);
+    addInnerWall(8.64, 8.76, -0.04, 3.1, .36);
+  }
   // 门洞立柱 + 门槛
   for (const d of DOORS) {
     if (d.wall === 'v') {
@@ -1436,6 +1468,204 @@ function buildNonSlipMat(THREE) {
   return root;
 }
 
+
+/* ================= 正式版：代步车与 20 件扩展家具 ================= */
+export function buildCar(THREE) {
+  const g = new THREE.Group(); g.name = 'family-car';
+  const body = std(THREE, 0x6f8f9f, { roughness: .45, metalness: .25 });
+  const dark = std(THREE, 0x222a30, { roughness: .35, metalness: .5 });
+  const glass = std(THREE, 0x3a5a6b, { roughness: .15, metalness: .4, emissive: 0x213848, emissiveIntensity: .4 });
+  g.add(M(THREE, roundedBoxGeo(THREE, 2.2, .55, 1.1, .14, .05), body, 0, .52, 0));
+  g.add(M(THREE, roundedBoxGeo(THREE, 1.15, .5, 1.0, .12, .05), body, -.1, .95, 0));
+  g.add(box(THREE, 1.0, .34, 1.02, glass, -.1, .97, 0));
+  for (const [x, z] of [[-.7, .55], [-.7, -.55], [.7, .55], [.7, -.55]]) {
+    const w = cyl(THREE, .24, .24, .18, dark, x, .26, z, 16); w.rotation.x = Math.PI / 2; g.add(w);
+  }
+  for (const z of [-.34, .34]) g.add(sph(THREE, .07, std(THREE, 0xfff3c4, { emissive: 0xffd27a, emissiveIntensity: 1.2 }), 1.1, .56, z));
+  // 后座三个同款人头枕（伪人风细节）
+  for (const z of [-.28, 0, .28]) g.add(M(THREE, new THREE.SphereGeometry(.11, 10, 8), std(THREE, 0xe8e1d4, { roughness: .8 }), -.35, 1.02, z));
+  return g;
+}
+function buildRug(THREE) {
+  const g = new THREE.Group();
+  const red = std(THREE, 0x8d3f37, { roughness: .95 });
+  g.add(box(THREE, 2.15, .035, 1.45, red, 0, .025, 0));
+  g.add(box(THREE, 1.85, .012, 1.15, std(THREE, 0xd8b08a, { roughness: .95 }), 0, .048, 0));
+  g.add(box(THREE, .7, .014, .3, std(THREE, 0x5f2c2a), 0, .056, 0));
+  return g;
+}
+function buildRobotVacuum(THREE) {
+  const g = new THREE.Group();
+  g.add(cyl(THREE, .23, .23, .08, std(THREE, 0x2d3238, { roughness: .4 }), 0, .06, 0, 20));
+  g.add(cyl(THREE, .13, .13, .02, std(THREE, 0x11151a, { roughness: .2 }), 0, .105, 0, 20));
+  g.add(cyl(THREE, .045, .045, .022, std(THREE, 0x48d6ff, { emissive: 0x2ec8ff, emissiveIntensity: 1.4 }), 0, .12, -.06, 14));
+  return g;
+}
+function buildWallClock(THREE) {
+  const g = new THREE.Group();
+  const face = cyl(THREE, .22, .22, .045, std(THREE, 0xf4ead7, { roughness: .6 }), 0, .95, 0, 24); face.rotation.x = Math.PI / 2; g.add(face);
+  const rim = cyl(THREE, .25, .25, .03, std(THREE, 0x6b4428, { roughness: .5 }), 0, .95, -.025, 24); rim.rotation.x = Math.PI / 2; g.add(rim);
+  g.add(box(THREE, .018, .13, .012, std(THREE, 0x222222), 0, .99, .03));
+  g.add(box(THREE, .1, .016, .012, std(THREE, 0x222222), .04, .94, .03));
+  return g;
+}
+function buildMicrowave(THREE) {
+  const g = new THREE.Group();
+  const white = std(THREE, 0xe9e6df, { roughness: .55 });
+  g.add(box(THREE, .76, .46, .5, white, 0, .28, 0));
+  g.add(box(THREE, .5, .32, .02, std(THREE, 0x20262b, { roughness: .2 }), -.1, .28, .255));
+  g.add(box(THREE, .38, .22, .012, std(THREE, 0x8a6a45, { emissive: 0xffdc9a, emissiveIntensity: .25 }), -.1, .28, .27));
+  g.add(box(THREE, .05, .3, .035, std(THREE, 0xc8c4bb), .28, .28, .26));
+  return g;
+}
+function buildCoffeeMachine(THREE) {
+  const g = new THREE.Group();
+  const metal = std(THREE, 0x3a3f45, { roughness: .35, metalness: .45 });
+  g.add(box(THREE, .38, .48, .36, metal, -.03, .25, 0));
+  g.add(box(THREE, .26, .06, .28, std(THREE, 0x1c2024), .14, .30, 0));
+  g.add(cyl(THREE, .07, .055, .12, std(THREE, 0xf3eadf, { roughness: .4 }), .14, .12, 0, 16));
+  g.add(cyl(THREE, .02, .02, .04, std(THREE, 0xb6c5cf, { metalness: .6 }), .14, .39, 0, 12));
+  return g;
+}
+function buildWaterPurifier(THREE) {
+  const g = new THREE.Group();
+  g.add(box(THREE, .5, .58, .4, std(THREE, 0xf0f2f3, { roughness: .5 }), 0, .3, 0));
+  g.add(box(THREE, .12, .05, .18, std(THREE, 0x556169, { metalness: .4 }), 0, .61, -.02));
+  g.add(cyl(THREE, .025, .025, .14, std(THREE, 0xb8c8d2, { metalness: .6 }), 0, .55, .2, 10));
+  return g;
+}
+function buildHumidifier(THREE) {
+  const g = new THREE.Group();
+  g.add(cyl(THREE, .17, .2, .38, std(THREE, 0xeaf4f6, { roughness: .35, transparent: true, opacity: .9 }), 0, .21, 0, 18));
+  g.add(cyl(THREE, .09, .09, .03, std(THREE, 0x92d4e4, { emissive: 0x7fd6e8, emissiveIntensity: .8 }), 0, .42, 0, 16));
+  g.add(sph(THREE, .1, std(THREE, 0xffffff, { transparent: true, opacity: .25 }), 0, .52, 0));
+  return g;
+}
+function buildMirror(THREE) {
+  const g = new THREE.Group();
+  g.add(box(THREE, .42, 1.45, .08, std(THREE, 0x5a3d27, { roughness: .6 }), 0, .76, 0));
+  g.add(box(THREE, .34, 1.32, .02, std(THREE, 0xa9c7d4, { roughness: .1, metalness: .6, emissive: 0x324d5c, emissiveIntensity: .25 }), 0, .76, .055));
+  g.add(box(THREE, .5, .06, .26, std(THREE, 0x4c3320), 0, .04, 0));
+  return g;
+}
+function buildBookcase(THREE) {
+  const g = new THREE.Group();
+  const wood = std(THREE, 0x5e4029, { roughness: .7 });
+  g.add(box(THREE, .96, 1.35, .36, wood, 0, .69, 0));
+  for (const y of [.38, .72, 1.06]) g.add(box(THREE, .86, .025, .34, std(THREE, 0x3d2919), 0, y, .01));
+  const cols = [0x8a3d36, 0x355a6e, 0x8f7136, 0x4d6a42, 0x6e4b77];
+  for (let i = 0; i < 5; i++) g.add(box(THREE, .11, .28, .24, std(THREE, cols[i], { roughness: .85 }), -.34 + i * .17, .52, .05));
+  for (let i = 0; i < 5; i++) g.add(box(THREE, .11, .26, .24, std(THREE, cols[(i + 2) % 5], { roughness: .85 }), -.34 + i * .17, .88, .05));
+  return g;
+}
+function buildComputerDesk(THREE) {
+  const g = new THREE.Group();
+  const wood = std(THREE, 0x7b5a3c, { roughness: .7 });
+  g.add(box(THREE, 1.05, .06, .62, wood, 0, .72, 0));
+  for (const x of [-.46, .46]) g.add(box(THREE, .07, .7, .56, wood, x, .36, 0));
+  g.add(box(THREE, .56, .36, .04, std(THREE, 0x171c21, { roughness: .25 }), 0, .98, -.14));
+  g.add(box(THREE, .5, .3, .012, std(THREE, 0x4e7e8f, { emissive: 0x3c7389, emissiveIntensity: .5 }), 0, .98, -.115));
+  g.add(box(THREE, .5, .025, .16, std(THREE, 0xd9d4c9), 0, .77, .12));
+  g.add(box(THREE, .28, .12, .03, std(THREE, 0x9c3a3a), .31, .82, .1));
+  return g;
+}
+function buildNursingBed(THREE) {
+  const g = new THREE.Group();
+  const frame = std(THREE, 0xbfc7cb, { roughness: .4, metalness: .35 });
+  g.add(box(THREE, 1.38, .18, 1.96, frame, 0, .32, 0));
+  g.add(box(THREE, 1.24, .2, 1.82, std(THREE, 0xd9e3e4, { roughness: .9 }), 0, .48, 0));
+  g.add(box(THREE, 1.0, .12, .42, std(THREE, 0xf5f1e8), 0, .62, -.68));
+  for (const x of [-.64, .64]) {
+    for (const z of [-.55, 0, .55]) g.add(cyl(THREE, .022, .022, .55, frame, x, .68, z, 10));
+    g.add(box(THREE, .04, .04, 1.25, frame, x, .93, 0));
+  }
+  return g;
+}
+function buildGrabBar(THREE) {
+  const g = new THREE.Group();
+  const metal = std(THREE, 0xc7d1d6, { roughness: .18, metalness: .8 });
+  for (const z of [-.28, .28]) g.add(cyl(THREE, .025, .025, .5, metal, 0, .32, z, 10));
+  const bar = cyl(THREE, .032, .032, .7, metal, 0, .55, 0, 12); bar.rotation.x = Math.PI / 2; g.add(bar);
+  return g;
+}
+function buildMedicineBox(THREE) {
+  const g = new THREE.Group();
+  g.add(box(THREE, .46, .3, .32, std(THREE, 0xf2f0ea, { roughness: .5 }), 0, .17, 0));
+  g.add(box(THREE, .16, .05, .015, std(THREE, 0xd13b3b), 0, .2, .17));
+  g.add(box(THREE, .05, .16, .015, std(THREE, 0xd13b3b), 0, .2, .17));
+  return g;
+}
+function buildDogBed(THREE) {
+  const g = new THREE.Group();
+  const rim = std(THREE, 0x7a5b45, { roughness: .95 });
+  g.add(cyl(THREE, .46, .46, .14, rim, 0, .09, 0, 20));
+  g.add(cyl(THREE, .36, .36, .05, std(THREE, 0xd8c3a5, { roughness: .95 }), 0, .17, 0, 20));
+  // 窝垫上印着一只闭眼的狗
+  g.add(cyl(THREE, .13, .13, .01, std(THREE, 0x8a6a4f), 0, .2, 0, 14));
+  return g;
+}
+function buildGpigCage(THREE) {
+  const g = new THREE.Group();
+  const base = std(THREE, 0x3f7d6a, { roughness: .6 });
+  g.add(box(THREE, .86, .1, .5, base, 0, .06, 0));
+  const wire = std(THREE, 0xb9c4c9, { roughness: .35, metalness: .5 });
+  for (let i = 0; i < 6; i++) g.add(cyl(THREE, .012, .012, .36, wire, -.4 + i * .16, .28, -.23, 6));
+  for (let i = 0; i < 4; i++) g.add(cyl(THREE, .012, .012, .86, wire, 0, .28, -.16 + i * .11, 6));
+  g.add(box(THREE, .86, .025, .5, wire, 0, .46, 0));
+  g.add(sph(THREE, .07, std(THREE, 0xd8b48a), -.2, .17, .06));
+  g.add(sph(THREE, .065, std(THREE, 0xc49a6c), 0, .17, -.04));
+  g.add(sph(THREE, .07, std(THREE, 0xe2c39d), .2, .17, .05));
+  return g;
+}
+function buildBirdCage(THREE) {
+  const g = new THREE.Group();
+  const wire = std(THREE, 0xc7c2b0, { roughness: .35, metalness: .5 });
+  g.add(cyl(THREE, .26, .28, .08, std(THREE, 0x5f4633), 0, .06, 0, 16));
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
+    g.add(cyl(THREE, .012, .012, .72, wire, Math.cos(a) * .23, .46, Math.sin(a) * .23, 6));
+  }
+  g.add(cyl(THREE, .02, .02, .48, std(THREE, 0x7a4d31), 0, .52, 0, 8));
+  g.add(M(THREE, new THREE.TorusGeometry(.2, .018, 6, 18), wire, 0, .84, 0));
+  g.add(sph(THREE, .06, std(THREE, 0x43b05d), .04, .55, 0));
+  return g;
+}
+function buildSoundMat(THREE) {
+  const g = new THREE.Group();
+  g.add(box(THREE, 1.8, .05, 1.3, std(THREE, 0x3d4654, { roughness: .98 }), 0, .035, 0));
+  for (let i = 0; i < 4; i++) g.add(box(THREE, .35, .012, 1.1, std(THREE, 0x2c3440, { roughness: .98 }), -.62 + i * .41, .066, 0));
+  return g;
+}
+function buildPhotoFrame(THREE) {
+  const g = new THREE.Group();
+  const wood = std(THREE, 0x6b4a2f, { roughness: .6 });
+  g.add(box(THREE, .6, .48, .06, wood, 0, .62, 0));
+  g.add(box(THREE, .5, .38, .02, std(THREE, 0x8ea6a1, { roughness: .4 }), 0, .62, .045));
+  for (const [x, c] of [[-.14, 0xe8d1b0], [0, 0xd8b48e], [.14, 0xe2bea2]]) g.add(sph(THREE, .055, std(THREE, c), x, .65, .07));
+  g.add(box(THREE, .16, .04, .22, wood, 0, .02, 0));
+  return g;
+}
+function buildDiffuser(THREE) {
+  const g = new THREE.Group();
+  g.add(cyl(THREE, .08, .1, .18, std(THREE, 0xdcecf0, { roughness: .2, transparent: true, opacity: .8 }), 0, .11, 0, 16));
+  for (let i = 0; i < 5; i++) {
+    const stick = cyl(THREE, .008, .008, .32, std(THREE, 0x6b4a34), 0, .34, 0, 6);
+    stick.rotation.z = (i - 2) * .16; g.add(stick);
+  }
+  return g;
+}
+function buildBalloon(THREE) {
+  const g = new THREE.Group();
+  const cols = [0xe5534b, 0x4c9be8, 0xf1c84b];
+  for (let i = 0; i < 3; i++) {
+    const bx = (i - 1) * .16, by = 1.1 + (i === 1 ? .12 : 0), bz = (i % 2 ? .05 : -.04);
+    const b = sph(THREE, .13, std(THREE, cols[i], { roughness: .35 }), bx, by, bz, 14, 10); b.scale.y = 1.2; g.add(b);
+    g.add(cyl(THREE, .004, .004, by - .05, std(THREE, 0xd9d4c9), bx, (by - .05) / 2, bz, 4));
+  }
+  g.add(cyl(THREE, .02, .02, .04, std(THREE, 0x888888), 0, .02, 0, 8));
+  return g;
+}
+
 export const FURNITURE_BUILDERS = {
   sofa: buildSofa, tv: buildTv, coffee: buildCoffee, floorLamp: buildFloorLamp,
   fridge: buildFridge, stove: buildStove, dining: buildDining, dishwasher: buildDishwasher,
@@ -1444,6 +1674,11 @@ export const FURNITURE_BUILDERS = {
   deskLamp: buildDeskLamp, heater: buildHeater,
   airPurifier: buildAirPurifier, washer: buildWasher, wardrobe: buildWardrobe, bookshelf: buildBookshelf,
   toyBox: buildToyBox, catTree: buildCatTree, fishTank: buildFishTank, nonSlipMat: buildNonSlipMat,
+  rug: buildRug, robotVacuum: buildRobotVacuum, wallClock: buildWallClock, microwave: buildMicrowave,
+  coffeeMachine: buildCoffeeMachine, waterPurifier: buildWaterPurifier, humidifier: buildHumidifier,
+  mirror: buildMirror, bookcase: buildBookcase, computerDesk: buildComputerDesk, nursingBed: buildNursingBed,
+  grabBar: buildGrabBar, medicineBox: buildMedicineBox, dogBed: buildDogBed, gpigCage: buildGpigCage,
+  birdCage: buildBirdCage, soundMat: buildSoundMat, photoFrame: buildPhotoFrame, diffuser: buildDiffuser, balloon: buildBalloon,
 };
 
 export function buildFurniture(THREE, id) {
