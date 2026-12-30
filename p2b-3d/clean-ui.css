@@ -375,6 +375,16 @@ body[data-phase="night"] .toast{bottom:92px}
 .shop-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .shop-tab{border:1px solid rgba(140,170,205,.3);background:rgba(18,25,38,.78);color:#cfdcec;border-radius:999px;padding:6px 12px;font-size:12px;cursor:pointer}
 .shop-tab.active{background:#2f886a;border-color:#7fe0a8;color:#fff}
+.shop-shelf{display:flex;flex-direction:column;gap:4px;margin:2px 0 2px}
+.shop-diff{display:flex;align-items:center;gap:9px;border:1px solid rgba(255,209,120,.32);border-radius:12px;background:linear-gradient(90deg,rgba(56,40,20,.68),rgba(18,25,38,.72));padding:8px 10px}
+.sd-icon{font-size:22px;width:30px;text-align:center;flex:0 0 auto}
+.sd-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sd-main b{font-size:13px;color:#ffe0a3}
+.sd-main span{font-size:11px;color:#b9c7d8}
+.shop-diff .btn{flex:0 0 auto;white-space:nowrap}
+.shop-diff-note{font-size:10px;line-height:1.5;color:#8fa4bc;padding:0 4px}
+.shop-empty{border:1px dashed rgba(140,170,205,.28);border-radius:12px;padding:26px 14px;text-align:center;font-size:12px;line-height:1.8;color:#93a6ba}
+.carry-chip.off{border-color:rgba(140,170,205,.28);background:rgba(20,28,42,.72);color:#9fb2c8;opacity:.85}
 .shop-layout{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:10px;min-height:0;flex:1}
 .shop-list{overflow:auto;display:flex;flex-direction:column;gap:7px;padding-right:4px}
 .shop-item{display:flex;align-items:flex-start;gap:10px;border:1px solid rgba(140,170,205,.22);border-radius:12px;background:rgba(16,23,36,.78);padding:9px 10px}

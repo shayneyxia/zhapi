@@ -316,6 +316,80 @@ export const SHOP_ITEMS = [
   ...FURNITURE.map(f => ({ id: f.id, pid: f.pid, name: f.name, icon: f.icon, price: FURNITURE_PRICES[f.id] ?? f.price ?? 500, desc: f.effectText, effectText: f.effectText, shopCategory: 'furniture', fit: f.fit })),
 ];
 
+/* ---------------- 商店：按难度分批随机货架 ----------------
+   难度 = 户型 H1–H4 + 夜班资历（每 8 夜升 1 档，最多 +2），共 D1–D6。
+   每档货架件数 6/8/10/12/14/16；每件商品有最低解锁难度；每夜随机抽一批，
+   下一档户型（house_2 → house_3 → house_4）满足前置时必上架。 */
+export const SHOP_DIFFS = [
+  { level: 1, id: 'D1', name: '新手上路', desc: '起步小家 · 只想安稳过夜', shelf: 6, icon: '🌱' },
+  { level: 2, id: 'D2', name: '温饱之家', desc: '夜班渐渐熟练 · 开始添置小物', shelf: 8, icon: '🏠' },
+  { level: 3, id: 'D3', name: '小康人家', desc: '有了一点积蓄 · 讲究品质', shelf: 10, icon: '🛋️' },
+  { level: 4, id: 'D4', name: '宽裕生活', desc: '日子宽裕起来 · 大件与家装', shelf: 12, icon: '🏡' },
+  { level: 5, id: 'D5', name: '精致居家', desc: '把家过成样板间', shelf: 14, icon: '✨' },
+  { level: 6, id: 'D6', name: '豪宅人生', desc: '大户型人家的日常', shelf: 16, icon: '🏘️' },
+];
+export const SHOP_DIFF_SIZE = SHOP_DIFFS.map(d => d.shelf);
+export function shopDifficultyFor(houseTier = 1, nightsDone = 0) {
+  const t = Math.max(1, Math.min(4, Number(houseTier) || 1));
+  const stage = Math.min(2, Math.max(0, Math.floor((Number(nightsDone) || 0) / 8)));
+  return Math.max(1, Math.min(6, t + stage));
+}
+export function shopDiffInfo(level = 1) {
+  return SHOP_DIFFS[Math.max(0, Math.min(SHOP_DIFFS.length - 1, (Number(level) || 1) - 1))];
+}
+export function shopItemUnlockDiff(it) {
+  if (!it) return 1;
+  if (it.shopCategory === 'big') return it.id === 'house_2' ? 1 : it.id === 'house_3' ? 2 : it.id === 'car' ? 3 : it.id === 'house_4' ? 3 : 2;
+  const price = Number(it.price) || 0;
+  if (it.shopCategory === 'function') return price <= 500 ? 1 : price <= 1000 ? 2 : 3;
+  if (it.shopCategory === 'upgrade') return price <= 800 ? 2 : 3;
+  if (price <= 500) return 1;
+  if (price <= 900) return 2;
+  if (price <= 1300) return 3;
+  if (price <= 1800) return 4;
+  return 5;
+}
+export function shopPrereqMet(it, houseTier = 1) {
+  if (!it) return false;
+  const t = Number(houseTier) || 1;
+  if (it.id === 'house_2') return t === 1;
+  if (it.id === 'house_3') return t === 2;
+  if (it.id === 'house_4') return t === 3;
+  return true;
+}
+export function shopNextHouseId(houseTier = 1, ownedIds = []) {
+  const owned = new Set(ownedIds);
+  const t = Number(houseTier) || 1;
+  const id = t === 1 ? 'house_2' : t === 2 ? 'house_3' : t === 3 ? 'house_4' : null;
+  if (!id || owned.has(id)) return null;
+  const it = SHOP_ITEMS.find(x => x.id === id);
+  return it && shopPrereqMet(it, t) ? id : null;
+}
+export function rollShopBatch({ ownedIds = [], houseTier = 1, nightsDone = 0, seed = 1, size = null } = {}) {
+  const diff = shopDifficultyFor(houseTier, nightsDone);
+  const want = Math.max(1, size == null ? SHOP_DIFF_SIZE[diff - 1] : size);
+  const owned = new Set(ownedIds || []);
+  const eligible = SHOP_ITEMS
+    .filter(it => !owned.has(it.id) && shopPrereqMet(it, houseTier) && shopItemUnlockDiff(it) <= diff)
+    .map(it => it.id);
+  const rng = makeRng((Number(seed) >>> 0) || 1);
+  const pool = eligible.slice();
+  const out = [];
+  const nextHouse = shopNextHouseId(houseTier, ownedIds);
+  if (nextHouse && pool.includes(nextHouse)) { out.push(nextHouse); pool.splice(pool.indexOf(nextHouse), 1); }
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+  }
+  while (out.length < want && pool.length) out.push(pool.shift());
+  // 让保底户型也随机落在货架位置，不总排第一
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = out[i]; out[i] = out[j]; out[j] = tmp;
+  }
+  return out;
+}
+
 export const DEFAULT_LAYOUT = Object.fromEntries(FURNITURE.map(f => [
   f.id, { placed: f.default.placed, x: f.default.x, z: f.default.z, rot: f.default.rot },
 ]));

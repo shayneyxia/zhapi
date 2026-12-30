@@ -103,6 +103,47 @@ ok(Math.abs(effAll.actionSleepPct.study - (-0.3)) < 1e-6, '代步车学习动作
 const sc = c.scoreStats({ H: 10, B: 90, S: 510, M: 230, Mmax: 230 });
 ok(sc.total === 83 && sc.grade === 'A', '评分公式 83/A → ' + sc.total + '/' + sc.grade);
 
+// 商店：难度分档 + 每夜随机货架
+{
+  ok(JSON.stringify(c.SHOP_DIFF_SIZE) === '[6,8,10,12,14,16]', '商店货架件数 6/8/10/12/14/16');
+  ok(c.shopDifficultyFor(1, 0) === 1 && c.shopDifficultyFor(1, 8) === 2 && c.shopDifficultyFor(1, 16) === 3 && c.shopDifficultyFor(1, 80) === 3, '难度：H1 随夜班 1→2→3 封顶');
+  ok(c.shopDifficultyFor(2, 0) === 2 && c.shopDifficultyFor(3, 8) === 4 && c.shopDifficultyFor(4, 24) === 6, '难度：户型 H2/H3/H4 递进到 D6');
+  ok(c.SHOP_ITEMS.every(it => c.shopItemUnlockDiff(it) >= 1 && c.shopItemUnlockDiff(it) <= 6), '58 件商品都有 1–6 级解锁难度');
+  for (const tier of [1, 2, 3, 4]) {
+    const nights = tier === 1 ? 0 : 24;
+    const diff = c.shopDifficultyFor(tier, nights);
+    const batch = c.rollShopBatch({ ownedIds: [...c.STARTER_OWNED], houseTier: tier, nightsDone: nights, seed: 42 });
+    const want = c.SHOP_DIFF_SIZE[diff - 1];
+    ok(batch.length === want && new Set(batch).size === batch.length, `D${diff}/H${tier} 货架恰好 ${batch.length} 件不重复`);
+    ok(batch.every(id => { const it = c.SHOP_ITEMS.find(x => x.id === id); return it && !c.STARTER_OWNED.includes(id) && c.shopItemUnlockDiff(it) <= diff && c.shopPrereqMet(it, tier); }), `D${diff}/H${tier} 货架商品均达难度且满足前置`);
+    if (tier < 4) {
+      const nextId = tier === 1 ? 'house_2' : tier === 2 ? 'house_3' : 'house_4';
+      ok(batch.includes(nextId), `H${tier} 下一档户型 ${nextId} 必上架`);
+    }
+  }
+  const b1 = c.rollShopBatch({ ownedIds: [...c.STARTER_OWNED], houseTier: 1, nightsDone: 0, seed: 7 });
+  const b1b = c.rollShopBatch({ ownedIds: [...c.STARTER_OWNED], houseTier: 1, nightsDone: 0, seed: 7 });
+  const b1c = c.rollShopBatch({ ownedIds: [...c.STARTER_OWNED], houseTier: 1, nightsDone: 0, seed: 8 });
+  ok(JSON.stringify(b1) === JSON.stringify(b1b), '同种子货架可复现');
+  ok(JSON.stringify(b1) !== JSON.stringify(b1c), '不同种子货架不同');
+  // 拥有后不再上架；下一档住宅升级后释放新一批（模拟买光上期非户型商品，但没买 house_2）
+  const boughtNotHouse = b1.filter(id => id !== 'house_2');
+  const b2 = c.rollShopBatch({ ownedIds: [...c.STARTER_OWNED, ...boughtNotHouse], houseTier: 1, nightsDone: 0, seed: 9 });
+  ok(b2.filter(id => id !== 'house_2').every(id => !b1.includes(id)), '已拥有的上期商品不再重复上架');
+  ok(b2.includes('house_2'), '未买下 house_2 时仍保底上架');
+  // 可收集性：模拟不断换夜抽货架，58 件最终都能出现在货架并买齐
+  const allOwned = new Set(c.STARTER_OWNED);
+  let simTier = 1;
+  for (let i = 0; i < 800; i++) {
+    const batch = c.rollShopBatch({ ownedIds: [...allOwned], houseTier: simTier, nightsDone: 24, seed: 1000 + i });
+    for (const id of batch) allOwned.add(id);
+    if (allOwned.has('house_2')) simTier = Math.max(simTier, 2);
+    if (allOwned.has('house_3')) simTier = Math.max(simTier, 3);
+    if (allOwned.has('house_4')) simTier = Math.max(simTier, 4);
+  }
+  ok(c.SHOP_ITEMS.every(it => allOwned.has(it.id)), '长期夜班 + 换房可逐步买齐 58 件商店商品');
+}
+
 // 动作阶段/隐蔽匹配
 const evInfo = c.effectiveEventInfo(c.EVENTS.homework, 'kids', effAll);
 const out = c.computeActionOutcome(c.ACTION_BY_ID.prep, evInfo, effAll);
@@ -115,13 +156,14 @@ const app = fs.readFileSync(new URL('../app.mjs', import.meta.url), 'utf8');
 ok((app.match(/SLOT_COUNT = 4/g) || []).length === 1, '4 存档槽常量');
 ok(app.includes('zhapi_family_v3_slot_'), '存档槽 key 前缀');
 ok(app.includes('function buyShopItem') && app.includes('function toggleCarryItem'), '商店购买与携带接口存在');
+ok(app.includes('function ensureShopStock') && app.includes('function rerollShopStock') && app.includes('data-shop-reroll') && app.includes('本期货架没有该商品'), '商店随机货架 / 换一批 / 购买校验已接入');
 ok(app.includes('function startDailyChallenge') && app.includes('function startEndlessRun'), '每日挑战与无尽接口存在');
 ok(app.includes('function renderShareCanvas'), '分享图 Canvas');
 const models = fs.readFileSync(new URL('../models.mjs', import.meta.url), 'utf8');
 let builders = 0; for (const f of c.FURNITURE) if (models.includes(f.id + ': build') || models.includes('function build' + f.id[0].toUpperCase())) builders++;
 ok(builders >= 20, '扩展家具 builder 已接线（抽样 ' + builders + '）');
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-ok(['slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'settings-modal', 'share-modal', 'btn-home-daily', 'btn-home-endless', 'btn-share'].every(id => html.includes(id)), '新 UI 入口全部存在');
+ok(['slots-modal', 'shop-modal', 'achievements-modal', 'collection-modal', 'settings-modal', 'share-modal', 'btn-home-daily', 'btn-home-endless', 'btn-share', 'shop-shelf'].every(id => html.includes(id)), '新 UI 入口全部存在');
 
 console.log(fail ? ('FAILED ' + fail) : 'ALL FORMAL REGRESSION PASS');
 process.exit(fail ? 1 : 0);
