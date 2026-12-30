@@ -1,0 +1,746 @@
+/* 扎啤家庭 · P2-B 3D 垂直切片 · 纯数据 / 数值 / 摆放 / 寻路核心（与渲染无关）
+   包含：1 户型 5 室（H1 一居）、4 种可切换房间用途、16 件家具、摆放 OBB 碰撞与数值预览、
+   事件队列 / 有效 Lv / 动作实际消耗与收益、0.5m 网格 A* 寻路、四指标评分。 */
+
+export const FOOTPRINT = { x0: -5.5, x1: 5.5, z0: -3.1, z1: 3.1 };
+export const EDITABLE_ROOM_IDS = ['living', 'kitchen', 'master', 'second'];
+export const BASE_SMAX = 480;
+export const BASE_BUDGET = 160;
+
+export const USES = {
+  living: {
+    id: 'living', name: '客厅', icon: '🛋️', color: '#3f9992', floorTint: '#f2e1c6',
+    eventId: 'dog_chew',
+    desc: '狗啃沙发 / 全家福离谱事件；适配沙发、电视柜、茶几、落地灯',
+    fitSummary: '客厅事件 H +1 · 情绪事件 H +1 · 装饰 / 事件池',
+  },
+  kitchen: {
+    id: 'kitchen', name: '厨房', icon: '🍳', color: '#e5a152', floorTint: '#f4dec0',
+    eventId: 'kitchen_food',
+    desc: '冰箱食材告急；适配冰箱、燃气灶、餐桌椅、洗碗机',
+    fitSummary: '食材事件 Lv−1 · 家务动作睡眠 −50% / −10% · 家庭活动 H +1',
+  },
+  master: {
+    id: 'master', name: '主卧', icon: '🛏️', color: '#9b8ad6', floorTint: '#e9dfe9',
+    eventId: 'elder_night',
+    desc: '老人起夜；适配双人床、床头柜、小夜灯、助眠枕',
+    fitSummary: '睡眠上限 +30 / +60 · 起夜事件 Lv−1 · 装饰',
+  },
+  second: {
+    id: 'second', name: '次卧', icon: '📚', color: '#e78f8f', floorTint: '#f3ded8',
+    eventId: 'homework',
+    desc: '孩子作业写不完；适配儿童床、儿童书桌、台灯',
+    fitSummary: '学习事件 Lv−1 · 学习动作睡眠 −10min · 睡眠事件 H +1',
+  },
+  balcony: {
+    id: 'balcony', name: '阳台·卫浴', icon: '🚿', color: '#7ec8e3', floorTint: '#e2edf0',
+    eventId: null, fixed: true,
+    desc: '固定用途（不参与切换）；适配热水器，作为宠物活动与晾晒区',
+    fitSummary: '冬季房屋事件 Lv−1（本夜暂未生效）',
+  },
+};
+export const EDITABLE_USES = ['living', 'kitchen', 'master', 'second'];
+
+export const ROOMS = [
+  { id: 'master', name: '主卧', x0: -5.5, x1: -1.9, z0: -3.1, z1: -0.1, editable: true, defaultUse: 'master' },
+  { id: 'second', name: '次卧', x0: -1.9, x1: 1.9, z0: -3.1, z1: -0.1, editable: true, defaultUse: 'second' },
+  { id: 'kitchen', name: '厨房', x0: 1.9, x1: 5.5, z0: -3.1, z1: -0.1, editable: true, defaultUse: 'kitchen' },
+  { id: 'living', name: '客厅', x0: -5.5, x1: 1.9, z0: -0.1, z1: 3.1, editable: true, defaultUse: 'living' },
+  { id: 'balcony', name: '阳台·卫浴', x0: 1.9, x1: 5.5, z0: -0.1, z1: 3.1, editable: false, defaultUse: 'balcony' },
+];
+export const ROOM_BY_ID = Object.fromEntries(ROOMS.map(r => [r.id, r]));
+
+export const WALL_HEIGHT_OUTER = 2.05;
+export const WALL_HEIGHT_INNER = 0.52;
+export const DOORS = [
+  { id: 'master_second', wall: 'v', x: -1.9, a: -2.55, b: -1.05, rooms: ['master', 'second'] },
+  { id: 'second_kitchen', wall: 'v', x: 1.9, a: -2.55, b: -1.05, rooms: ['second', 'kitchen'] },
+  { id: 'living_balcony', wall: 'v', x: 1.9, a: 0.45, b: 1.95, rooms: ['living', 'balcony'] },
+  { id: 'master_living', wall: 'h', z: -0.1, a: -4.45, b: -2.45, rooms: ['master', 'living'] },
+  { id: 'second_living', wall: 'h', z: -0.1, a: -1.3, b: 0.45, rooms: ['second', 'living'] },
+  { id: 'kitchen_balcony', wall: 'h', z: -0.1, a: 2.35, b: 4.25, rooms: ['kitchen', 'balcony'] },
+];
+// 摆放合法性通过 OBB 碰撞 + 临时网格连通性校验（确保不会把门洞 / 房间堵死）
+export const DOOR_ZONES = [];
+
+/* ---------------- 16 件家具 / 软装 ---------------- */
+export const FURNITURE = [
+  {
+    id: 'sofa', pid: 'P015', name: '三人沙发', icon: '🛋️', fit: ['living'], footprint: [2.7, 0.9],
+    effectText: '客厅事件 H 正向 +1', shortEffect: '客厅事件 H +1',
+    fx: { type: 'hBonus', tags: ['living'], value: 1, sourceTag: '客厅事件' },
+    default: { placed: true, x: -4.0, z: 2.5, rot: 0 }, recommended: { x: -4.0, z: 2.5, rot: 0 },
+    visualTip: '四个坐垫永远像没人坐过',
+  },
+  {
+    id: 'tv', pid: 'P016', name: '电视柜 + 电视', icon: '📺', fit: ['living'], footprint: [1.6, 0.5],
+    effectText: '装饰 · 解锁电视新闻 / 动画片事件池', shortEffect: '电视事件池',
+    fx: { type: 'eventPool', label: '电视新闻 / 动画片', tags: ['living'] },
+    default: { placed: true, x: -5.0, z: 1.0, rot: 90 }, recommended: { x: -5.0, z: 1.0, rot: 90 },
+    visualTip: '待机屏幕里映出一个背对镜头的家人',
+  },
+  {
+    id: 'coffee', pid: 'P017', name: '茶几', icon: '☕', fit: ['living'], footprint: [1.0, 0.6],
+    effectText: '装饰（玻璃面上擦不掉的掌印）', shortEffect: '装饰',
+    fx: null,
+    default: { placed: true, x: -1.5, z: 2.0, rot: 0 }, recommended: { x: -1.5, z: 2.0, rot: 0 },
+    visualTip: '玻璃面上有擦不掉的掌印',
+  },
+  {
+    id: 'floorLamp', pid: 'P019', name: '落地灯', icon: '💡', fit: ['living'], footprint: [0.55, 0.55],
+    effectText: '情绪类事件 H 正向 +1', shortEffect: '情绪事件 H +1',
+    fx: { type: 'hBonus', tags: ['emotion'], value: 1, sourceTag: '情绪事件' },
+    default: { placed: true, x: -0.5, z: 2.5, rot: 0 }, recommended: { x: -0.5, z: 2.5, rot: 0 },
+    visualTip: '灯罩投下的影子总比灯高',
+  },
+  {
+    id: 'fridge', pid: 'P023', name: '冰箱', icon: '🧊', fit: ['kitchen'], footprint: [0.75, 0.7],
+    effectText: '食材类事件 Lv −1', shortEffect: '食材事件 Lv−1',
+    fx: { type: 'eventLv', tags: ['food'], value: -1, sourceTag: '食材事件' },
+    default: { placed: true, x: 4.5, z: -2.5, rot: 0 }, recommended: { x: 4.5, z: -2.5, rot: 0 },
+    visualTip: '门上贴满同一张全家福磁贴',
+  },
+  {
+    id: 'stove', pid: 'P024', name: '燃气灶 + 抽油烟机', icon: '🍳', fit: ['kitchen'], footprint: [1.4, 0.65],
+    effectText: '家务类动作睡眠 −10%', shortEffect: '家务动作 −10%',
+    fx: { type: 'actionSleepPct', tags: ['chores'], value: -0.10, sourceTag: '燃气灶' },
+    default: { placed: true, x: 3.0, z: -2.5, rot: 0 }, recommended: { x: 3.0, z: -2.5, rot: 0 },
+    visualTip: '蓝色火焰永远打着，从没人关',
+  },
+  {
+    id: 'dining', pid: 'P026', name: '餐桌椅', icon: '🍽️', fit: ['kitchen', 'living'], footprint: [1.2, 1.2],
+    effectText: '家庭活动 H 正向 +1', shortEffect: '家庭活动 H +1',
+    fx: { type: 'hBonus', tags: ['family'], value: 1, sourceTag: '家庭活动' },
+    default: { placed: true, x: 4.0, z: -1.0, rot: 0 }, recommended: { x: 4.0, z: -1.0, rot: 0 },
+    visualTip: '四把椅子永远对齐，一丝不差',
+  },
+  {
+    id: 'dishwasher', pid: 'P006', name: '洗碗机', icon: '🧼', fit: ['kitchen'], footprint: [0.7, 0.65],
+    effectText: '家务类动作睡眠 −50%', shortEffect: '家务动作 −50%',
+    fx: { type: 'actionSleepPct', tags: ['chores'], value: -0.50, sourceTag: '洗碗机' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: 2.5, z: -1.5, rot: 0 },
+    visualTip: '玻璃门后碗碟自动摆动，像有人手在擦',
+  },
+  {
+    id: 'bedDouble', pid: 'P030', name: '双人床', icon: '🛏️', fit: ['master'], footprint: [1.7, 2.2],
+    effectText: '睡眠上限 +30 min', shortEffect: '睡眠上限 +30min',
+    fx: { type: 'sleepMax', value: 30, sourceTag: '双人床' },
+    default: { placed: true, x: -4.5, z: -1.5, rot: 0 }, recommended: { x: -4.5, z: -1.5, rot: 0 },
+    visualTip: '被褥平整得像酒店样板间，中间的凹痕却有两个',
+  },
+  {
+    id: 'nightstand', pid: 'P032', name: '床头柜', icon: '🗄️', fit: ['master'], footprint: [0.5, 0.45],
+    effectText: '装饰（抽屉永远关不严）', shortEffect: '装饰',
+    fx: null,
+    default: { placed: true, x: -3.0, z: -2.5, rot: 0 }, recommended: { x: -3.0, z: -2.5, rot: 0 },
+    visualTip: '抽屉永远关不严',
+  },
+  {
+    id: 'nightLight', pid: 'P001', name: '小夜灯', icon: '🍄', fit: ['master', 'second'], footprint: [0.4, 0.4],
+    effectText: '起夜类事件 Lv −1', shortEffect: '起夜事件 Lv−1',
+    fx: { type: 'eventLv', tags: ['night'], value: -1, sourceTag: '起夜事件' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: -2.5, z: -2.5, rot: 0 },
+    visualTip: '奶黄色蘑菇灯罩，光晕边缘泛一点点绿',
+  },
+  {
+    id: 'sleepPillow', pid: 'P004', name: '助眠枕', icon: '🛌', fit: ['master'], footprint: [0.55, 0.4],
+    effectText: '睡眠上限 +60 min（同类取最高）', shortEffect: '睡眠上限 +60min',
+    fx: { type: 'sleepMax', value: 60, sourceTag: '助眠枕' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: -3.0, z: -0.5, rot: 0 },
+    visualTip: '枕面印着一张闭眼微笑的脸',
+  },
+  {
+    id: 'childBed', pid: 'P040', name: '儿童床', icon: '🛏️', fit: ['second'], footprint: [1.0, 1.6],
+    effectText: '睡眠 / 起夜类事件 H 正向 +1', shortEffect: '起夜事件 H +1',
+    fx: { type: 'hBonus', tags: ['night'], value: 1, sourceTag: '睡眠事件' },
+    default: { placed: true, x: 0.0, z: -2.0, rot: 90 }, recommended: { x: 0.0, z: -2.0, rot: 90 },
+    visualTip: '床底有一只脚趾朝上的拖鞋',
+  },
+  {
+    id: 'childDesk', pid: 'P035', name: '儿童书桌', icon: '✏️', fit: ['second'], footprint: [0.8, 0.8],
+    effectText: '学习类动作睡眠 −10 min', shortEffect: '学习动作 −10min',
+    fx: { type: 'actionSleepMin', tags: ['study'], value: -10, sourceTag: '儿童书桌' },
+    default: { placed: true, x: -1.0, z: -1.0, rot: 0 }, recommended: { x: -1.0, z: -1.0, rot: 0 },
+    visualTip: '桌角刻着一行「别写了，看镜头」',
+  },
+  {
+    id: 'deskLamp', pid: 'P036', name: '台灯', icon: '🪔', fit: ['second'], footprint: [0.45, 0.45],
+    effectText: '学习类事件 Lv −1', shortEffect: '学习事件 Lv−1',
+    fx: { type: 'eventLv', tags: ['study'], value: -1, sourceTag: '学习事件' },
+    default: { placed: false, x: -9, z: -9, rot: 0 }, recommended: { x: 0.5, z: -1.0, rot: 0 },
+    visualTip: '灯光下作业本上的字迹像被改过',
+  },
+  {
+    id: 'heater', pid: 'P029', name: '热水器', icon: '🚿', fit: ['balcony'], footprint: [0.65, 0.6],
+    effectText: '冬季房屋事件 Lv −1（本夜暂未生效）', shortEffect: '冬季事件 Lv−1',
+    fx: { type: 'eventLv', tags: ['winter'], value: -1, sourceTag: '冬季事件' },
+    default: { placed: true, x: 4.5, z: 0.5, rot: 0 }, recommended: { x: 4.5, z: 0.5, rot: 0 },
+    visualTip: '显示屏温度恒定 42℃，从不变',
+  },
+];
+export const FURNITURE_BY_ID = Object.fromEntries(FURNITURE.map(f => [f.id, f]));
+
+export const DEFAULT_LAYOUT = Object.fromEntries(FURNITURE.map(f => [
+  f.id, { placed: f.default.placed, x: f.default.x, z: f.default.z, rot: f.default.rot },
+]));
+export const RECOMMENDED_LAYOUT = Object.fromEntries(FURNITURE.map(f => [
+  f.id, { placed: true, x: f.recommended.x, z: f.recommended.z, rot: f.recommended.rot },
+]));
+export const DEFAULT_ROOM_USES = Object.fromEntries(ROOMS.map(r => [r.id, r.defaultUse]));
+
+/* ---------------- 动作 ---------------- */
+export const ACTIONS = [
+  {
+    id: 'empathy', name: '共情倾听', emoji: '👂', role: 'listen', tags: ['listen', 'emotion'],
+    sleep: 20, budget: 0, dH: 8, dB: -3, dE: 15, desc: '蹲下来先安抚，让情绪落地',
+  },
+  {
+    id: 'diy', name: '亲自下场', emoji: '🛠️', role: 'solve', tags: ['solve', 'physical'],
+    sleep: 30, budget: 12, dH: 12, dB: 8, dE: 8, desc: '动手解决 / 修好现场（材料费 ¥12）',
+  },
+  {
+    id: 'chores', name: '一起做家务', emoji: '🧹', role: 'chores', tags: ['chores'],
+    sleep: 20, budget: 0, dH: 8, dB: 2, dE: 4, desc: '一起收拾残局；洗碗机 / 燃气灶可减耗',
+  },
+  {
+    id: 'prep', name: '提前备书包', emoji: '🎒', role: 'prep', tags: ['prep', 'study'],
+    sleep: 20, budget: 8, dH: 4, dB: 0, dE: 4, desc: '提前准备学习用品；儿童书桌可减耗',
+  },
+  {
+    id: 'scold', name: '严厉批评', emoji: '💢', role: 'scold', tags: ['special'],
+    sleep: 8, budget: 0, dH: -10, dB: 7, dE: -15, desc: '应急快进：立即关闭整件事件（无视步数）',
+    instantClose: true,
+  },
+  {
+    id: 'ignore', name: '冷处理', emoji: '🙈', role: 'ignore', tags: ['special'],
+    sleep: 0, budget: 0, dH: -4, dB: 3, dE: -8, desc: '0 消耗兜底：30% 事件直接消失，否则推进 1 步',
+    ignore: true,
+  },
+];
+export const ACTION_BY_ID = Object.fromEntries(ACTIONS.map(a => [a.id, a]));
+
+/* ---------------- 事件 ---------------- */
+export const EVENTS = {
+  dog_chew: {
+    id: 'dog_chew', use: 'living', title: '狗啃沙发！', icon: '🐕', wild: false, baseLv: 3,
+    member: 'dog', actor: 'dog', anchor: 'sofa', tags: ['living', 'pet', 'emotion'],
+    plan: ['solve', 'chores'],
+    short: '柴犬正在和沙发较劲，棉絮已经飞出来了。',
+    wildText: null,
+  },
+  kitchen_food: {
+    id: 'kitchen_food', use: 'kitchen', title: '冰箱门大开，食材全遭殃', icon: '🧊', wild: false, baseLv: 5,
+    member: 'parent', actor: null, anchor: 'fridge', tags: ['food', 'chores', 'health'],
+    plan: ['solve', 'chores'],
+    short: '半夜冰箱自己弹开，冷气混着一股怪味漫出来……',
+    wildText: null,
+  },
+  elder_night: {
+    id: 'elder_night', use: 'master', title: '老人起夜找不到药', icon: '👵', wild: false, baseLv: 5,
+    member: 'elder', actor: 'elder', anchor: 'nightstand', anchorAlt: 'bedDouble', tags: ['night', 'emotion', 'health'],
+    plan: ['listen', 'prep'],
+    short: '走廊灯没开，奶奶扶着墙在床头柜边摸来摸去。',
+    wildText: null,
+  },
+  homework: {
+    id: 'homework', use: 'second', title: '孩子作业写不完', icon: '🧒', wild: false, baseLv: 5,
+    member: 'child', actor: 'child', anchor: 'childDesk', tags: ['study', 'emotion'],
+    plan: ['prep', 'listen'],
+    short: '台灯下作业本摊开着，孩子握着笔一动不动地盯着你。',
+    wildText: null,
+  },
+  wild_photo: {
+    id: 'wild_photo', use: 'living', title: '离谱：全家福里多了一个人', icon: '🖼️', wild: true, baseLv: 6,
+    member: 'parent', actor: null, anchor: 'photo', tags: ['living', 'emotion', 'wild'],
+    plan: ['listen', 'solve'],
+    short: '全家都说那是「小叔」——可相框里多出来的那个人，正跟着镜头一起假笑。',
+    wildText: '全家都说那是「小叔」……你也在看吗？',
+  },
+};
+export const EVENT_BY_USE = {
+  living: 'dog_chew', kitchen: 'kitchen_food', master: 'elder_night', second: 'homework',
+};
+
+/* ---------------- 几何 / OBB ---------------- */
+export function snapCoord(v) { return Math.round(v / 0.5) * 0.5; }
+export function normDeg(d) { return (((Math.round(d / 45) * 45) % 360) + 360) % 360; }
+export function roomInterior(room, margin = 0.14) {
+  return { x0: room.x0 + margin, x1: room.x1 - margin, z0: room.z0 + margin, z1: room.z1 - margin };
+}
+export function obbFor(def, x, z, rotDeg) {
+  const rad = rotDeg * Math.PI / 180;
+  return { x, z, hw: def.footprint[0] / 2, hd: def.footprint[1] / 2, c: Math.cos(rad), s: Math.sin(rad) };
+}
+export function obbForRect(x0, x1, z0, z1) {
+  return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, hw: (x1 - x0) / 2, hd: (z1 - z0) / 2, c: 1, s: 0 };
+}
+export function obbCorners(o) {
+  const out = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const lx = sx * o.hw, lz = sz * o.hd;
+    out.push({ x: o.x + lx * o.c + lz * o.s, z: o.z - lx * o.s + lz * o.c });
+  }
+  return out;
+}
+export function pointInObb(px, pz, o, pad = 0) {
+  const dx = px - o.x, dz = pz - o.z;
+  const lx = dx * o.c - dz * o.s;
+  const lz = dx * o.s + dz * o.c;
+  return Math.abs(lx) <= o.hw + pad && Math.abs(lz) <= o.hd + pad;
+}
+export function obbOverlap(a, b, pad = 0) {
+  const axes = [
+    [a.c, -a.s], [a.s, a.c],
+    [b.c, -b.s], [b.s, b.c],
+  ];
+  const dx = b.x - a.x, dz = b.z - a.z;
+  for (const [ux, uz] of axes) {
+    const dist = Math.abs(dx * ux + dz * uz);
+    const ra = a.hw * Math.abs(ux * a.c + uz * -a.s) + a.hd * Math.abs(ux * a.s + uz * a.c);
+    const rb = b.hw * Math.abs(ux * b.c + uz * -b.s) + b.hd * Math.abs(ux * b.s + uz * b.c);
+    if (dist > ra + rb + pad) return false;
+  }
+  return true;
+}
+export function findRoomAt(x, z) {
+  for (const r of ROOMS) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return r.id;
+  return null;
+}
+export function roomContainingObb(def, x, z, rotDeg) {
+  const o = obbFor(def, x, z, rotDeg);
+  const corners = obbCorners(o);
+  for (const r of ROOMS) {
+    const it = roomInterior(r);
+    let ok = true;
+    for (const p of corners) {
+      if (p.x < it.x0 || p.x > it.x1 || p.z < it.z0 || p.z > it.z1) { ok = false; break; }
+    }
+    if (ok) return r.id;
+  }
+  return null;
+}
+export function validatePlacement(layout, roomUses, def, x, z, rotDeg, excludeId = null) {
+  const rot = normDeg(rotDeg);
+  const sx = snapCoord(x), sz = snapCoord(z);
+  if (Math.abs(sx - x) > 1e-6 || Math.abs(sz - z) > 1e-6) {
+    return { valid: false, roomId: null, fits: false, reason: '未对齐 0.5m 网格', x, z, rot };
+  }
+  const roomId = roomContainingObb(def, x, z, rot);
+  if (!roomId) {
+    return { valid: false, roomId: null, fits: false, reason: '超出房间 / 压到墙或门', x, z, rot };
+  }
+  const obb = obbFor(def, x, z, rot);
+  for (const other of FURNITURE) {
+    if (other.id === def.id || other.id === excludeId) continue;
+    const p = layout[other.id];
+    if (!p || !p.placed) continue;
+    const ob = obbFor(other, p.x, p.z, p.rot);
+    if (obbOverlap(obb, ob, 0.03)) {
+      return { valid: false, roomId, fits: false, reason: `与「${other.name}」重叠`, x, z, rot };
+    }
+  }
+  // 连通性校验：移动后不能把任何房间 / 门洞通路堵死
+  const temp = { ...layout, [def.id]: { placed: true, x, z, rot } };
+  if (!layoutConnected(temp)) {
+    return { valid: false, roomId, fits: false, reason: '会堵死房间通道', x, z, rot };
+  }
+  const fits = def.fit.includes(roomUses[roomId]);
+  return {
+    valid: true, roomId, fits, x, z, rot,
+    reason: fits ? '可放置 · 适配当前房间' : `可放置 · 但未适配「${USES[roomUses[roomId]].name}」不生效`,
+  };
+}
+export function layoutConnected(layout) {
+  const grid = buildNavGrid(layout, NAV_PAD);
+  const { cols, rows } = grid;
+  const total = cols * rows;
+  let start = -1;
+  for (let i = 0; i < total; i++) if (!grid.blocked[i]) { start = i; break; }
+  if (start < 0) return false;
+  const vis = new Uint8Array(total);
+  const q = [start]; vis[start] = 1;
+  for (let qi = 0; qi < q.length; qi++) {
+    const cur = q[qi], cc = cur % cols, cr = Math.floor(cur / cols);
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dc && !dr) continue;
+      const nc = cc + dc, nr = cr + dr;
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+      const ni = nr * cols + nc;
+      if (grid.blocked[ni] || vis[ni]) continue;
+      if (dc && dr && (grid.blocked[cr * cols + nc] || grid.blocked[nr * cols + cc])) continue;
+      vis[ni] = 1; q.push(ni);
+    }
+  }
+  for (const room of ROOMS) {
+    const it = roomInterior(room, 0.26);
+    let ok = false;
+    for (let r = 0; r < rows && !ok; r++) for (let c = 0; c < cols; c++) {
+      const w = cellToWorld(c, r);
+      if (w.x >= it.x0 && w.x <= it.x1 && w.z >= it.z0 && w.z <= it.z1) {
+        const i = r * cols + c;
+        if (!grid.blocked[i] && vis[i]) { ok = true; break; }
+      }
+    }
+    if (!ok) return false;
+  }
+  return true;
+}
+
+/* ---------------- 布局 → 数值预览 ---------------- */
+export function evaluateLayout(layout, roomUses) {
+  const effects = {
+    smaxBonus: 0, smaxSource: null, smaxValue: 0,
+    eventLv: {}, eventLvSource: {},
+    actionSleepPct: {}, actionSleepPctSource: {},
+    actionSleepMin: {}, actionSleepMinSource: {},
+    hBonus: {}, hBonusSource: {},
+    eventPools: [],
+    items: {},
+  };
+  for (const def of FURNITURE) {
+    const p = layout[def.id];
+    const placed = !!(p && p.placed);
+    const roomId = placed ? findRoomAt(p.x, p.z) : null;
+    const use = roomId ? roomUses[roomId] : null;
+    let active = false, reason = '';
+    if (!placed) reason = '库存中';
+    else if (!roomId) reason = '在房间外';
+    else if (!use) reason = '未识别房间';
+    else if (!def.fit.includes(use)) reason = `未适配「${USES[use].name}」不生效`;
+    else active = true;
+    effects.items[def.id] = { placed, active, roomId, use, reason };
+    if (!active || !def.fx) continue;
+    const fx = def.fx;
+    if (fx.type === 'sleepMax') {
+      if (fx.value > effects.smaxBonus) {
+        effects.smaxBonus = fx.value; effects.smaxSource = def.name; effects.smaxValue = fx.value;
+      }
+    } else if (fx.type === 'eventLv') {
+      for (const tag of fx.tags) {
+        const cur = effects.eventLv[tag] ?? 0;
+        if (fx.value < cur) { effects.eventLv[tag] = fx.value; effects.eventLvSource[tag] = def.name; }
+      }
+    } else if (fx.type === 'actionSleepPct') {
+      for (const tag of fx.tags) {
+        const cur = effects.actionSleepPct[tag] ?? 0;
+        if (fx.value < cur) { effects.actionSleepPct[tag] = fx.value; effects.actionSleepPctSource[tag] = def.name; }
+      }
+    } else if (fx.type === 'actionSleepMin') {
+      for (const tag of fx.tags) {
+        const cur = effects.actionSleepMin[tag] ?? 0;
+        if (fx.value < cur) { effects.actionSleepMin[tag] = fx.value; effects.actionSleepMinSource[tag] = def.name; }
+      }
+    } else if (fx.type === 'hBonus') {
+      for (const tag of fx.tags) {
+        effects.hBonus[tag] = (effects.hBonus[tag] ?? 0) + fx.value;
+        if (!effects.hBonusSource[tag]) effects.hBonusSource[tag] = [];
+        effects.hBonusSource[tag].push(def.name);
+      }
+    } else if (fx.type === 'eventPool') {
+      effects.eventPools.push({ item: def.name, label: fx.label });
+    }
+  }
+  effects.smax = BASE_SMAX + effects.smaxBonus;
+  return effects;
+}
+export function hBonusForEvent(tags, effects) {
+  let total = 0; const sources = [];
+  for (const tag of tags) {
+    if (effects.hBonus[tag]) {
+      total += effects.hBonus[tag];
+      for (const s of (effects.hBonusSource[tag] || [])) if (!sources.includes(s)) sources.push(s);
+    }
+  }
+  return { value: total, sources };
+}
+
+/* ---------------- 夜班事件队列 / 有效 Lv ---------------- */
+export function buildNightQueue(roomUses) {
+  const queue = [];
+  let i = 0;
+  for (const rid of EDITABLE_ROOM_IDS) {
+    const use = roomUses[rid];
+    const evId = EVENT_BY_USE[use];
+    if (evId) queue.push({ eventId: evId, roomId: rid });
+    if (i === 0) queue.push({ eventId: 'wild_photo', roomId: rid });
+    i += 1;
+  }
+  return queue;
+}
+export function effectiveEventInfo(def, dynamicRoomUse, effects) {
+  const mods = [];
+  let lv = def.baseLv;
+  for (const tag of def.tags) {
+    const m = effects.eventLv[tag];
+    if (m) {
+      mods.push({ tag, value: m, source: effects.eventLvSource[tag] || '' });
+      lv += m;
+    }
+  }
+  lv = Math.max(1, Math.min(8, lv));
+  const steps = Math.max(1, Math.min(4, 1 + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0) + (lv >= 7 ? 1 : 0)));
+  const patience = Math.max(55, Math.min(100, 40 + lv * 8));
+  const hb = hBonusForEvent(def.tags, effects);
+  return { lv, steps, lvMods: mods, patience, hBonus: hb.value, hBonusSources: hb.sources, roomUse: dynamicRoomUse, tags: def.tags, plan: def.plan, member: def.member };
+}
+export const GAIN_COEF = { 1: 1.0, 2: 0.65, 3: 0.50, 4: 0.42 };
+export const TIME_COEF = { 1: 1.0, 2: 0.65, 3: 0.52, 4: 0.45 };
+
+export function computeActionOutcome(action, evInfo, effects) {
+  if (action.id === 'scold') {
+    return {
+      actionId: 'scold', sleep: 8, budget: 0, dH: -10, dB: 7, dE: -15,
+      instantClose: true, ignore: false, notes: ['固定 8min · 不随阶段 / 家具缩放'],
+      hiddenMatch: false, hiddenAbsurd: false,
+    };
+  }
+  if (action.id === 'ignore') {
+    const absurd = (evInfo.tags || []).some(t => t === 'health');
+    return {
+      actionId: 'ignore', sleep: 0, budget: 0, dH: absurd ? -7 : -4, dB: absurd ? 5 : 3, dE: absurd ? -12 : -8,
+      instantClose: false, ignore: true, notes: ['0 消耗 · 30% 直接消失', ...(absurd ? ['健康事件冷处理将追加惩罚'] : [])],
+      hiddenMatch: false, hiddenAbsurd: absurd,
+    };
+  }
+  const tScale = TIME_COEF[evInfo.steps] ?? 1;
+  const gScale = GAIN_COEF[evInfo.steps] ?? 1;
+  let sleep = Math.round(action.sleep * tScale);
+  let budget = Math.round(action.budget * tScale);
+  const notes = [];
+  if (action.tags.includes('chores') && effects.actionSleepPct.chores) {
+    const pct = effects.actionSleepPct.chores;
+    sleep = Math.round(sleep * (1 + pct));
+    notes.push(`${effects.actionSleepPctSource.chores || '家具'} 睡眠 ${Math.round(pct * 100)}%`);
+  }
+  if (action.tags.includes('study') && effects.actionSleepMin.study) {
+    const mod = effects.actionSleepMin.study;
+    sleep = Math.max(4, sleep + mod);
+    notes.push(`${effects.actionSleepMinSource.study || '家具'} 睡眠 ${mod}min`);
+  }
+  sleep = Math.max(4, sleep);
+  const hiddenMatch = !!(action.role && evInfo.plan && evInfo.plan.includes(action.role));
+  const hiddenMult = hiddenMatch ? 1.3 : 1.0;
+  const scaleGain = (val, positiveIsGood) => {
+    if (!val) return 0;
+    const isPositive = positiveIsGood ? val > 0 : val < 0;
+    return isPositive ? val * gScale * hiddenMult : val;
+  };
+  let dH = scaleGain(action.dH, true);
+  let dB = scaleGain(action.dB, false);
+  let dE = scaleGain(action.dE, true);
+  let hBonusApplied = 0;
+  if (dH > 0 && evInfo.hBonus > 0) {
+    hBonusApplied = evInfo.hBonus;
+    dH += hBonusApplied;
+    notes.push(`家具加成 H +${hBonusApplied}（${(evInfo.hBonusSources || []).join(' / ')}）`);
+  }
+  return {
+    actionId: action.id, sleep, budget,
+    dH: Math.round(dH), dB: Math.round(dB), dE: Math.round(dE),
+    instantClose: false, ignore: false, notes, hiddenMatch, hiddenAbsurd: false, hBonusApplied,
+  };
+}
+
+/* ---------------- 网格寻路（0.5m，21×12） ---------------- */
+export const GRID = { cols: 21, rows: 12, cell: 0.5, x0: -5.0, z0: -2.75 };
+export const NAV_PAD = 0.22;
+
+function wallBlocked(x, z) {
+  // 竖墙 x = -1.9（后区 主卧/次卧）
+  if (Math.abs(x + 1.9) <= 0.32 && z < -0.1) {
+    const door = DOORS.find(d => d.id === 'master_second');
+    if (!(z >= door.a && z <= door.b)) return true;
+  }
+  // 竖墙 x = 1.9（后区 次卧/厨房；前区 客厅/阳台）
+  if (Math.abs(x - 1.9) <= 0.32) {
+    if (z < -0.1) {
+      const door = DOORS.find(d => d.id === 'second_kitchen');
+      if (!(z >= door.a && z <= door.b)) return true;
+    } else {
+      const door = DOORS.find(d => d.id === 'living_balcony');
+      if (!(z >= door.a && z <= door.b)) return true;
+    }
+  }
+  // 横墙 z = -0.1（后区 ↔ 前区）
+  if (Math.abs(z + 0.1) <= 0.32) {
+    let door;
+    if (x < -1.9) door = DOORS.find(d => d.id === 'master_living');
+    else if (x <= 1.9) door = DOORS.find(d => d.id === 'second_living');
+    else door = DOORS.find(d => d.id === 'kitchen_balcony');
+    if (!(x >= door.a && x <= door.b)) return true;
+  }
+  return false;
+}
+export function buildNavGrid(layout, actorPad = NAV_PAD) {
+  const { cols, rows, cell, x0, z0 } = GRID;
+  const blocked = new Uint8Array(cols * rows);
+  const obstacles = [];
+  for (const def of FURNITURE) {
+    const p = layout[def.id];
+    if (p && p.placed) obstacles.push({ def, obb: obbFor(def, p.x, p.z, p.rot) });
+  }
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = x0 + c * cell, z = z0 + r * cell;
+      let b = 0;
+      if (x < FOOTPRINT.x0 + 0.45 || x > FOOTPRINT.x1 - 0.45 || z < FOOTPRINT.z0 + 0.45 || z > FOOTPRINT.z1 - 0.45) b = 1;
+      if (!b && wallBlocked(x, z)) b = 1;
+      if (!b) {
+        for (const o of obstacles) {
+          if (pointInObb(x, z, o.obb, actorPad)) { b = 1; break; }
+        }
+      }
+      blocked[r * cols + c] = b ? 1 : 0;
+    }
+  }
+  return { cols, rows, cell, x0, z0, blocked };
+}
+export function cellToWorld(c, r) {
+  return { x: GRID.x0 + c * GRID.cell, z: GRID.z0 + r * GRID.cell };
+}
+export function worldToCellIndex(x, z) {
+  const c = Math.round((x - GRID.x0) / GRID.cell);
+  const r = Math.round((z - GRID.z0) / GRID.cell);
+  return {
+    c: Math.max(0, Math.min(GRID.cols - 1, c)),
+    r: Math.max(0, Math.min(GRID.rows - 1, r)),
+    exact: c >= 0 && c < GRID.cols && r >= 0 && r < GRID.rows,
+  };
+}
+export function nearestOpenCell(grid, c, r, maxR = 6) {
+  if (c >= 0 && c < grid.cols && r >= 0 && r < grid.rows && !grid.blocked[r * grid.cols + c]) return { c, r };
+  let best = null, bestD = Infinity;
+  for (let rad = 1; rad <= maxR; rad++) {
+    for (let dr = -rad; dr <= rad; dr++) {
+      for (let dc = -rad; dc <= rad; dc++) {
+        if (Math.max(Math.abs(dr), Math.abs(dc)) !== rad) continue;
+        const nc = c + dc, nr = r + dr;
+        if (nc < 0 || nc >= grid.cols || nr < 0 || nr >= grid.rows) continue;
+        if (grid.blocked[nr * grid.cols + nc]) continue;
+        const d = dc * dc + dr * dr;
+        if (d < bestD) { bestD = d; best = { c: nc, r: nr }; }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+export function findGridPath(grid, startX, startZ, endX, endZ) {
+  const s0 = worldToCellIndex(startX, startZ);
+  const e0 = worldToCellIndex(endX, endZ);
+  const s = nearestOpenCell(grid, s0.c, s0.r);
+  const e = nearestOpenCell(grid, e0.c, e0.r);
+  if (!s || !e) return null;
+  const { cols, rows } = grid;
+  const N = cols * rows;
+  const start = s.r * cols + s.c, goal = e.r * cols + e.c;
+  const gScore = new Float32Array(N).fill(Infinity);
+  const fScore = new Float32Array(N).fill(Infinity);
+  const came = new Int32Array(N).fill(-1);
+  const closed = new Uint8Array(N);
+  const open = [start];
+  gScore[start] = 0;
+  fScore[start] = Math.hypot(e.c - s.c, e.r - s.r);
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (fScore[open[i]] < fScore[open[bi]]) bi = i;
+    const cur = open.splice(bi, 1)[0];
+    if (cur === goal) break;
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    const cc = cur % cols, cr = Math.floor(cur / cols);
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (!dc && !dr) continue;
+        const nc = cc + dc, nr = cr + dr;
+        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+        const ni = nr * cols + nc;
+        if (grid.blocked[ni] || closed[ni]) continue;
+        if (dc && dr) {
+          // 斜向移动不允许穿墙角
+          if (grid.blocked[cr * cols + nc] || grid.blocked[nr * cols + cc]) continue;
+        }
+        const step = (dc && dr) ? 1.4142 : 1;
+        const ng = gScore[cur] + step;
+        if (ng < gScore[ni]) {
+          gScore[ni] = ng;
+          fScore[ni] = ng + Math.hypot(e.c - nc, e.r - nr);
+          came[ni] = cur;
+          open.push(ni);
+        }
+      }
+    }
+  }
+  if (came[goal] === -1 && goal !== start) return null;
+  const path = [];
+  let cur = goal;
+  let guard = 0;
+  while (cur !== -1 && guard++ < 500) {
+    const c = cur % cols, r = Math.floor(cur / cols);
+    const w = cellToWorld(c, r);
+    path.push(w);
+    if (cur === start) break;
+    cur = came[cur];
+  }
+  path.reverse();
+  if (!path.length) return null;
+  // 终点替换为最近可行走格中心（避免把角色塞进家具）
+  return path;
+}
+export function findNearbyWalkable(grid, x, z, preferOffsets = [[0, 0]], maxR = 3) {
+  for (const [dx, dz] of preferOffsets) {
+    const idx = worldToCellIndex(x + dx, z + dz);
+    if (idx.exact && !grid.blocked[idx.r * grid.cols + idx.c]) return cellToWorld(idx.c, idx.r);
+    const near = nearestOpenCell(grid, idx.c, idx.r, maxR);
+    if (near) return cellToWorld(near.c, near.r);
+  }
+  const idx = worldToCellIndex(x, z);
+  const near = nearestOpenCell(grid, idx.c, idx.r, 6);
+  return near ? cellToWorld(near.c, near.r) : { x: 0, z: 1.0 };
+}
+export function cellWalkableAt(grid, x, z) {
+  const idx = worldToCellIndex(x, z);
+  if (!idx.exact) return false;
+  return !grid.blocked[idx.r * grid.cols + idx.c];
+}
+
+/* ---------------- 评分（沿用 03 表） ---------------- */
+export function memberFaceStage(e) {
+  if (e >= 50) return 0; if (e >= 39) return 1; if (e >= 25) return 2; if (e >= 10) return 3; return 4;
+}
+export const MEMBER_FACE_KEYS = ['easy', 'normal', 'hard', 'harder', 'insane', 'demon'];
+export const MEMBER_FACE_CHART = {
+  easy: { en: 'EASY', cn: '平静', color: '#3aa8ff' },
+  normal: { en: 'NORMAL', cn: '疑惑', color: '#39c94a' },
+  hard: { en: 'HARD', cn: '委屈', color: '#ffbf2e' },
+  harder: { en: 'HARDER', cn: '炸毛', color: '#ff7a2e' },
+  insane: { en: 'INSANE', cn: '冷战', color: '#ff42d8' },
+  demon: { en: 'DEMON', cn: '暴走', color: '#ff3b4e' },
+};
+export function faceKeyForE(e) { return MEMBER_FACE_KEYS[memberFaceStage(e)]; }
+export function overallFaceKey(h) {
+  if (h >= 30) return 'easy';
+  if (h >= 10) return 'normal';
+  if (h >= -9) return 'hard';
+  if (h >= -29) return 'harder';
+  if (h >= -49) return 'insane';
+  return 'demon';
+}
+export function scoreStats({ H, B, S, M, Mmax = BASE_BUDGET }) {
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const hScore = clamp((H + 80) / 1.6, 0, 100);
+  const sScore = clamp(S / 480 * 100, 0, 100);
+  let bScore;
+  if (B <= 90) bScore = 100;
+  else if (B <= 110) bScore = 100 - (B - 90) * 0.5;
+  else if (B <= 130) bScore = 90 - (B - 110) * 1.25;
+  else bScore = 65 - (B - 130) * 2.25;
+  bScore = clamp(bScore, 0, 100);
+  const mScore = clamp(Math.round(M / Mmax * 100), 0, 100);
+  const total = Math.round(0.40 * hScore + 0.30 * sScore + 0.20 * bScore + 0.10 * mScore);
+  const grade = total >= 90 ? 'S' : total >= 80 ? 'A' : total >= 65 ? 'B' : total >= 50 ? 'C' : 'D';
+  const basePay = { S: 600, A: 450, B: 320, C: 180, D: 80 }[grade];
+  const sleepCoef = S >= 300 ? 1 : S >= 240 ? 0.85 : 0.70;
+  const pay = Math.round(basePay * 1.0 * sleepCoef / 10) * 10;
+  return { hScore, sScore, bScore, mScore, total, grade, basePay, sleepCoef, pay };
+}
