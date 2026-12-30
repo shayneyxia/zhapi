@@ -41,6 +41,7 @@
       </div>
       <div id="more-menu" class="more-menu hidden" role="menu">
         <button type="button" id="btn-recommend" class="menu-item">✨ 推荐布局</button>
+        <button type="button" id="btn-family" class="menu-item">👪 家庭成员 / 模板</button>
         <button type="button" id="btn-soft" class="menu-item">伪人强度：标准</button>
         <button type="button" id="btn-wasd" class="menu-item">⌨️ 键盘移动（WASD/方向键）：开</button>
         <button type="button" id="btn-mute" class="menu-item">🔊 音乐开启</button>
@@ -78,6 +79,7 @@
 
     <div class="status-row">
       <span id="chip-phase" class="chip">布置阶段</span>
+      <span id="chip-family" class="chip family hidden" tabindex="0">🏠 默认值班家庭</span>
       <span id="chip-season" class="chip season hidden" tabindex="0"></span>
       <span id="chip-affix" class="chip affix hidden" tabindex="0"></span>
       <span id="chip-layout" class="chip hidden">生效 12/24</span>
@@ -192,6 +194,23 @@
     </div>
   </section>
 
+  <section id="family-modal" class="modal hidden" role="dialog" aria-label="家庭成员与模板">
+    <div class="modal-card family-card">
+      <div class="modal-head">
+        <div><div class="eyebrow">角色与宠物铺量 · 6 套家庭模板 + 默认 / 13 角色 / 5 类宠物</div><h2>👪 家庭成员</h2></div>
+        <button type="button" id="btn-family-close" class="btn btn-ghost btn-small">✕ 关闭</button>
+      </div>
+      <div class="family-body">
+        <div id="family-current" class="family-current"></div>
+        <div id="family-templates" class="family-templates"></div>
+        <div class="family-sub">当前家庭成员</div>
+        <div id="family-roster" class="family-roster"></div>
+        <div class="family-sub">角色与宠物图鉴（13 角色 / 5 类宠物）</div>
+        <div id="family-catalog" class="family-catalog"></div>
+      </div>
+    </div>
+  </section>
+
   <div id="settle-modal" class="modal hidden" role="dialog" aria-label="天亮结算">
     <div class="modal-card settle-card">
       <div class="eyebrow">☀️ 天亮了，该去上班了 · P2-B 垂直切片</div>
@@ -223,6 +242,7 @@
           <div class="help-step"><b>4 · 夜班与自由移动</b><span>夜间点地板任意位置，主角自动寻路前往；电脑端默认开启左手键盘移动：WASD 或 ↑←↓→ 直接控制主角（布置时 Q / E 旋转 45°、R 顺时针、Enter 确认、Esc 取消）；处置面板等二级页面用右手鼠标点击选择处置方法，Esc 关闭当前二级页面。手机下方 / 网页右侧显示家庭成员心情，出问题的成员会高亮；无成员的房屋事件会让对应房间发出诡异绿光；事件只保留底部一条「图标 + 倒计时 + 前往」极简事件条，也可直接点击地板或走到现场处理。</span></div>
           <div class="help-step"><b>5 · 寻路验收规则</b><span>所有玩家可到达的位置必须能直接走出来：不得出现「只能点其他地点闪现出去」的卡点（当前版本厨房个别位置已知存在此问题，本版暂不修，已写入 README 验收规则，后续所有版本必须通过厨房可走出回归测试）。</span></div>
           <div class="help-step"><b>6 · 时令与事件词缀</b><span>每夜按 24 夜年轮自动带 12 种时令（可叠加，如暑假+台风季、双十一+流感季），并随机 0–2 条事件词缀（13 条，含伴侣出差/社区互助日双轨专属与孩子早睡日互斥）；顶部 chip 显示本夜时令/词缀，点击（触屏）或悬停（鼠标）查看效果，本页下方实时状态列出完整修正。时令/词缀会真实改变初始 H/B/S/M/E、事件 Lv 与出现权重、额外事件数量、动作效果与结算工资倍率；家具新增 8 件（共 24 件，库存 12 件），可在家具抽屉「库存」页查看并摆放。</span></div>
+          <div class="help-step"><b>7 · 角色与宠物 / 家庭模板</b><span>「⋯」菜单 →「👪 家庭成员 / 模板」可切换 6 套家庭模板 + 默认家庭：家庭动物园（猫/狗/三只荷兰猪/鹦鹉）、上有老下有小（爷爷/奶奶/婴儿/儿童）、新手家长（伴侣+婴儿）、三口之家、二胎家庭（婴儿+青少年）、毛孩子与娃；可一键切换玩家造型「一家主君 / 当家主母」。当前切片共 13 个角色与 5 类宠物（金鱼为「鱼缸」家具陈设），不同模板会自动过滤夜间事件池并排出床位，人数超过床位时自动在客厅「打地铺」；成员专属事件包括伴侣电视自语、爷爷广场舞音响、婴儿干哭、大宝刷手机、黑猫跑酷、荷兰猪啃纸箱、鹦鹉学舌、次卧灰尘脚印。</span></div>
         </div>
         <div id="help-live" class="help-live"></div>
       </div>

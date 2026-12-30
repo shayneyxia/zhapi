@@ -431,6 +431,62 @@ export const EVENTS = {
     short: '电视柜上凭空多出一只鱼缸，金鱼把泡泡排成箭头，一下一下指向你。',
     wildText: '电视屏幕里，也有一条鱼在敲玻璃。', prop: 'cold',
   },
+  partner_mused: {
+    id: 'partner_mused', use: 'living', title: '伴侣对着关掉的电视说话', icon: '🗣️', wild: false, baseLv: 3,
+    member: 'partner', actor: 'partner', anchor: 'sofa', anchorAlt: 'tv', tags: ['living', 'night', 'emotion'],
+    plan: ['listen', 'chores'],
+    short: '伴侣坐在沙发上对着黑屏的电视小声聊天，见你过来就立刻切回标准微笑。',
+    wildText: null, prop: 'dim',
+  },
+  elderY_dance: {
+    id: 'elderY_dance', use: 'living', title: '爷爷把广场舞音响开到最大', icon: '📻', wild: false, baseLv: 4,
+    member: 'elderY', actor: 'elderY', anchor: 'tv', anchorAlt: 'sofa', tags: ['living', 'noise', 'emotion'],
+    plan: ['listen', 'chores'],
+    short: '爷爷把广场舞音响摆到电视柜前，音量旋钮已经拧到底了，脚步一拍不差。',
+    wildText: null, prop: 'dim',
+  },
+  baby_cry: {
+    id: 'baby_cry', use: 'master', title: '婴儿半夜睁眼干哭', icon: '👶', wild: false, baseLv: 4,
+    member: 'baby', actor: 'baby', anchor: 'bedDouble', anchorAlt: 'nightstand', tags: ['night', 'health', 'emotion'],
+    plan: ['listen', 'prep'],
+    short: '婴儿睁着眼睛躺在床中间，哭声很响，眼角却一滴眼泪都没有。',
+    wildText: null, prop: 'dim',
+  },
+  teen_phone: {
+    id: 'teen_phone', use: 'second', title: '大宝半夜刷手机不睡', icon: '📱', wild: false, baseLv: 4,
+    member: 'teen', actor: 'teen', anchor: 'childBed', anchorAlt: 'childDesk', tags: ['night', 'emotion', 'study'],
+    plan: ['listen', 'prep'],
+    short: '大宝把手机黏在手里，黑眼圈比台灯下的影子还深，头也不抬。',
+    wildText: null, prop: 'dim',
+  },
+  pet_cat_zoomies: {
+    id: 'pet_cat_zoomies', use: 'living', title: '黑猫在客厅无声跑酷', icon: '🐈‍⬛', wild: false, baseLv: 3,
+    member: 'cat', actor: 'cat', anchor: 'catTree', anchorAlt: 'sofa', tags: ['living', 'pet', 'night'],
+    plan: ['solve', 'chores'],
+    short: '黑猫在客厅家具之间无声弹跳，每一次落点都分毫不差，眼睛始终盯着你。',
+    wildText: null, prop: null,
+  },
+  pet_gpig_chew: {
+    id: 'pet_gpig_chew', use: 'second', title: '三只荷兰猪同步啃纸箱', icon: '🐹', wild: false, baseLv: 3,
+    member: 'gpig', actor: 'gpig', anchor: 'childDesk', anchorAlt: 'childBed', tags: ['pet', 'chores', 'dirt'],
+    plan: ['chores', 'solve'],
+    short: '三只荷兰猪排成一排，同步啃着纸箱，连抬头的角度都一模一样。',
+    wildText: null, prop: 'papers',
+  },
+  pet_parrot_shout: {
+    id: 'pet_parrot_shout', use: 'living', title: '鹦鹉复读你的口头禅', icon: '🦜', wild: false, baseLv: 4,
+    member: 'parrot', actor: 'parrot', anchor: 'tv', anchorAlt: 'sofa', tags: ['living', 'pet', 'noise'],
+    plan: ['listen', 'prep'],
+    short: '鹦鹉不知何时学会了你的口头禅，正对着空气一遍遍复读，连停顿都学得一样。',
+    wildText: null, prop: 'dim',
+  },
+  second_house_dust: {
+    id: 'second_house_dust', use: 'second', title: '次卧灰尘排成小脚印', icon: '👣', wild: false, baseLv: 4, house: true,
+    member: null, actor: null, anchor: 'childDesk', anchorAlt: 'childBed', tags: ['emotion', 'chores'],
+    plan: ['chores', 'listen'],
+    short: '次卧角落的灰尘排成一行小脚印，一路延伸到衣柜门前，然后凭空消失。',
+    wildText: null, prop: 'dim',
+  },
 };
 export const EVENT_BY_USE = {
   living: 'dog_chew', kitchen: 'kitchen_food', master: 'elder_night', second: 'homework',
@@ -521,6 +577,63 @@ export const AFFIXES = [
   { id: 'early_sleep', name: '孩子早睡日', icon: '🌙', type: '正面', effectText: '本夜常规事件 −1；全员初始心情 +10', fx: { removeNormal: 1, initial: { E: 10 } } },
   { id: 'full_moon', name: '月圆夜', icon: '🌕', type: '高风险', effectText: '正面动作 H 收益 +20%；负面动作 H 惩罚 +20%', fx: { hPosMult: 1.2, hNegMult: 1.2 } },
 ];
+
+/* ---------------- 角色 & 宠物图鉴 / 家庭模板（正式版 GDD 08 表 · 3D 切片适配） ---------------- */
+export const CHARACTERS = [
+  { id: 'parent_lord', cid: 'C01', member: 'parent', name: '家长 · 一家主君', icon: '🧑', category: '玩家', ability: '亲自下场睡眠 −10min、效果 +20%（切片：初始 HUD 造型）', look: '做旧西装混搭睡衣、僵直站姿、脖子略长 10%', variant: 'lord' },
+  { id: 'parent_lady', cid: 'C02', member: 'parent', name: '家长 · 当家主母', icon: '👩', category: '玩家', ability: '共情 +20%、情绪雷达预告（切片：可切换主母造型）', look: '围裙 + 精致盘发、眼睛略大、笑意不达眼底', variant: 'lady' },
+  { id: 'partner', cid: 'C03', member: 'partner', name: '伴侣', icon: '🧑‍🤝‍🧑', category: '家长伴侣', ability: '每夜 1 次顶班（切片：可同床 / 共情事件）', look: '与玩家同款脸模、永远站在灯下、站姿更僵' },
+  { id: 'elderY', cid: 'C04', member: 'elderY', name: '老人 · 70 前', icon: '👴', category: '家庭成员', ability: '还能搭把手（切片：广场舞 / 搭手事件）', look: '花白卷发、广场舞服装、手脚僵硬却麻利' },
+  { id: 'elder', cid: 'C05', member: 'elder', name: '老人 · 70 后', icon: '👵', category: '家庭成员', ability: '起夜多、夜间事件常客', look: '宽大睡衣、背微驼、抬头角度总比正常高 5°' },
+  { id: 'baby', cid: 'C06', member: 'baby', name: '婴儿', icon: '👶', category: '家庭成员', ability: '高频夜醒：夜啼 / 发烧事件', look: '头身比 1:1.3、眼睛占脸 1/3、哭时眼睛干涩' },
+  { id: 'child', cid: 'C07', member: 'child', name: '儿童', icon: '🧒', category: '家庭成员', ability: '写作业 / 家长群 / 校服事件', look: '校服 + 红领巾、笑容定格、走路像提线木偶' },
+  { id: 'teen', cid: 'C08', member: 'teen', name: '青少年', icon: '🧑‍🎓', category: '家庭成员', ability: '刷手机 / 顶嘴；对严厉批评免疫', look: '校服外套、黑眼圈、手机黏在手上、翻白眼' },
+  { id: 'cat', cid: 'C09', member: 'cat', name: '宠物 · 猫', icon: '🐈‍⬛', category: '宠物', ability: '夜行跑酷 / 小确幸（宠物事件）', look: '毛色过于油亮、纯黑玻璃珠眼、动作帧率略低' },
+  { id: 'dog', cid: 'C10', member: 'dog', name: '宠物 · 狗', icon: '🐕', category: '宠物', ability: '拆家 / 啃沙发事件', look: '憨笑定格、尾巴摆动速度恒定不变' },
+  { id: 'gpig', cid: 'C11', member: 'gpig', name: '宠物 · 荷兰猪（三只）', icon: '🐹', category: '宠物', ability: '群居同步：一次处置覆盖整组', look: '三只同款复制粘贴、同步转头、同步啃纸箱' },
+  { id: 'parrot', cid: 'C12', member: 'parrot', name: '宠物 · 鹦鹉', icon: '🦜', category: '宠物', ability: '学舌复读 / 噪音事件', look: '羽毛色块生硬、头反复歪同一角度' },
+  { id: 'fish', cid: 'C13', member: 'fish', name: '宠物 · 金鱼（鱼缸陈设）', icon: '🐟', category: '宠物', ability: '安静：摆放「鱼缸」家具即出现', look: '眼睛不眨、永远同一方向游、不转头', furniture: 'fishTank' },
+];
+export const CHARACTER_BY_CID = Object.fromEntries(CHARACTERS.map((c) => [c.cid, c]));
+
+export const FAMILY_TEMPLATES = [
+  {
+    id: 'default', name: '默认值班家庭', icon: '🏠', stars: 2,
+    members: ['parent', 'child', 'elder', 'dog'],
+    feature: '家长 + 孩子 + 奶奶 + 柴犬：P2-B 切片原始体验家庭。',
+  },
+  {
+    id: 'zoo', name: '家庭动物园', icon: '🐾', stars: 2,
+    members: ['parent', 'cat', 'dog', 'gpig', 'parrot'],
+    feature: '猫、狗、三只荷兰猪和鹦鹉；宠物事件占多数，三只荷兰猪同进同出。',
+  },
+  {
+    id: 'oldyoung', name: '上有老下有小', icon: '🏠', stars: 4,
+    members: ['parent', 'elderY', 'elder', 'baby', 'child'],
+    feature: '跨代同堂：爷爷、奶奶、婴儿、儿童同住，事件并发最高；床位不够时自动打地铺。',
+  },
+  {
+    id: 'newparents', name: '新手家长', icon: '🍼', stars: 1,
+    members: ['parent', 'partner', 'baby'],
+    feature: '新手爸妈 + 婴儿：双人床同睡，婴儿夜啼事件为主。',
+  },
+  {
+    id: 'three', name: '三口之家', icon: '👨‍👩‍👦', stars: 2,
+    members: ['parent', 'partner', 'child'],
+    feature: '家长 + 伴侣 + 孩子：作业、家长群与伴侣夜间小事件交替出现。',
+  },
+  {
+    id: 'second', name: '二胎家庭', icon: '👨‍👩‍👧‍👦', stars: 3,
+    members: ['parent', 'partner', 'baby', 'teen'],
+    feature: '二宝（婴儿）+ 大宝（青少年）：夜啼与刷手机冷战双线并行。',
+  },
+  {
+    id: 'petkid', name: '毛孩子与娃', icon: '🧒🐱🐶', stars: 3,
+    members: ['parent', 'child', 'cat', 'dog'],
+    feature: '孩子 + 猫 + 狗：宠物跑酷与儿童作业事件互相催化。',
+  },
+];
+export const TEMPLATE_BY_ID = Object.fromEntries(FAMILY_TEMPLATES.map((t) => [t.id, t]));
 
 function normalizeCalendarNight(nightNo) { return (((nightNo - 1) % 24) + 24) % 24 + 1; }
 
@@ -797,12 +910,21 @@ export function makeRng(seed = 1) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-export function buildNightQueue(roomUses, rng = Math.random, nightMods = null) {
+export function buildNightQueue(roomUses, rng = Math.random, nightMods = null, roster = null) {
+  const rosterSet = roster ? new Set(roster) : null;
+  const allowed = (def) => {
+    if (!rosterSet) return true;
+    if (def.member && def.member !== 'parent' && !rosterSet.has(def.member)) return false;
+    if (def.actor && def.actor !== 'parent' && !rosterSet.has(def.actor)) return false;
+    return true;
+  };
   const normalByUse = {}, wildByUse = {};
   for (const def of Object.values(EVENTS)) {
+    if (!allowed(def)) continue;
     const bucket = def.wild ? wildByUse : normalByUse;
     (bucket[def.use] ||= []).push(def.id);
   }
+  const fallbackPool = Object.values(EVENTS).filter((d) => !d.wild && allowed(d)).map((d) => d.id);
   const weights = nightMods?.weights || [];
   const used = new Set();
   const pickWeighted = (pool, useWeights = weights) => {
@@ -823,7 +945,8 @@ export function buildNightQueue(roomUses, rng = Math.random, nightMods = null) {
   let i = 0;
   for (const rid of EDITABLE_ROOM_IDS) {
     const use = roomUses[rid];
-    const evId = pickWeighted(normalByUse[use], weights);
+    let evId = pickWeighted(normalByUse[use], weights);
+    if (!evId) evId = pickWeighted(fallbackPool, weights);
     if (evId) queue.push({ eventId: evId, roomId: rid });
     if (i === 0) {
       // 每夜保底 1 件离谱事件：只在当晚仍有对应房间用途的离谱事件中随机
@@ -851,7 +974,7 @@ export function buildNightQueue(roomUses, rng = Math.random, nightMods = null) {
     if (rng() > (spec.prob ?? 1)) continue;
     const f = spec.filter || {};
     const cands = Object.values(EVENTS).filter((def) => {
-      if (def.wild || used.has(def.id)) return false;
+      if (def.wild || used.has(def.id) || !allowed(def)) return false;
       if (!roomOfUse(def.use)) return false;
       if (f.use && def.use !== f.use) return false;
       if (f.members && !f.members.includes(def.member)) return false;

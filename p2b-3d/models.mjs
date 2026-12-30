@@ -639,6 +639,329 @@ export function buildDog(THREE) {
   return root;
 }
 
+/* ================= 新角色：伴侣 / 当家主母 / 青少年 / 婴儿 / 70 前老人 ================= */
+export function buildParentLady(THREE) {
+  const root = new THREE.Group(); root.name = 'parentLady';
+  const rig = new THREE.Group(); root.add(rig);
+  const skin = plastic(THREE, 0xf2c9a7, { roughness: .46, clearcoat: .28 });
+  const blouse = plastic(THREE, 0xe6d9c8, { roughness: .6, clearcoat: .12 });
+  const apron = plastic(THREE, 0x8ba58f, { roughness: .78 });
+  const skirt = plastic(THREE, 0x3f5c61, { roughness: .62 });
+  const shoe = plastic(THREE, 0x3c2b22, { roughness: .55 });
+  const hair = plastic(THREE, 0x2e221d, { roughness: .45 });
+  const mkLeg = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .1, .44, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.06, .26, 4, 8), plastic(THREE, 0xefe7da, { roughness: .7 }), 0, -.18, 0));
+    const foot = M(THREE, new THREE.SphereGeometry(.09, 8, 6), shoe, 0, -.39, .045); foot.scale.set(1, .55, 1.38); pivot.add(foot);
+    rig.add(pivot); return pivot;
+  };
+  const leftLeg = mkLeg(-1), rightLeg = mkLeg(1);
+  // 长裙 + 围裙
+  rig.add(M(THREE, new THREE.CylinderGeometry(.19, .31, .72, 16), skirt, 0, .56, 0));
+  const torso = M(THREE, new THREE.CapsuleGeometry(.2, .22, 6, 12), blouse, 0, 1.02, 0); torso.scale.set(1, 1, .82); rig.add(torso);
+  rig.add(box(THREE, .25, .52, .03, apron, 0, .84, .2));
+  rig.add(box(THREE, .3, .06, .035, apron, 0, 1.08, .205));
+  const mkArm = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .265, 1.2, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.06, .25, 4, 8), blouse, 0, -.16, 0));
+    pivot.add(M(THREE, new THREE.SphereGeometry(.06, 8, 6), skin, 0, -.36, 0));
+    pivot.rotation.z = side * .1; rig.add(pivot); return pivot;
+  };
+  const leftArm = mkArm(-1), rightArm = mkArm(1);
+  rig.add(cyl(THREE, .082, .09, .15, skin, 0, 1.31, 0, 10));
+  const head = new THREE.Group(); head.position.set(0, 1.49, 0); rig.add(head);
+  const skull = M(THREE, new THREE.SphereGeometry(.22, 20, 14), skin, 0, 0, 0); skull.scale.set(1, 1.05, .95); head.add(skull);
+  // 盘发 + 发髻
+  const cap = M(THREE, new THREE.SphereGeometry(.235, 18, 10, 0, Math.PI * 2, 0, Math.PI * .54), hair, 0, .03, -.015); head.add(cap);
+  const backHair = M(THREE, new THREE.SphereGeometry(.22, 14, 10), hair, 0, .02, -.08); backHair.scale.set(1.02, .9, .78); head.add(backHair);
+  head.add(M(THREE, new THREE.SphereGeometry(.115, 12, 10), hair, 0, .21, -.12));
+  const fringe = M(THREE, new THREE.SphereGeometry(.07, 8, 6), hair, -.02, .155, .15); fringe.scale.set(1.5, .45, .5); head.add(fringe);
+  head.userData.hairMat = hair;
+  addDollFace(THREE, head, 1.04);
+  // 围裙口袋里的锅铲
+  const turner = M(THREE, new THREE.CylinderGeometry(.012, .014, .32, 6), plastic(THREE, 0xb7c0c4, { roughness: .4, metalness: .35 }), .14, .82, .22); turner.rotation.z = -.2; rig.add(turner);
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.userData = { rig, head, leftArm, rightArm, leftLeg, rightLeg };
+  return root;
+}
+
+export function buildPartner(THREE) {
+  const root = new THREE.Group(); root.name = 'partner';
+  const rig = new THREE.Group(); root.add(rig);
+  const skin = plastic(THREE, 0xf2c9a7, { roughness: .46, clearcoat: .26 });
+  const cardigan = plastic(THREE, 0x6f7fb8, { roughness: .62, clearcoat: .12 });
+  const shirt = plastic(THREE, 0xf4efe4, { roughness: .7 });
+  const pants = plastic(THREE, 0x4b4038, { roughness: .65 });
+  const shoe = plastic(THREE, 0x2c2521, { roughness: .55 });
+  const hair = plastic(THREE, 0x40302a, { roughness: .5 });
+  const mkLeg = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .105, .62, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.075, .33, 4, 8), pants, 0, -.24, 0));
+    const foot = M(THREE, new THREE.SphereGeometry(.1, 8, 6), shoe, 0, -.5, .05); foot.scale.set(1, .55, 1.4); pivot.add(foot);
+    rig.add(pivot); return pivot;
+  };
+  const leftLeg = mkLeg(-1), rightLeg = mkLeg(1);
+  const torso = M(THREE, new THREE.CapsuleGeometry(.215, .24, 6, 12), cardigan, 0, .97, 0); torso.scale.set(1, 1, .82); rig.add(torso);
+  rig.add(box(THREE, .12, .36, .035, shirt, 0, 1.06, .175));
+  for (let i = 0; i < 3; i++) rig.add(M(THREE, new THREE.SphereGeometry(.018, 6, 5), plastic(THREE, 0x3d342c), 0, 1.06 - i * .1, .2));
+  const mkArm = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .275, 1.18, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.065, .25, 4, 8), cardigan, 0, -.16, 0));
+    pivot.add(M(THREE, new THREE.SphereGeometry(.064, 8, 6), skin, 0, -.355, 0));
+    pivot.rotation.z = side * .07; rig.add(pivot); return pivot;
+  };
+  const leftArm = mkArm(-1), rightArm = mkArm(1);
+  rig.add(cyl(THREE, .082, .09, .16, skin, 0, 1.31, 0, 10));
+  const head = new THREE.Group(); head.position.set(0, 1.5, 0); rig.add(head);
+  const skull = M(THREE, new THREE.SphereGeometry(.215, 20, 14), skin, 0, 0, 0); skull.scale.set(1, 1.06, .96); head.add(skull);
+  const cap = M(THREE, new THREE.SphereGeometry(.228, 18, 10, 0, Math.PI * 2, 0, Math.PI * .52), hair, 0, .025, -.012); head.add(cap);
+  const back = M(THREE, new THREE.SphereGeometry(.21, 14, 10), hair, 0, .04, -.085); back.scale.set(1.02, .84, .8); head.add(back);
+  const part = M(THREE, new THREE.SphereGeometry(.075, 10, 6), hair, .04, .16, .15); part.scale.set(1.5, .5, .55); part.rotation.z = .3; head.add(part);
+  head.userData.hairMat = hair;
+  addDollFace(THREE, head, 1);
+  // 永远端着的马克杯
+  const mug = M(THREE, new THREE.CylinderGeometry(.045, .04, .085, 12), plastic(THREE, 0xf0e9db, { roughness: .4 }), -.36, .78, .05);
+  rig.add(mug);
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.userData = { rig, head, leftArm, rightArm, leftLeg, rightLeg };
+  return root;
+}
+
+export function buildTeen(THREE) {
+  const root = new THREE.Group(); root.name = 'teen';
+  const rig = new THREE.Group(); root.add(rig);
+  const skin = plastic(THREE, 0xf1c7a4, { roughness: .46, clearcoat: .25 });
+  const jacket = plastic(THREE, 0x33486c, { roughness: .58 });
+  const white = plastic(THREE, 0xf1f2ef, { roughness: .65 });
+  const pants = plastic(THREE, 0x222a36, { roughness: .62 });
+  const shoe = plastic(THREE, 0xe6e7e3, { roughness: .5 });
+  const hair = plastic(THREE, 0x2a2320, { roughness: .5 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x5f4b62, roughness: .8, transparent: true, opacity: .65 });
+  const mkLeg = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .1, .6, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.07, .3, 4, 8), pants, 0, -.22, 0));
+    const foot = M(THREE, new THREE.SphereGeometry(.095, 8, 6), shoe, 0, -.46, .05); foot.scale.set(1, .55, 1.42); pivot.add(foot);
+    rig.add(pivot); return pivot;
+  };
+  const leftLeg = mkLeg(-1), rightLeg = mkLeg(1);
+  const torso = M(THREE, new THREE.CapsuleGeometry(.195, .23, 6, 12), jacket, 0, .93, 0); torso.scale.set(1, 1, .8); rig.add(torso);
+  rig.add(box(THREE, .16, .3, .03, white, 0, 1.02, .17));
+  rig.add(box(THREE, .04, .26, .035, jacket, 0, 1.0, .185));
+  const mkArm = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .25, 1.12, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.058, .24, 4, 8), jacket, 0, -.15, 0));
+    pivot.add(M(THREE, new THREE.SphereGeometry(.056, 8, 6), skin, 0, -.33, 0));
+    pivot.rotation.z = side * .08; rig.add(pivot); return pivot;
+  };
+  const leftArm = mkArm(-1), rightArm = mkArm(1);
+  // 手机黏在右手
+  const phone = M(THREE, new THREE.BoxGeometry(.075, .14, .015), std(THREE, 0x10131a, { roughness: .25, emissive: 0x2e6da8, emissiveIntensity: .5 }), 0, -.39, .05);
+  rightArm.add(phone);
+  const thumb = M(THREE, new THREE.SphereGeometry(.018, 6, 5), skin, .03, -.36, .09); rightArm.add(thumb);
+  rig.add(cyl(THREE, .074, .08, .13, skin, 0, 1.21, 0, 10));
+  const head = new THREE.Group(); head.position.set(0, 1.38, 0); rig.add(head);
+  const skull = M(THREE, new THREE.SphereGeometry(.2, 18, 14), skin, 0, 0, 0); skull.scale.set(1, 1.06, .95); head.add(skull);
+  const cap = M(THREE, new THREE.SphereGeometry(.215, 18, 10, 0, Math.PI * 2, 0, Math.PI * .58), hair, 0, .025, -.012); head.add(cap);
+  const back = M(THREE, new THREE.SphereGeometry(.2, 14,10), hair, 0, .03, -.075); back.scale.set(1.02, .86, .8); head.add(back);
+  const fringe = M(THREE, new THREE.SphereGeometry(.08, 10, 6), hair, -.03, .13, .14); fringe.scale.set(1.5, .6, .55); fringe.rotation.z = .25; head.add(fringe);
+  head.userData.hairMat = hair;
+  addDollFace(THREE, head, .96);
+  // 黑眼圈
+  for (const s of [-1, 1]) {
+    const bag = M(THREE, new THREE.SphereGeometry(.045, 8, 6), dark, s * .082, -.005, .195);
+    bag.scale.set(1.25, .55, .3); bag.castShadow = false; head.add(bag);
+  }
+  // 连帽卫衣的帽子
+  const hood = M(THREE, new THREE.SphereGeometry(.19, 12, 8), jacket, 0, .98, -.15); hood.scale.set(1.2, .6, .55); rig.add(hood);
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.userData = { rig, head, leftArm, rightArm, leftLeg, rightLeg };
+  return root;
+}
+
+export function buildBaby(THREE) {
+  const root = new THREE.Group(); root.name = 'baby';
+  const rig = new THREE.Group(); root.add(rig);
+  const skin = plastic(THREE, 0xf4cdae, { roughness: .42, clearcoat: .3 });
+  const onesie = plastic(THREE, 0xf2c14e, { roughness: .7 });
+  const onesie2 = plastic(THREE, 0xfaf3e4, { roughness: .7 });
+  const hair = plastic(THREE, 0x3b2b24, { roughness: .5 });
+  const mkLeg = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .085, .18, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.052, .07, 4, 8), onesie, 0, -.05, 0));
+    const foot = M(THREE, new THREE.SphereGeometry(.06, 8, 6), onesie2, 0, -.105, .025); foot.scale.set(1, .6, 1.25); pivot.add(foot);
+    rig.add(pivot); return pivot;
+  };
+  const leftLeg = mkLeg(-1), rightLeg = mkLeg(1);
+  const torso = M(THREE, new THREE.CapsuleGeometry(.13, .12, 5, 10), onesie, 0, .28, 0); torso.scale.set(1, 1, .86); rig.add(torso);
+  // 围兜
+  rig.add(M(THREE, new THREE.CircleGeometry(.085, 12), onesie2, 0, .3, .13));
+  const mkArm = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .155, .33, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.04, .08, 4, 8), onesie, 0, -.055, 0));
+    pivot.add(M(THREE, new THREE.SphereGeometry(.042, 8, 6), skin, 0, -.13, 0));
+    pivot.rotation.z = side * .16; rig.add(pivot); return pivot;
+  };
+  const leftArm = mkArm(-1), rightArm = mkArm(1);
+  rig.add(cyl(THREE, .055, .06, .05, skin, 0, .38, 0, 10));
+  const head = new THREE.Group(); head.position.set(0, .49, 0); rig.add(head);
+  const skull = M(THREE, new THREE.SphereGeometry(.165, 20, 14), skin, 0, 0, 0); skull.scale.set(1.02, 1, .96); head.add(skull);
+  const cap = M(THREE, new THREE.SphereGeometry(.172, 16, 10, 0, Math.PI * 2, 0, Math.PI * .5), hair, 0, .03, -.01); head.add(cap);
+  head.add(M(THREE, new THREE.SphereGeometry(.032, 8, 6), hair, 0, .16, .035));
+  head.userData.hairMat = hair;
+  addDollFace(THREE, head, 1.12);
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.userData = { rig, head, leftArm, rightArm, leftLeg, rightLeg };
+  return root;
+}
+
+export function buildElderY(THREE) {
+  const root = new THREE.Group(); root.name = 'elderY';
+  const rig = new THREE.Group(); root.add(rig);
+  const skin = plastic(THREE, 0xf0c6a2, { roughness: .5, clearcoat: .2 });
+  const tracksuit = plastic(THREE, 0xc94f5c, { roughness: .55 });
+  const stripe = plastic(THREE, 0xf6efe2, { roughness: .6 });
+  const pants = plastic(THREE, 0xe7e2d8, { roughness: .68 });
+  const shoe = plastic(THREE, 0xf3f1ec, { roughness: .55 });
+  const silver = plastic(THREE, 0xdcdcd6, { roughness: .55 });
+  const mkLeg = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .1, .58, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.068, .28, 4, 8), pants, 0, -.2, 0));
+    const foot = M(THREE, new THREE.SphereGeometry(.09, 8, 6), shoe, 0, -.43, .045); foot.scale.set(1, .55, 1.35); pivot.add(foot);
+    rig.add(pivot); return pivot;
+  };
+  const leftLeg = mkLeg(-1), rightLeg = mkLeg(1);
+  const torso = M(THREE, new THREE.CapsuleGeometry(.2, .22, 6, 12), tracksuit, 0, .88, 0); torso.scale.set(1, 1, .82); rig.add(torso);
+  rig.add(box(THREE, .035, .44, .035, stripe, 0, .9, .18));
+  const mkArm = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .255, 1.06, 0);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.06, .23, 4, 8), tracksuit, 0, -.15, 0));
+    pivot.add(M(THREE, new THREE.SphereGeometry(.06, 8, 6), skin, 0, -.33, 0));
+    pivot.rotation.z = side * .1; rig.add(pivot); return pivot;
+  };
+  const leftArm = mkArm(-1), rightArm = mkArm(1);
+  rig.add(cyl(THREE, .08, .09, .12, skin, 0, 1.16, 0, 10));
+  const head = new THREE.Group(); head.position.set(0, 1.33, 0); rig.add(head);
+  const skull = M(THREE, new THREE.SphereGeometry(.2, 18, 14), skin, 0, 0, 0); skull.scale.set(1, 1.05, .95); head.add(skull);
+  const hairCap = M(THREE, new THREE.SphereGeometry(.21, 16, 10, 0, Math.PI * 2, 0, Math.PI * .45), silver, 0, .035, -.02); head.add(hairCap);
+  for (const [x, y, z] of [[-.14,.13,.06],[.14,.13,.06],[0,.17,.08]]) head.add(M(THREE, new THREE.SphereGeometry(.065, 8, 6), silver, x, y, z));
+  head.userData.hairMat = silver;
+  addDollFace(THREE, head, .93);
+  // 腰间小音箱
+  rig.add(box(THREE, .14, .1, .08, std(THREE, 0x2c3038, { roughness: .5 }), .17, .76, .02));
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.userData = { rig, head, leftArm, rightArm, leftLeg, rightLeg };
+  return root;
+}
+
+/* ================= 新宠物：黑猫 / 三只荷兰猪 / 鹦鹉 ================= */
+export function buildCat(THREE) {
+  const root = new THREE.Group(); root.name = 'cat';
+  const rig = new THREE.Group(); root.add(rig);
+  const fur = plastic(THREE, 0x181a20, { roughness: .24, clearcoat: .55 });
+  const fur2 = plastic(THREE, 0x272a32, { roughness: .3, clearcoat: .4 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: .08 });
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const body = M(THREE, new THREE.CapsuleGeometry(.135, .26, 6, 12), fur, 0, .28, -.03); body.rotation.x = Math.PI / 2; rig.add(body);
+  const head = new THREE.Group(); head.position.set(0, .38, .23); rig.add(head);
+  const skull = M(THREE, new THREE.SphereGeometry(.135, 18, 14), fur2, 0, 0, 0); skull.scale.set(1.02, .96, .96); head.add(skull);
+  for (const s of [-1, 1]) {
+    const ear = M(THREE, new THREE.ConeGeometry(.065, .13, 5), fur, s * .095, .115, -.01); ear.rotation.z = s * -.16; head.add(ear);
+    const eye = M(THREE, new THREE.SphereGeometry(.035, 12, 10), black, s * .055, .02, .115); eye.castShadow = false; head.add(eye);
+    const glint = M(THREE, new THREE.SphereGeometry(.008, 6, 5), white, s * .05, .032, .142); glint.castShadow = false; head.add(glint);
+  }
+  head.add(M(THREE, new THREE.SphereGeometry(.015, 6, 5), black, 0, -.025, .14));
+  const legs = [];
+  for (const p of [[-.09, .17, .14], [.09, .17, .14], [-.09, .17, -.22], [.09, .17, -.22]]) {
+    const pivot = new THREE.Group(); pivot.position.set(p[0], p[1], p[2]);
+    pivot.add(M(THREE, new THREE.CapsuleGeometry(.035, .13, 4, 8), fur, 0, -.085, 0));
+    const paw = M(THREE, new THREE.SphereGeometry(.048, 8, 6), fur2, 0, -.19, .018); paw.scale.set(1, .55, 1.25); pivot.add(paw);
+    rig.add(pivot); legs.push(pivot);
+  }
+  const tail = new THREE.Group(); tail.position.set(0, .31, -.36); rig.add(tail);
+  const tm = M(THREE, new THREE.CapsuleGeometry(.036, .28, 4, 8), fur, 0, .11, -.05); tm.rotation.x = -.6; tail.add(tm);
+  tail.add(M(THREE, new THREE.SphereGeometry(.04, 8, 6), fur2, 0, .25, -.15));
+  // 红色项圈与铃铛
+  const collar = M(THREE, new THREE.TorusGeometry(.115, .024, 6, 16), plastic(THREE, 0xb93b3b, { roughness: .45 }), 0, .31, .16); collar.rotation.x = Math.PI / 2; rig.add(collar);
+  rig.add(M(THREE, new THREE.SphereGeometry(.03, 8, 6), plastic(THREE, 0xe2bd55, { roughness: .3, metalness: .5 }), 0, .28, .275));
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.userData = { rig, head, legs, tail };
+  return root;
+}
+
+export function buildGuineaPig(THREE) {
+  const root = new THREE.Group(); root.name = 'gpig';
+  const rig = new THREE.Group(); root.add(rig);
+  const palette = [0xd99a5f, 0xe6d3b8, 0x9a6a47];
+  const black = new THREE.MeshStandardMaterial({ color: 0x080808, roughness: .12 });
+  const heads = new THREE.Group(); heads.position.set(0, .19, .04); rig.add(heads);
+  const offs = [-.25, 0, .25];
+  offs.forEach((ox, i) => {
+    const fur = plastic(THREE, palette[i % palette.length], { roughness: .95 });
+    const light = plastic(THREE, 0xf2e6d4, { roughness: .95 });
+    const body = M(THREE, new THREE.SphereGeometry(.125, 14, 10), fur, ox, .15, -.04); body.scale.set(.92, .92, 1.3); rig.add(body);
+    rig.add(M(THREE, new THREE.SphereGeometry(.09, 10, 8), light, ox, .11, .03));
+    // 每只的小耳朵与黑豆眼（全部装进 heads 组，转头完全同步）
+    for (const s of [-1, 1]) {
+      const ear = M(THREE, new THREE.SphereGeometry(.035, 8, 6), fur, ox + s * .06, .055, .11); ear.scale.set(1, 1.3, .45); heads.add(ear);
+      const eye = M(THREE, new THREE.SphereGeometry(.024, 10, 8), black, ox + s * .048, .015, .135); eye.castShadow = false; heads.add(eye);
+    }
+    const nose = M(THREE, new THREE.SphereGeometry(.018, 8, 6), plastic(THREE, 0xc98787, { roughness: .6 }), ox, -.025, .155); heads.add(nose);
+    for (const s of [-1, 1]) rig.add(M(THREE, new THREE.SphereGeometry(.04, 8, 6), light, ox + s * .075, .04, .08));
+  });
+  // 啃了一半的纸箱角
+  const boxCard = M(THREE, new THREE.BoxGeometry(.5, .07, .28), plastic(THREE, 0xc7a579, { roughness: .95 }), 0, .035, .12);
+  boxCard.rotation.y = .15; rig.add(boxCard);
+  const tail = new THREE.Group(); rig.add(tail);
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.userData = { rig, head: heads, legs: [], tail };
+  return root;
+}
+
+export function buildParrot(THREE) {
+  const root = new THREE.Group(); root.name = 'parrot';
+  const rig = new THREE.Group(); root.add(rig);
+  const green = plastic(THREE, 0x39b56b, { roughness: .5 });
+  const red = plastic(THREE, 0xd94b4b, { roughness: .5 });
+  const blue = plastic(THREE, 0x398fd9, { roughness: .5 });
+  const yellow = plastic(THREE, 0xf2c94c, { roughness: .45 });
+  const orange = plastic(THREE, 0xf08c35, { roughness: .45 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: .15 });
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const body = M(THREE, new THREE.CapsuleGeometry(.12, .2, 6, 12), green, 0, .32, 0); body.scale.set(1, 1, .9); rig.add(body);
+  rig.add(M(THREE, new THREE.SphereGeometry(.1, 10, 8), red, 0, .32, .065));
+  const head = new THREE.Group(); head.position.set(0, .52, .02); rig.add(head);
+  const skull = M(THREE, new THREE.SphereGeometry(.135, 18, 14), green, 0, 0, 0); head.add(skull);
+  const crest = M(THREE, new THREE.ConeGeometry(.055, .15, 6), yellow, 0, .14, -.04); crest.rotation.x = -.45; head.add(crest);
+  // 大弯喙
+  const beak = M(THREE, new THREE.ConeGeometry(.055, .13, 8), orange, 0, -.02, .15); beak.rotation.x = Math.PI / 2; head.add(beak);
+  head.add(M(THREE, new THREE.SphereGeometry(.035, 8, 6), orange, 0, -.055, .12));
+  for (const s of [-1, 1]) {
+    const eye = M(THREE, new THREE.SphereGeometry(.03, 10, 8), black, s * .075, .025, .095); eye.castShadow = false; head.add(eye);
+    const glint = M(THREE, new THREE.SphereGeometry(.007, 6, 5), white, s * .07, .035, .12); glint.castShadow = false; head.add(glint);
+  }
+  // 双翼（可扇动）
+  const mkWing = (side) => {
+    const pivot = new THREE.Group(); pivot.position.set(side * .115, .36, -.02);
+    const w = M(THREE, new THREE.CapsuleGeometry(.055, .2, 4, 8), blue, side * .045, -.08, -.04); w.rotation.z = side * .3; w.rotation.x = -.25; pivot.add(w);
+    pivot.rotation.z = side * .12; rig.add(pivot); return pivot;
+  };
+  const leftWing = mkWing(-1), rightWing = mkWing(1);
+  const tail = new THREE.Group(); tail.position.set(0, .23, -.1); rig.add(tail);
+  for (const [dx, mat, len] of [[-.035, red, .22], [0, blue, .28], [.035, yellow, .22]]) {
+    const f = M(THREE, new THREE.ConeGeometry(.035, len, 5), mat, dx, -.07, -.12); f.rotation.x = -2.65; tail.add(f);
+  }
+  const legs = [];
+  for (const s of [-1, 1]) {
+    const pivot = new THREE.Group(); pivot.position.set(s * .055, .17, .01);
+    pivot.add(cyl(THREE, .014, .016, .11, orange, 0, -.055, 0, 6));
+    pivot.add(box(THREE, .075, .018, .085, orange, 0, -.115, .025));
+    rig.add(pivot); legs.push(pivot);
+  }
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.userData = { rig, head, legs, tail, wings: [leftWing, rightWing] };
+  return root;
+}
+
 /* ================= 24 件可摆放家具 / 软装 ================= */
 const woodA = { color: 0xb98a5b, roughness: .62 };
 const woodB = { color: 0x7d5a3b, roughness: .66 };

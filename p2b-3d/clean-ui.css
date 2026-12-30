@@ -142,6 +142,38 @@ body[data-phase="night"] #camera-controls,body[data-phase="settle"] #camera-cont
   .modal-card{padding:11px 12px}
 }
 
+/* ===== 家庭成员 / 模板 / 图鉴 ===== */
+.chip.family{color:#ffe4ec;border-color:rgba(255,150,190,.42);background:rgba(76,28,54,.55)}
+.family-card{width:min(860px,96vw);max-height:90vh;display:flex;flex-direction:column}
+.family-body{overflow:auto;padding:2px 2px 8px;display:flex;flex-direction:column;gap:8px}
+.family-templates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.family-tpl{border:1px solid rgba(148,176,210,.3);border-radius:12px;background:rgba(16,22,34,.75);padding:9px 10px;text-align:left;color:#e8eef7;cursor:pointer;font:inherit}
+.family-tpl:hover{border-color:rgba(140,216,172,.65)}
+.family-tpl.active{border-color:#7fe0a8;background:rgba(24,58,45,.85);box-shadow:0 0 0 1px rgba(127,224,168,.35) inset}
+.family-tpl b{display:flex;align-items:center;gap:6px;font-size:13px}
+.family-tpl .ft-stars{margin-left:auto;color:#ffd166;font-size:11px;letter-spacing:-1px}
+.family-tpl small{display:block;margin-top:4px;color:#a9b8cc;line-height:1.45;font-size:11px}
+.family-tpl .ft-mem{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.family-tpl .ft-mem span{font-size:10px;padding:2px 6px;border-radius:999px;background:rgba(132,164,206,.16);border:1px solid rgba(132,164,206,.25);color:#d7e3f4}
+.family-current{font-size:11px;line-height:1.7;color:#c7d5e8;background:rgba(18,26,40,.72);border:1px solid rgba(140,170,205,.22);border-radius:10px;padding:7px 9px}
+.family-current .sm-btn{margin:2px 2px 0 0;padding:4px 8px;font-size:11px}
+.family-sub{font-size:11px;color:#9fb1c8;letter-spacing:.5px;margin-top:2px}
+.family-roster{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:7px}
+.fr-card{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-radius:10px;background:rgba(18,25,38,.78);border:1px solid rgba(140,170,205,.24)}
+.fr-icon{font-size:22px;line-height:1;flex:0 0 auto}
+.fr-card b{display:block;font-size:12px}
+.fr-card small{display:block;color:#9fb2ca;font-size:10px;line-height:1.4;margin-top:2px}
+.family-catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px}
+.fc-card{padding:6px 8px;border-radius:9px;background:rgba(14,20,31,.65);border:1px solid rgba(140,170,205,.16)}
+.fc-card.active{border-color:rgba(127,224,168,.55);background:rgba(20,48,40,.65)}
+.fc-card b{font-size:11px;display:flex;gap:4px;align-items:center}
+.fc-card small{display:block;color:#98abc3;font-size:10px;line-height:1.4;margin-top:2px}
+@media (max-width:720px){
+  .family-templates{grid-template-columns:1fr}
+  .family-card{width:96vw;padding:11px 10px}
+  #mood-panel{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+}
+
 /* ===== 时令 / 事件词缀 chip ===== */
 .chip.season{color:#ffe6b0;border-color:rgba(255,205,120,.42);background:rgba(78,54,22,.55)}
 .chip.affix{color:#c9e8ff;border-color:rgba(135,200,255,.4);background:rgba(24,48,78,.55)}

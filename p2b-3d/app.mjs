@@ -7,9 +7,11 @@ import {
   buildNavGrid, findGridPath, findNearbyWalkable, cellWalkableAt, worldToCellIndex,
   faceKeyForE, overallFaceKey, scoreStats, BASE_BUDGET, GRID, NAV_PAD,
   roomInterior, PLACE_GRID, makeRng, getNightContext,
+  CHARACTERS, CHARACTER_BY_CID, FAMILY_TEMPLATES, TEMPLATE_BY_ID,
 } from './core.mjs';
 import {
-  buildHouse, buildParent, buildChild, buildElder, buildDog, buildFurniture, buildEventProps,
+  buildHouse, buildParent, buildParentLady, buildPartner, buildChild, buildTeen, buildBaby,
+  buildElder, buildElderY, buildDog, buildCat, buildGuineaPig, buildParrot, buildFurniture, buildEventProps,
 } from './models.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -70,6 +72,9 @@ const state = {
   keys: {},
   queueSeed: (Date.now() & 0x7fffffff) || 1,
   sleepPlan: { parent: 'bedDouble', child: 'childBed', elder: 'bedDouble' },
+  roster: ['parent', 'child', 'elder', 'dog'],
+  templateId: 'default',
+  parentStyle: 'lord',
   placing: null, // { itemId, x, z, rot, valid, reason, originLayout, wasPlaced }
   roomModal: { open: false, room: 'living', pendingUse: 'living' },
   panelOpen: false,
@@ -167,10 +172,11 @@ const actors = {};
 function makeActor(id, name, model, opts) {
   const root = model(THREE);
   root.name = 'actor-' + id;
+  if (opts.scale) root.scale.setScalar(opts.scale);
   scene.add(root);
-  const isDog = id === 'dog';
+  const kind = opts.kind || (id === 'dog' ? 'quad' : 'human');
   const actor = {
-    id, name, root, parts: root.userData, isDog, x: 0, z: 1, yaw: .4,
+    id, name, root, parts: root.userData, kind, isDog: kind !== 'human', x: 0, z: 1, yaw: .4,
     path: [], speed: opts.speed, onArrive: null, walkPhase: Math.random() * 6,
     gesture: 0, baseYaw: .4, eventAnim: false, faceFocus: null,
     sleeping: false, sleepY: 0, sleepSpot: null,
@@ -182,11 +188,28 @@ function makeActor(id, name, model, opts) {
   actors[id] = actor;
   return actor;
 }
-makeActor('parent', '你（家长）', buildParent, { speed: 2.7, home: () => findNearbyWalkable(state.grid, -2.6, 1.15, [[0, 0], [.5, .5], [-.5, .5]], 3) });
-makeActor('child', '孩子', buildChild, { speed: 2.5, home: () => findNearbyWalkable(state.grid, .9, -.9, [[0, 0], [.5, .5], [-.5, .5], [-1.2, .2]], 3) });
-makeActor('elder', '奶奶', buildElder, { speed: 1.75, home: () => findNearbyWalkable(state.grid, -2.9, -.9, [[0, 0], [.5, .5], [-.5, .5]], 3) });
-makeActor('dog', '柴犬', buildDog, { speed: 3.1, home: () => dogHomeSpot() });
+makeActor('parent', '你（家长）', buildParent, { kind: 'human', speed: 2.7, home: () => findNearbyWalkable(state.grid, -2.6, 1.15, [[0, 0], [.5, .5], [-.5, .5]], 3) });
+makeActor('partner', '伴侣', buildPartner, { kind: 'human', speed: 2.6, home: () => findNearbyWalkable(state.grid, -3.5, 1.35, [[0, 0], [.5, 1], [-.5, 1], [1, .5]], 3) });
+makeActor('child', '孩子', buildChild, { kind: 'human', speed: 2.5, home: () => findNearbyWalkable(state.grid, .9, -.9, [[0, 0], [.5, .5], [-.5, .5], [-1.2, .2]], 3) });
+makeActor('teen', '大宝', buildTeen, { kind: 'human', speed: 2.4, home: () => findNearbyWalkable(state.grid, 1.25, -.7, [[0, 0], [.5, .5], [-.5, .5], [0, 1]], 3) });
+makeActor('baby', '婴儿', buildBaby, { kind: 'human', speed: 1.25, home: () => findNearbyWalkable(state.grid, -1.85, .95, [[0, 0], [.5, .5], [-.5, .5]], 3) });
+makeActor('elder', '奶奶', buildElder, { kind: 'human', speed: 1.75, home: () => findNearbyWalkable(state.grid, -2.9, -.9, [[0, 0], [.5, .5], [-.5, .5]], 3) });
+makeActor('elderY', '爷爷', buildElderY, { kind: 'human', speed: 2.0, home: () => findNearbyWalkable(state.grid, -.5, .55, [[0, 0], [.5, 0], [-.5, 0], [0, .5]], 3) });
+makeActor('dog', '柴犬', buildDog, { kind: 'quad', speed: 3.1, scale: 1.06, home: () => dogHomeSpot() });
+makeActor('cat', '黑猫', buildCat, { kind: 'quad', speed: 3.3, scale: 1.22, home: () => petHomeSpot('catTree', 'sofa', -4.8, 1.3) });
+makeActor('gpig', '荷兰猪', buildGuineaPig, { kind: 'quad', speed: 2.0, scale: 1.18, home: () => petHomeSpot('childDesk', 'childBed', .9, -1.25) });
+makeActor('parrot', '鹦鹉', buildParrot, { kind: 'bird', speed: 2.9, scale: 1.2, home: () => petHomeSpot('tv', 'sofa', -4.2, .95) });
 const parentActor = actors.parent;
+function petHomeSpot(itemId, altId, fx, fz) {
+  for (const id of [itemId, altId]) {
+    const p = layoutModelSpot(id, id === 'childDesk' || id === 'childBed' ? 'second' : 'living');
+    if (p) {
+      const s = findNearbyWalkable(state.grid, p.x + .4, p.z + .55, [[0, 0], [.4, .4], [-.4, .4], [.4, -.4], [-.4, -.4]], 3);
+      if (s) return s;
+    }
+  }
+  return findNearbyWalkable(state.grid, fx, fz, [[0, 0], [.5, .5], [-.5, .5], [0, 1]], 3);
+}
 
 function faceDir(actor, tx, tz) { actor.yaw = Math.atan2(tx - actor.x, tz - actor.z); }
 function snapActor(actor, x, z) { actor.x = x; actor.z = z; actor.path = []; actor.root.position.set(x, 0, z); actor.root.position.y = 0; actor.root.rotation.x = 0; }
@@ -241,63 +264,77 @@ function layoutModelSpot(itemId, roomId) {
 function placeActorsHome(snap = true) {
   for (const id of Object.keys(actors)) {
     const a = actors[id];
-    a.eventAnim = false; a.faceFocus = null; a.sleeping = false; a.sleepSpot = null;
+    a.root.visible = state.roster.includes(id);
+    a.eventAnim = false; a.faceFocus = null; a.sleeping = false; a.sleepSpot = null; a.path = []; a.onArrive = null;
     a.root.rotation.x = 0; a.root.position.y = 0; a.root.rotation.order = 'YXZ';
+    if (!a.root.visible) continue;
     if (snap) {
       const h = a.home();
       const y = a.baseYaw;
       snapActor(a, h.x, h.z);
-      a.yaw = y + (id === 'dog' ? -.5 : id === 'elder' ? -.1 : 0);
+      a.yaw = y + (id === 'dog' ? -.5 : id === 'cat' ? .25 : id === 'elder' ? -.1 : 0);
       a.root.rotation.y = a.yaw;
     }
   }
 }
 
-/* ===== 睡觉安排 & 床位拥挤度 ===== */
-const HUMAN_IDS = ['parent', 'child', 'elder'];
+/* ===== 睡觉安排 & 床位拥挤度（支持 6 套家庭模板 / 2–5 人） ===== */
+const HUMAN_SET = new Set(['parent', 'partner', 'child', 'teen', 'baby', 'elder', 'elderY']);
+function humanIds() { return state.roster.filter((id) => HUMAN_SET.has(id)); }
 const SLEEP_BEDS = {
   bedDouble: { name: '双人床', cap: 2, y: .61, zFeet: .92, spread: .42 },
   childBed: { name: '儿童床', cap: 1, y: .57, zFeet: .62, spread: .25 },
 };
+const FLOOR_CAP = 3;
 function computeSleepInfo() {
   const placedBeds = ['bedDouble', 'childBed'].filter(id => state.layout[id] && state.layout[id].placed);
   const groups = { bedDouble: [], childBed: [], floor: [] };
   const memberInfo = {};
-  for (const id of HUMAN_IDS) {
-    let want = state.sleepPlan[id] || 'bedDouble';
+  const humans = humanIds();
+  for (const id of humans) {
+    const want = state.sleepPlan[id] || 'bedDouble';
     let bed = want;
-    if (!placedBeds.includes(bed)) bed = placedBeds[0] || 'floor';
+    if (want === 'floor') bed = 'floor';
+    else if (!placedBeds.includes(bed)) bed = placedBeds[0] || 'floor';
     groups[bed].push(id);
     memberInfo[id] = { wanted: want, bedId: bed };
   }
   for (const bedId of ['bedDouble', 'childBed', 'floor']) {
     const arr = groups[bedId];
-    const cap = bedId === 'floor' ? 2 : SLEEP_BEDS[bedId].cap;
+    const cap = bedId === 'floor' ? FLOOR_CAP : SLEEP_BEDS[bedId].cap;
     const overload = Math.max(0, arr.length - cap);
     const tier = Math.min(2, overload);
     const mult = [1, .75, .5][tier];
     const startPenalty = [0, 15, 25][tier];
-    const label = tier === 0 ? '舒适' : tier === 1 ? '拥挤' : '太挤';
+    const baseLabel = bedId === 'floor' ? '打地铺' : '舒适';
+    const label = tier === 0 ? baseLabel : tier === 1 ? (bedId === 'floor' ? '地铺拥挤' : '拥挤') : (bedId === 'floor' ? '地铺太挤' : '太挤');
     arr.forEach((id, i) => {
       memberInfo[id] = { ...memberInfo[id], index: i, count: arr.length, cap, overload, tier, mult, startPenalty, label, isFloor: bedId === 'floor' };
     });
   }
-  memberInfo.dog = { bedId: 'dogbed', label: '舒适', mult: 1, startPenalty: 0, tier: 0, count: 1, cap: 1, isFloor: false };
+  for (const id of state.roster) {
+    if (!HUMAN_SET.has(id)) memberInfo[id] = { bedId: 'pet', label: '宠物位', mult: 1, startPenalty: 0, tier: 0, count: 1, cap: 1, isFloor: false };
+  }
   return { groups, memberInfo, placedBeds };
 }
+function floorSpotFor(id) {
+  const humans = humanIds();
+  const idx = Math.max(0, humans.indexOf(id));
+  // 客厅打地铺：头朝客厅内侧、脚朝电视墙，避开入口与主要家具
+  const spots = [[-1.15, 1.25], [-.28, 1.25], [.6, 1.25], [1.35, 1.25]];
+  const p = spots[idx % spots.length];
+  return { x: p[0], z: p[1], yaw: Math.PI, y: .06, floor: true };
+}
 function sleepSpotFor(id, info) {
-  if (!HUMAN_IDS.includes(id)) return null;
+  if (!humanIds().includes(id)) return null;
   const mi = info.memberInfo[id];
-  if (!mi || mi.isFloor) {
-    const idx = HUMAN_IDS.indexOf(id);
-    return { x: -2.9 + idx * .75, z: .75, yaw: 0, y: .02, floor: true };
-  }
+  if (!mi || mi.isFloor) return floorSpotFor(id);
   const bed = state.layout[mi.bedId];
-  if (!bed) return { x: -2.9 + HUMAN_IDS.indexOf(id) * .75, z: .75, yaw: 0, y: .02, floor: true };
+  if (!bed) return floorSpotFor(id);
   const cfg = SLEEP_BEDS[mi.bedId];
   let xs = [0];
   if (mi.count === 2) xs = [-cfg.spread, cfg.spread];
-  else if (mi.count >= 3) xs = [-cfg.spread, 0, cfg.spread];
+  else if (mi.count >= 3) xs = [-cfg.spread, 0, cfg.spread, cfg.spread * 1.8];
   const lx = xs[Math.min(mi.index, xs.length - 1)];
   const bedYaw = -(bed.rot || 0) * Math.PI / 180;
   const v = new THREE.Vector3(lx, 0, cfg.zFeet).applyAxisAngle(new THREE.Vector3(0, 1, 0), bedYaw);
@@ -305,18 +342,25 @@ function sleepSpotFor(id, info) {
 }
 function putHumansToSleep() {
   const info = computeSleepInfo();
-  for (const id of HUMAN_IDS) {
+  for (const id of humanIds()) {
     const a = actors[id];
     const sp = sleepSpotFor(id, info);
     if (!a || !sp) continue;
     a.path = []; a.onArrive = null; a.eventAnim = false; a.faceFocus = null;
     a.x = sp.x; a.z = sp.z; a.yaw = sp.yaw; a.sleepY = sp.y; a.sleepSpot = sp;
-    a.sleeping = !sp.floor;
-    if (sp.floor) { snapActor(a, sp.x, sp.z); a.yaw = sp.yaw; a.root.rotation.y = sp.yaw; continue; }
+    a.sleeping = true;
     a.root.position.set(sp.x, sp.y, sp.z);
     a.root.rotation.order = 'YXZ';
     a.root.rotation.set(-Math.PI / 2, sp.yaw, 0);
   }
+}
+function freshMembers(initE = 0, sleepInfo = null) {
+  const out = {};
+  for (const id of state.roster) {
+    const penalty = HUMAN_SET.has(id) && sleepInfo?.memberInfo?.[id] ? sleepInfo.memberInfo[id].startPenalty : 0;
+    out[id] = { E: clamp(50 - penalty + initE, 0, 100) };
+  }
+  return out;
 }
 function resolutionBonusFor(memberId) {
   if (state.phase !== 'night') return { h: 5, e: 8, mult: 1, label: '舒适' };
@@ -525,7 +569,7 @@ function evalLayout(layout, uses) {
   return evaluateLayout(layout, uses, getContext().mods);
 }
 function queueFor(uses, effects) {
-  const raw = buildNightQueue(uses, makeRng(state.queueSeed), effects?.night || null);
+  const raw = buildNightQueue(uses, makeRng(state.queueSeed), effects?.night || null, state.roster);
   return raw.map((q) => {
     const def = EVENTS[q.eventId];
     const roomId = q.roomId;
@@ -932,13 +976,14 @@ function updateMoodPanel() {
   const houseEv = !!(ev && !ev.def.actor);
   const sleepInfo = computeSleepInfo();
   let html = '';
-  for (const id of ['parent', 'child', 'elder', 'dog']) {
+  for (const id of state.roster) {
     const m = state.members[id] || { E: 50 };
     const fk = faceKeyForE(m.E);
     const st = MOOD_STATE_LABEL[fk] || '平静';
     const alert = !!(ev && !houseEv && ev.def.member === id);
     const low = m.E < 39;
-    const tip = `${MEMBER_SHORT[id]}：${st}（E ${Math.round(m.E)}）${id !== 'dog' && sleepInfo.memberInfo[id] ? `<br>床位：${sleepInfo.memberInfo[id].label}` : ''}${alert ? '<br>当前事件与该成员有关' : ''}`;
+    const isHuman = HUMAN_SET.has(id);
+    const tip = `${MEMBER_SHORT[id] || id}：${st}（E ${Math.round(m.E)}）${isHuman && sleepInfo.memberInfo[id] ? `<br>床位：${sleepInfo.memberInfo[id].label}` : ''}${alert ? '<br>当前事件与该成员有关' : ''}`;
     html += `<div class="member-card${alert ? ' alert' : ''}${low ? ' low' : ''}" data-tip="${tip.replace(/"/g, '&quot;')}">${alert ? '<span class="mc-flag">❗</span>' : ''}<span class="mc-face">${faceSVGByKey(fk)}</span><span class="mc-info"><span class="mc-name">${MEMBER_SHORT[id]}</span><span class="mc-state">${alert ? '需要处理' : st}</span></span></div>`;
   }
   panel.innerHTML = html;
@@ -955,35 +1000,147 @@ function openSleepModal() {
   sfx('click');
 }
 function closeSleepModal() { $('sleep-modal').classList.add('hidden'); }
+function buildAutoSleepPlan() {
+  const humans = humanIds();
+  const placedBeds = ['bedDouble', 'childBed'].filter(id => state.layout[id]?.placed);
+  const cap = { bedDouble: 2, childBed: 1, floor: FLOOR_CAP };
+  const count = { bedDouble: 0, childBed: 0, floor: 0 };
+  const pref = { baby: 'bedDouble', child: 'childBed', teen: 'childBed', elderY: 'childBed', parent: 'bedDouble', partner: 'bedDouble', elder: 'bedDouble' };
+  const plan = {};
+  const order = [...humans].sort((a, b) => (a === 'parent' ? -1 : b === 'parent' ? 1 : 0));
+  for (const id of order) {
+    let want = pref[id] || 'bedDouble';
+    if (want !== 'floor' && !placedBeds.includes(want)) want = placedBeds[0] || 'floor';
+    if (want !== 'floor' && count[want] < cap[want]) plan[id] = want;
+    else if (want !== 'floor') {
+      const other = want === 'bedDouble' ? 'childBed' : 'bedDouble';
+      if (placedBeds.includes(other) && count[other] < cap[other]) plan[id] = other;
+      else if (want === 'childBed' && count.bedDouble < cap.bedDouble) plan[id] = 'bedDouble';
+      else plan[id] = 'floor';
+    } else plan[id] = 'floor';
+    count[plan[id]]++;
+  }
+  return plan;
+}
 function renderSleepModal() {
   const info = computeSleepInfo();
-  const counts = { bedDouble: info.groups.bedDouble.length, childBed: info.groups.childBed.length };
-  let html = `<div class="sleep-note">夜班开始时所有人躺在自己的床上（柴犬睡客厅）。超员会变拥挤：该成员初始心情 −15 / −25，事件解决奖励 ×0.75 / ×0.5。</div>`;
-  html += HUMAN_IDS.map((id) => {
+  const counts = { bedDouble: info.groups.bedDouble.length, childBed: info.groups.childBed.length, floor: info.groups.floor.length };
+  let html = `<div class="sleep-note">夜班开始时所有人躺在自己的床位（宠物睡自己的窝）。超员会变拥挤：初始心情 −15 / −25，事件解决奖励 ×0.75 / ×0.5；床位不够会自动打地铺。</div>`;
+  html += humanIds().map((id) => {
     const mi = info.memberInfo[id];
     const chosen = state.sleepPlan[id];
     const fk = faceKeyForE(50 - mi.startPenalty);
-    const stateTxt = mi.tier ? `${mi.label} · 初始心情 −${mi.startPenalty} · 解决奖励 ×${mi.mult}` : '舒适 · 心情与解决奖励正常';
+    const stateTxt = mi.tier ? `${mi.label} · 初始心情 −${mi.startPenalty} · 解决奖励 ×${mi.mult}` : `${mi.label} · 心情与解决奖励正常`;
     const btn = (bid, label) => {
-      const dis = !info.placedBeds.includes(bid);
-      return `<button type="button" class="sm-btn${chosen === bid ? ' active' : ''}" data-sleep-member="${id}" data-sleep-bed="${bid}" ${dis ? 'disabled' : ''}>${USES.master.icon} ${label} ${counts[bid]}/${SLEEP_BEDS[bid].cap}</button>`;
+      const dis = bid === 'floor' ? false : !info.placedBeds.includes(bid);
+      const c = bid === 'floor' ? FLOOR_CAP : SLEEP_BEDS[bid].cap;
+      return `<button type="button" class="sm-btn${chosen === bid ? ' active' : ''}" data-sleep-member="${id}" data-sleep-bed="${bid}" ${dis ? 'disabled' : ''}>${label} ${counts[bid]}/${c}</button>`;
     };
-    const where = mi.isFloor ? '当前无可用床，只能睡地板' : `当前睡「${SLEEP_BEDS[mi.bedId].name}」${chosen !== mi.bedId ? '（原选床未摆放，已自动转移）' : ''}`;
-    return `<div class="sleep-member" style="min-width:0"><div class="sm-top"><span class="sm-face">${faceSVGByKey(fk)}</span>${MEMBER_SHORT[id]}<span style="margin-left:auto;font-size:10px;color:${mi.tier ? '#ffb3b3' : '#9df5c4'}">${stateTxt}</span></div><div class="sm-state">${where}</div><div class="sm-choice">${btn('bedDouble', '双人床')}${btn('childBed', '儿童床')}</div></div>`;
+    const where = mi.isFloor ? `当前在${mi.label}（床位不足）` : `当前睡「${SLEEP_BEDS[mi.bedId]?.name || mi.bedId}」${chosen !== mi.bedId ? '（原选床未摆放，已自动转移）' : ''}`;
+    return `<div class="sleep-member" style="min-width:0"><div class="sm-top"><span class="sm-face">${faceSVGByKey(fk)}</span>${MEMBER_SHORT[id]}<span style="margin-left:auto;font-size:10px;color:${mi.tier ? '#ffb3b3' : '#9df5c4'}">${stateTxt}</span></div><div class="sm-state">${where}</div><div class="sm-choice">${btn('bedDouble', '🛏 双人床')}${btn('childBed', '🛏 儿童床')}${btn('floor', '🧎 打地铺')}</div></div>`;
   }).join('');
   $('sleep-body').innerHTML = html;
-  const crowded = HUMAN_IDS.filter(id => info.memberInfo[id].tier > 0).length;
+  const crowded = humanIds().filter(id => info.memberInfo[id].tier > 0).length;
   $('sleep-summary').textContent = crowded ? `⚠ ${crowded} 人床位拥挤：开局心情下降、解决奖励打折` : '✓ 今晚床位舒适';
 }
 function autoSleepPlan() {
-  state.sleepPlan = { parent: 'bedDouble', child: 'childBed', elder: 'bedDouble' };
+  state.sleepPlan = buildAutoSleepPlan();
   renderSleepModal(); updateHUD(); renderPreview(); sfx('click');
 }
 function setSleepPlan(memberId, bedId) {
-  if (!HUMAN_IDS.includes(memberId) || !['bedDouble', 'childBed'].includes(bedId)) return;
-  if (!state.layout[bedId]?.placed) return;
+  if (!humanIds().includes(memberId) || !['bedDouble', 'childBed', 'floor'].includes(bedId)) return;
+  if (bedId !== 'floor' && !state.layout[bedId]?.placed) return;
   state.sleepPlan[memberId] = bedId;
   renderSleepModal(); updateHUD(); renderPreview(); sfx('click');
+}
+
+/* ================= 家庭成员模板 / 角色图鉴 ================= */
+const CHAR_BY_MEMBER = {};
+for (const c of CHARACTERS) if (!CHAR_BY_MEMBER[c.member]) CHAR_BY_MEMBER[c.member] = c;
+function closeFamilyModal() { $('family-modal')?.classList.add('hidden'); }
+function openFamilyModal() {
+  if (state.phase !== 'layout') { toast('夜班中不能更换家庭模板，天亮后再试'); return; }
+  if (state.placing) cancelPlacement(true);
+  closeMoreMenu(); hideTip(); closeSleepModal();
+  renderFamilyModal();
+  $('family-modal').classList.remove('hidden');
+  sfx('click');
+}
+function renderFamilyModal() {
+  const tpl = TEMPLATE_BY_ID[state.templateId] || FAMILY_TEMPLATES[0];
+  const rosterNames = state.roster.map((id) => `${MEMBER_SHORT[id] || id}`).join('、');
+  $('family-current').innerHTML = `当前模板：<b>${tpl.icon} ${tpl.name}</b> · 成员：${rosterNames}<br>玩家造型：<button type="button" class="sm-btn${state.parentStyle === 'lord' ? ' active' : ''}" data-parent-style="lord">🧑 一家主君</button> <button type="button" class="sm-btn${state.parentStyle === 'lady' ? ' active' : ''}" data-parent-style="lady">👩 当家主母</button>`;
+  $('family-templates').innerHTML = FAMILY_TEMPLATES.map((t) => {
+    const mem = t.members.map((id) => `<span>${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}</span>`).join('');
+    return `<button type="button" class="family-tpl${state.templateId === t.id ? ' active' : ''}" data-template="${t.id}">
+      <b>${t.icon} ${t.name}<span class="ft-stars">${'★'.repeat(t.stars || 1)}</span></b>
+      <small>${t.feature}</small>
+      <div class="ft-mem">${mem}</div>
+    </button>`;
+  }).join('');
+  $('family-roster').innerHTML = state.roster.map((id) => {
+    const c = id === 'parent' ? CHARACTER_BY_CID[state.parentStyle === 'lady' ? 'C02' : 'C01'] : CHAR_BY_MEMBER[id];
+    const icon = id === 'parent' && state.parentStyle === 'lady' ? '👩' : (c?.icon || '👤');
+    const nm = c?.name || MEMBER_SHORT[id] || id;
+    const ab = c?.ability || '';
+    const meta = HUMAN_SET.has(id) ? '家庭成员' : '宠物';
+    return `<div class="fr-card"><span class="fr-icon">${icon}</span><div><b>${nm} <small style="display:inline;color:#8fa4be">${meta}</small></b><small>${ab}</small></div></div>`;
+  }).join('');
+  $('family-catalog').innerHTML = CHARACTERS.map((c) => {
+    const active = c.member === 'fish'
+      ? !!(state.layout.fishTank && state.layout.fishTank.placed)
+      : (c.member === 'parent'
+        ? ((c.cid === 'C01' && state.parentStyle === 'lord') || (c.cid === 'C02' && state.parentStyle === 'lady'))
+        : state.roster.includes(c.member));
+    return `<div class="fc-card${active ? ' active' : ''}"><b>${c.icon} ${c.cid} ${c.name}${active ? ' · 在场' : ''}</b><small>${c.category} · ${c.ability}</small><small>${c.look}</small></div>`;
+  }).join('');
+}
+function rebuildParentForStyle(style) {
+  const a = actors.parent;
+  if (!a || (a.modelStyle || 'lord') === style) return;
+  const oldRoot = a.root;
+  scene.remove(oldRoot);
+  const root = style === 'lady' ? buildParentLady(THREE) : buildParent(THREE);
+  root.name = 'actor-parent';
+  root.rotation.order = 'YXZ';
+  scene.add(root);
+  a.root = root; a.parts = root.userData; a.modelStyle = style;
+  a.sleeping = false; a.path = []; a.onArrive = null; a.eventAnim = false; a.faceFocus = null;
+  root.visible = state.roster.includes('parent');
+}
+function applyParentStyle(style) {
+  if (state.phase !== 'layout' || !['lord', 'lady'].includes(style)) return;
+  if (state.parentStyle === style && (actors.parent.modelStyle || 'lord') === style) return;
+  state.parentStyle = style;
+  rebuildParentForStyle(style);
+  placeActorsHome(true);
+  computeDerived(); updateHUD(); updateActorBadges(); renderRoomChipsStatic(); projectLabels();
+  renderFamilyModal();
+  toast(style === 'lady' ? '👩 已切换玩家造型：当家主母（围裙 + 盘发）' : '🧑 已切换玩家造型：一家主君（西装混搭睡衣）');
+  sfx('click');
+}
+function applyFamilyTemplate(id) {
+  if (state.phase !== 'layout') { toast('夜班中不能更换家庭模板'); return; }
+  const tpl = TEMPLATE_BY_ID[id]; if (!tpl) return;
+  if (state.placing) cancelPlacement(true);
+  closeRoomModal();
+  state.templateId = id;
+  const members = [];
+  for (const m of tpl.members) {
+    if (m === 'fish' || !actors[m] || members.includes(m)) continue;
+    members.push(m);
+  }
+  if (!members.includes('parent')) members.unshift('parent');
+  state.roster = members;
+  state.members = freshMembers(0);
+  state.sleepPlan = buildAutoSleepPlan();
+  resetEventPropsVisual();
+  computeDerived();
+  placeActorsHome(true);
+  updateHUD(); updateActorBadges(); renderRoomChipsStatic(); renderPreview(); renderAllBuildUI(); projectLabels(); updateEventCard();
+  renderFamilyModal();
+  toast(`👪 已切换家庭：${tpl.icon} ${tpl.name} · ${state.roster.length} 位成员（床位不够会自动打地铺）`, 3200);
+  sfx('click');
 }
 
 /* ================= HUD / 状态条 ================= */
@@ -993,9 +1150,18 @@ function hBonusesText(eff) {
   for (const [tag, v] of Object.entries(eff.hBonus || {})) if (v) parts.push(`${TAG_NAMES[tag] || tag} +${v}（${(eff.hBonusSource[tag] || []).join('/')}）`);
   return parts;
 }
-const MEMBER_SHORT = { parent: '你', child: '孩子', elder: '奶奶', dog: '狗' };
+const MEMBER_SHORT = { parent: '你', partner: '伴侣', child: '孩子', teen: '大宝', baby: '二宝', elder: '奶奶', elderY: '爷爷', dog: '狗', cat: '猫', gpig: '荷兰猪', parrot: '鹦鹉', fish: '金鱼' };
 function renderNightContextChips() {
   const ctx = getContext();
+  const cf = $('chip-family');
+  if (cf) {
+    const tpl = TEMPLATE_BY_ID[state.templateId] || FAMILY_TEMPLATES[0];
+    cf.classList.remove('hidden');
+    cf.textContent = `${tpl.icon} ${tpl.name}`;
+    const names = state.roster.map((id) => `${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}`).join('、');
+    cf.dataset.tip = `<b>${tpl.icon} ${tpl.name}</b><br>成员：${names}<br>${tpl.feature}`;
+    cf.title = `${tpl.name}：${names}`;
+  }
   const cs = $('chip-season'); const ca = $('chip-affix');
   if (cs) {
     if (ctx.seasons.length) {
@@ -1041,7 +1207,7 @@ function updateHUD() {
   $('stat-m').classList.toggle('warn', !layoutPhase && Mv <= 20);
   // 说明默认不显示：点击（手机）/ 悬停（桌面）数值卡才出现
   const sleepInfo = computeSleepInfo();
-  const sleepLine = HUMAN_IDS.map(id => `${MEMBER_SHORT[id]}·${sleepInfo.memberInfo[id].label}`).join(' ');
+  const sleepLine = humanIds().map(id => `${MEMBER_SHORT[id]}·${sleepInfo.memberInfo[id].label}`).join(' ');
   $('stat-h').dataset.tip = `<b>家庭和谐 H：${signed(H)}</b>（−100 ~ +100，权重 40%）${hb.length ? `<br>正向加成：${hb.join('；')}` : '<br>暂无家具正向加成'}`;
   $('stat-s').dataset.tip = layoutPhase
     ? `<b>睡眠上限：${sMax}min</b><br>基础 480min${eff.smaxBonus ? ` + ${eff.smaxBonus}min（${eff.smaxSource}）` : '（无加成）'}<br>床位：${sleepLine}`
@@ -1074,7 +1240,7 @@ function updateHUD() {
   const bStart = $('btn-start');
   bStart.disabled = state.phase !== 'layout';
   bStart.textContent = state.phase === 'layout' ? '🌙 开始夜班' : state.phase === 'night' ? '夜班中…' : '已天亮';
-  for (const id of ['btn-sleep', 'btn-rooms', 'btn-recommend']) { const el = $(id); if (el) el.disabled = state.phase !== 'layout'; }
+  for (const id of ['btn-sleep', 'btn-rooms', 'btn-recommend', 'btn-family']) { const el = $(id); if (el) el.disabled = state.phase !== 'layout'; }
   $('btn-undo').disabled = state.phase !== 'layout' || !state.undoStack.length;
   $('btn-undo').textContent = `↶${state.undoStack.length ? ` ${state.undoStack.length}` : ''}`;
   $('btn-undo').title = `撤销（${state.undoStack.length}/20）`;
@@ -1369,7 +1535,9 @@ function openHelp() {
   const ctx = getContext();
   const ctxTxt = [...ctx.seasons.map(s => `${s.icon}${s.name}（${s.effectText}）`), ...ctx.affixes.map(a => `${a.icon}${a.name}（${a.effectText}）`)].join('；') || '平常夜（无时令 / 词缀）';
   const initM = BASE_BUDGET + (ctx.mods.initial?.M || 0);
-  $('help-live').innerHTML = `<b>实时状态</b>：阶段 ${state.phase === 'layout' ? '布置' : state.phase === 'night' ? '夜班' : '结算'} · 生效家具 ${active}/${FURNITURE.length} · 库存 ${stock} · 睡眠上限 ${eff.smax}min · 初始预算 ¥${initM}<br>
+  const tpl = TEMPLATE_BY_ID[state.templateId] || FAMILY_TEMPLATES[0];
+  const famTxt = state.roster.map((id) => MEMBER_SHORT[id] || id).join('、');
+  $('help-live').innerHTML = `<b>实时状态</b>：阶段 ${state.phase === 'layout' ? '布置' : state.phase === 'night' ? '夜班' : '结算'} · 家庭 ${tpl.icon}${tpl.name}（${famTxt}）· 玩家造型 ${state.parentStyle === 'lady' ? '当家主母' : '一家主君'} · 生效家具 ${active}/${FURNITURE.length} · 库存 ${stock} · 睡眠上限 ${eff.smax}min · 初始预算 ¥${initM}<br>
   第 ${currentNightNo()} 夜时令 / 词缀：${ctxTxt}<br>
   本夜事件：${q.map(x => `${USES[x.roomUse].icon}${x.def.title} Lv${x.info.lv}/${x.info.steps}步`).join(' · ')}<br>
   操作统计：布局改动 ${state.stats.layoutEdits} 次（开夜前 ${state.stats.layoutEditsBeforeStart} / 开夜后 ${state.stats.layoutEditsAfterStart}）· 房间用途改动 ${state.stats.useChanges} 次 · 撤销 ${state.stats.undoUsed} 次 · 前往事件 ${state.stats.pickups} 次 · 处置动作 ${state.stats.interactions} 次 · FPS ${Math.round(fpsNow)}<br>
@@ -1379,7 +1547,7 @@ function openHelp() {
 function closeHelp() { $('help-modal').classList.add('hidden'); }
 
 /* ================= 夜班事件流程 ================= */
-const MEMBER_LABEL = { parent: '🧑 家长', child: '🧒 孩子', elder: '👵 奶奶', dog: '🐕 柴犬' };
+const MEMBER_LABEL = { parent: '🧑 家长', partner: '🧑‍🤝‍🧑 伴侣', child: '🧒 孩子', teen: '🧑‍🎓 大宝（青少年）', baby: '👶 二宝（婴儿）', elder: '👵 奶奶', elderY: '👴 爷爷', dog: '🐕 柴犬', cat: '🐈‍⬛ 黑猫', gpig: '🐹 荷兰猪（三只）', parrot: '🦜 鹦鹉', fish: '🐟 金鱼' };
 const ROLE_LABEL = { listen: '倾听', solve: '动手', chores: '家务', prep: '准备', scold: '应急', ignore: '兜底' };
 const MODE_LABEL = { solved: '✅ 解决', scold: '💢 批评止损', ignore: '🙈 冷处理', timeout: '⏰ 超时失控' };
 
@@ -1457,7 +1625,7 @@ function toggleWasd() {
   sfx('click');
 }
 function anyOverlayOpen() {
-  return ['help-modal', 'sleep-modal', 'room-modal', 'settle-modal', 'more-menu'].some((id) => {
+  return ['help-modal', 'sleep-modal', 'room-modal', 'settle-modal', 'more-menu', 'family-modal'].some((id) => {
     const el = $(id); return el && !el.classList.contains('hidden');
   });
 }
@@ -1567,7 +1735,7 @@ function startNight() {
   if (state.placing) cancelPlacement(true);
   state.dockOpen = false; document.body.classList.remove('dock-open');
   updateDockMetrics(); updateFurnitureFab();
-  closeRoomModal(); closeSleepModal(); closeMoreMenu(); hideTip();
+  closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeMoreMenu(); hideTip();
   $('settle-modal').classList.add('hidden');
   state.phase = 'night';
   state.nightNo++;
@@ -1578,12 +1746,7 @@ function startNight() {
   const ctx = getContext();
   const init = ctx.mods.initial;
   const sleepInfo = computeSleepInfo();
-  state.members = {
-    parent: { E: clamp(50 - sleepInfo.memberInfo.parent.startPenalty + init.E, 0, 100) },
-    child: { E: clamp(50 - sleepInfo.memberInfo.child.startPenalty + init.E, 0, 100) },
-    elder: { E: clamp(50 - sleepInfo.memberInfo.elder.startPenalty + init.E, 0, 100) },
-    dog: { E: clamp(50 + init.E, 0, 100) },
-  };
+  state.members = freshMembers(init.E, sleepInfo);
   state.H = 10 + init.H;
   state.B = clamp(90 + init.B, 80, 145);
   state.Mmax = Math.max(20, BASE_BUDGET + init.M);
@@ -1600,7 +1763,7 @@ function startNight() {
   placeActorsHome(true);
   putHumansToSleep(); // 夜间所有人躺在自己的床位上（柴犬睡客厅）
   updateHUD(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard();
-  const crowded = HUMAN_IDS.filter(id => sleepInfo.memberInfo[id].tier > 0).length;
+  const crowded = humanIds().filter(id => sleepInfo.memberInfo[id].tier > 0).length;
   const ctxLabel = [...ctx.seasons.map(s => `${s.icon}${s.name}`), ...ctx.affixes.map(a => `${a.icon}${a.name}`)].join(' · ') || '平常夜';
   if (crowded > 0) toast(`🌙 第 ${state.nightNo} 夜 · ${ctxLabel}｜${crowded} 人床位拥挤；本夜 ${q.length} 件事件`, 4200);
   else toast(`🌙 第 ${state.nightNo} 夜 · ${ctxLabel}｜本夜 ${q.length} 件事件 · 点击地板或 WASD/方向键移动`, 4200);
@@ -1918,7 +2081,7 @@ function renderSettle() {
   rows.push(`<div class="srow"><span>正向 H 加成</span><span>${hb.length ? `<span class="up">${hb.join('；')}</span>` : '<span class="muted">无</span>'}</span></div>`);
   if (wrongItems.length) rows.push(`<div class="srow"><span>放错不生效</span><span class="down">${wrongItems.map(d => `${d.icon}${d.name}`).join(' ')}</span></div>`);
   const sleepInfo = computeSleepInfo();
-  rows.push(`<div class="srow"><span>睡觉安排</span><span>${HUMAN_IDS.map(id => `${MEMBER_SHORT[id]}·${sleepInfo.memberInfo[id].label}${sleepInfo.memberInfo[id].tier ? ` ×${sleepInfo.memberInfo[id].mult}` : ''}`).join(' · ')}</span></div>`);
+  rows.push(`<div class="srow"><span>睡觉安排</span><span>${humanIds().map(id => `${MEMBER_SHORT[id]}·${sleepInfo.memberInfo[id].label}${sleepInfo.memberInfo[id].tier ? ` ×${sleepInfo.memberInfo[id].mult}` : ''}`).join(' · ')}</span></div>`);
   $('settle-layout').innerHTML = rows.join('');
   // 事件处理与解决奖励
   const evRows = s.records.map(r => {
@@ -1969,7 +2132,7 @@ function goRedecorate() {
   state.keys = {};
   document.body.classList.remove('panel-open');
   state.H = 10; state.B = 90; state.Mmax = BASE_BUDGET; state.M = BASE_BUDGET;
-  state.members = { parent: { E: 50 }, child: { E: 50 }, elder: { E: 50 }, dog: { E: 50 } };
+  state.members = freshMembers(0);
   state.useChangeLeft = 1;
   state.queueSeed = freshQueueSeed();
   resetEventPropsVisual();
@@ -1983,14 +2146,18 @@ function goRedecorate() {
 }
 function resetSlice() {
   if (state.placing) { state.layout = cloneLayout(state.placing.originLayout); state.placing = null; disposeGhost(); }
-  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
+  ['settle-modal', 'help-modal', 'room-modal', 'sleep-modal', 'family-modal', 'more-menu', 'action-panel', 'event-card', 'event-bubble'].forEach(id => $(id)?.classList.add('hidden'));
   state.phase = 'layout';
   state.layout = cloneLayout(DEFAULT_LAYOUT);
   state.roomUses = cloneUses(DEFAULT_ROOM_USES);
   state.sleepPlan = { parent: 'bedDouble', child: 'childBed', elder: 'bedDouble' };
   state.useChangeLeft = 1; state.undoStack = [];
   state.H = 10; state.B = 90; state.M = BASE_BUDGET; state.Mmax = BASE_BUDGET; state.S = 0;
-  state.members = { parent: { E: 50 }, child: { E: 50 }, elder: { E: 50 }, dog: { E: 50 } };
+  state.roster = ['parent', 'child', 'elder', 'dog'];
+  state.templateId = 'default';
+  state.parentStyle = 'lord';
+  if (actors.parent && (actors.parent.modelStyle || 'lord') !== 'lord') rebuildParentForStyle('lord');
+  state.members = freshMembers(0);
   state.dockFilter = 'all'; state.dockOpen = false; state.placing = null; state.keys = {};
   document.body.classList.remove('panel-open', 'dock-open');
   state.roomModal = { open: false, room: 'living', pendingUse: 'living' };
@@ -2111,8 +2278,9 @@ function updateActors(dt, t) {
   const hotStare = state.hotSmooth * (state.uncanny === 'standard' ? 1 : .18);
   for (const a of Object.values(actors)) {
     const root = a.root, p = a.parts;
+    if (!root.visible) continue;
     // 躺在床上：横向平躺，不做行走 / 待机动作
-    if (!a.isDog && a.sleeping) {
+    if (a.kind === 'human' && a.sleeping) {
       root.position.set(a.x, a.sleepY || .6, a.z);
       root.rotation.order = 'YXZ';
       root.rotation.x = -Math.PI / 2; root.rotation.y = a.yaw; root.rotation.z = 0;
@@ -2167,14 +2335,15 @@ function updateActors(dt, t) {
     const activeActor = !!(ev && ev.def.actor === a.id && a.eventAnim && !moving);
     const k = Math.min(1, dt * 11);
 
-    if (a.isDog) {
-      const rig = p.rig, head = p.head, tail = p.tail, legs = p.legs;
-      const baseY = rig.userData.baseY ?? (rig.userData.baseY = rig.position.y);
+    if (a.kind !== 'human') {
+      const rig = p.rig, head = p.head, tail = p.tail, legs = p.legs || [];
+      const wings = p.wings || [];
+      const baseY = rig ? (rig.userData.baseY ?? (rig.userData.baseY = rig.position.y)) : 0;
       let ty = baseY + Math.sin(t * 1.9 + a.walkPhase) * .008;
       let rigRX = 0, rigRZ = 0, headRX = 0, headRY = 0, tailY = Math.sin(t * 3.2) * .28;
       const legT = [0, 0, 0, 0];
       if (moving) {
-        ty = baseY + Math.abs(Math.sin(a.walkPhase * 1.5)) * .035;
+        ty = baseY + (a.kind === 'bird' ? .06 + Math.abs(Math.sin(a.walkPhase * 1.6)) * .03 : Math.abs(Math.sin(a.walkPhase * 1.5)) * .035);
         legT[0] = Math.sin(a.walkPhase) * .55; legT[1] = -Math.sin(a.walkPhase) * .55;
         legT[2] = -Math.sin(a.walkPhase) * .55; legT[3] = Math.sin(a.walkPhase) * .55;
         tailY = Math.sin(t * 10) * .45;
@@ -2186,13 +2355,23 @@ function updateActors(dt, t) {
         legT[0] = -.25 + Math.sin(t * 15) * .35; legT[1] = -.2 + Math.sin(t * 15 + 1.3) * .3;
         legT[2] = .08 + Math.sin(t * 14) * .16; legT[3] = .05 + Math.sin(t * 14 + .8) * .14;
       }
-      rig.position.y = lerp(rig.position.y, ty, Math.min(1, dt * 12));
-      rig.rotation.x = lerp(rig.rotation.x, rigRX, k);
-      rig.rotation.z = lerp(rig.rotation.z, rigRZ, k);
-      head.rotation.x = lerp(head.rotation.x, headRX, k);
-      head.rotation.y = lerp(head.rotation.y, headRY, k);
-      tail.rotation.y = lerp(tail.rotation.y, tailY, k);
+      if (rig) {
+        rig.position.y = lerp(rig.position.y, ty, Math.min(1, dt * 12));
+        rig.rotation.x = lerp(rig.rotation.x, rigRX, k);
+        rig.rotation.z = lerp(rig.rotation.z, rigRZ, k);
+      }
+      if (head) {
+        head.rotation.x = lerp(head.rotation.x, headRX, k);
+        head.rotation.y = lerp(head.rotation.y, headRY, k);
+        if (a.id === 'parrot' && !moving && !activeActor) head.rotation.z = lerp(head.rotation.z, Math.sin(t * 1.2) * .32 + .05, k);
+      }
+      if (tail) tail.rotation.y = lerp(tail.rotation.y, tailY, k);
       for (let i = 0; i < legs.length; i++) legs[i].rotation.x = lerp(legs[i].rotation.x, legT[i], k);
+      for (let i = 0; i < wings.length; i++) {
+        const side = i === 0 ? -1 : 1;
+        const flap = moving || activeActor ? Math.sin(t * 16 + i * .4) * .55 : Math.sin(t * 2.2) * .06;
+        wings[i].rotation.z = lerp(wings[i].rotation.z, side * (.12 + flap), k);
+      }
       continue;
     }
 
@@ -2293,6 +2472,15 @@ function bindEvents() {
   });
   $('btn-sleep-auto').addEventListener('click', autoSleepPlan);
   $('btn-recommend').addEventListener('click', applyRecommended);
+  $('btn-family').addEventListener('click', openFamilyModal);
+  $('btn-family-close').addEventListener('click', closeFamilyModal);
+  $('family-modal').addEventListener('click', (e) => {
+    if (e.target === $('family-modal')) { closeFamilyModal(); return; }
+    const tpl = e.target.closest('[data-template]');
+    if (tpl) { applyFamilyTemplate(tpl.dataset.template); return; }
+    const ps = e.target.closest('[data-parent-style]');
+    if (ps) { applyParentStyle(ps.dataset.parentStyle); }
+  });
   $('btn-undo').addEventListener('click', undoLast);
   $('btn-soft').addEventListener('click', toggleSoft);
   $('btn-wasd').addEventListener('click', toggleWasd);
@@ -2384,6 +2572,7 @@ function bindEvents() {
     const k = (e.key || '').toLowerCase();
     if (e.key === 'Escape') {
       if (!$('help-modal').classList.contains('hidden')) closeHelp();
+      else if (!$('family-modal').classList.contains('hidden')) closeFamilyModal();
       else if (!$('sleep-modal').classList.contains('hidden')) closeSleepModal();
       else if (state.roomModal.open) closeRoomModal();
       else if (!$('more-menu').classList.contains('hidden')) closeMoreMenu();
@@ -2461,7 +2650,7 @@ function boot() {
     setTimeout(() => { $('loading-cover').classList.add('done'); }, 220);
   });
   // 调试钩子（仅本地验收用，不参与游戏逻辑）
-  window.__p2b = { state, actors, startNight, spawnNextEvent, endNight, resetSlice, applyRecommended, openRoomModal, startPlacement, commitPlacement, rotateGhost, goToEvent, openActionPanel, doAction, renderActionPanel, evaluateLayout, queueFor, computeDerived, computeSleepInfo, putHumansToSleep, setSleepPlan, movePlayerByClick, toggleDock, toggleWasd };
+  window.__p2b = { state, actors, startNight, spawnNextEvent, endNight, resetSlice, applyRecommended, openRoomModal, startPlacement, commitPlacement, rotateGhost, goToEvent, openActionPanel, doAction, renderActionPanel, evaluateLayout, queueFor, computeDerived, computeSleepInfo, putHumansToSleep, setSleepPlan, movePlayerByClick, toggleDock, toggleWasd, applyFamilyTemplate, applyParentStyle, openFamilyModal, renderFamilyModal };
 }
 boot();
 
