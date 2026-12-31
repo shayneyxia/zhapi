@@ -1,7 +1,21 @@
 {
+  "name": "zhapi-family-3d",
+  "title": "扎啤家庭 · 3D 正式版",
+  "screen": 1,
+  "tags": [
+    "模拟经营",
+    "Roguelike",
+    "3D",
+    "魔性"
+  ],
+  "gameCategory": "模拟经营",
   "externalHosts": [
     "inner-game-gamespace.netease.com",
     "www.bilibili.com",
     "github.com"
-  ]
+  ],
+  "capabilityDeclaration": {
+    "schemaVersion": 1,
+    "capabilities": []
+  }
 }
