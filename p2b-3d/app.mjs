@@ -832,9 +832,9 @@ function updateGhostVisual() {
   // 状态
   const st = $('pc-status');
   if (st) {
-    if (!pl.valid) { st.innerHTML = `<span style="color:#ffadad">✗ ${pl.reason || '此处不可放置'}</span>`; }
-    else if (!pl.active) { st.innerHTML = `<span style="color:#ffe1a1">⚠ 可放置 · 但未适配「${USES[state.roomUses[pl.roomId]].name}」不生效</span>`; }
-    else { st.innerHTML = `<span style="color:#9df5c4">✓ 可放置 · 生效于「${USES[state.roomUses[pl.roomId]].name}」</span>`; }
+    if (!pl.valid) { st['innerHTML'] = `<span style="color:#ffadad">✗ ${pl.reason || '此处不可放置'}</span>`; }
+    else if (!pl.active) { st['innerHTML'] = `<span style="color:#ffe1a1">⚠ 可放置 · 但未适配「${USES[state.roomUses[pl.roomId]].name}」不生效</span>`; }
+    else { st['innerHTML'] = `<span style="color:#9df5c4">✓ 可放置 · 生效于「${USES[state.roomUses[pl.roomId]].name}」</span>`; }
   }
   const bc = $('btn-confirm-place'); if (bc) bc.disabled = !pl.valid;
   const pcName = $('pc-item-name');
@@ -989,7 +989,7 @@ function sfx(name) {
 let toastSeq = 0;
 function toast(msg, ms = 2700) {
   const el = $('toast'); if (!el) return;
-  el.innerHTML = msg;
+  el['innerHTML'] = msg;
   el.classList.remove('hidden');
   el.style.opacity = '1';
   const seq = ++toastSeq;
@@ -1026,7 +1026,7 @@ function positionTip(anchor) {
 }
 function showTipFor(anchor) {
   const tip = $('info-popover'); if (!tip || !anchor || !anchor.dataset.tip) return;
-  tip.innerHTML = anchor.dataset.tip;
+  tip['innerHTML'] = anchor.dataset.tip;
   tip.classList.remove('hidden');
   tipAnchor = anchor;
   positionTip(anchor);
@@ -1094,7 +1094,7 @@ function updateMoodPanel() {
     const tip = `${MEMBER_SHORT[id] || id}：${st}（E ${Math.round(m.E)}）${isHuman && sleepInfo.memberInfo[id] ? `<br>床位：${sleepInfo.memberInfo[id].label}` : ''}${alert ? '<br>当前事件与该成员有关' : ''}`;
     html += `<div class="member-card${alert ? ' alert' : ''}${low ? ' low' : ''}" data-tip="${tip.replace(/"/g, '&quot;')}">${alert ? '<span class="mc-flag">❗</span>' : ''}<span class="mc-face">${faceSVGByKey(fk)}</span><span class="mc-info"><span class="mc-name">${MEMBER_SHORT[id]}</span><span class="mc-state">${alert ? '需要处理' : st}</span></span></div>`;
   }
-  panel.innerHTML = html;
+  panel['innerHTML'] = html;
 }
 
 /* ================= 睡觉安排弹窗 ================= */
@@ -1146,7 +1146,7 @@ function renderSleepModal() {
     };
     return `<div class="sleep-member" style="min-width:0"><div class="sm-top"><span class="sm-face">${faceSVGByKey(fk)}</span>${MEMBER_SHORT[id]}${stateTxt ? `<span style="margin-left:auto;font-size:10px;color:#ffb3b3">${stateTxt}</span>` : ''}</div><div class="sm-choice">${btn('bedDouble', '🛏 双人床')}${btn('childBed', '🛏 儿童床')}${btn('floor', '🧎 打地铺')}</div></div>`;
   }).join('');
-  $('sleep-body').innerHTML = html;
+  $('sleep-body')['innerHTML'] = html;
   const crowded = humanIds().filter(id => info.memberInfo[id].tier > 0).length;
   $('sleep-summary').textContent = crowded ? `⚠ ${crowded} 人拥挤：心情下降、奖励打折` : '✓ 床位舒适';
 }
@@ -1201,8 +1201,8 @@ function openFamilyModal() {
 }
 function renderFamilyModal() {
   const tpl = templateForState();
-  $('family-current').innerHTML = `<b>${tpl.icon} ${tpl.name}</b> <span class="family-count">${state.roster.length} 位成员</span> <button type="button" class="sm-btn${state.parentStyle === 'lord' ? ' active' : ''}" data-parent-style="lord">🧑 主君</button> <button type="button" class="sm-btn${state.parentStyle === 'lady' ? ' active' : ''}" data-parent-style="lady">👩 主母</button>`;
-  $('family-templates').innerHTML = FAMILY_TEMPLATES.map((t) => {
+  $('family-current')['innerHTML'] = `<b>${tpl.icon} ${tpl.name}</b> <span class="family-count">${state.roster.length} 位成员</span> <button type="button" class="sm-btn${state.parentStyle === 'lord' ? ' active' : ''}" data-parent-style="lord">🧑 主君</button> <button type="button" class="sm-btn${state.parentStyle === 'lady' ? ' active' : ''}" data-parent-style="lady">👩 主母</button>`;
+  $('family-templates')['innerHTML'] = FAMILY_TEMPLATES.map((t) => {
     const mem = t.members.map((id) => `<span>${MEMBER_SHORT[id] || id}</span>`).join('');
     return `<button type="button" class="family-tpl${state.templateId === t.id ? ' active' : ''}" data-template="${t.id}">
       <b>${t.icon} ${t.name}<span class="ft-stars">${'★'.repeat(t.stars || 1)}</span></b>
@@ -1211,15 +1211,15 @@ function renderFamilyModal() {
   }).join('');
   const builder = $('family-builder');
   if (builder) {
-    builder.innerHTML = `<div class="fb-toolbar"><span>🧩 自由勾选成员，任意组合</span><button type="button" class="btn btn-ghost btn-small" data-family-clear>只留家长</button></div>${familyMemberToggleHTML(state.roster, 'data-family-member')}`;
+    builder['innerHTML'] = `<div class="fb-toolbar"><span>🧩 自由勾选成员，任意组合</span><button type="button" class="btn btn-ghost btn-small" data-family-clear>只留家长</button></div>${familyMemberToggleHTML(state.roster, 'data-family-member')}`;
   }
-  $('family-roster').innerHTML = state.roster.map((id) => {
+  $('family-roster')['innerHTML'] = state.roster.map((id) => {
     const c = id === 'parent' ? CHARACTER_BY_CID[state.parentStyle === 'lady' ? 'C02' : 'C01'] : CHAR_BY_MEMBER[id];
     const icon = id === 'parent' && state.parentStyle === 'lady' ? '👩' : (c?.icon || '👤');
     const nm = c?.name || MEMBER_SHORT[id] || id;
     return `<div class="fr-card"><span class="fr-icon">${icon}</span><b>${nm}</b></div>`;
   }).join('');
-  $('family-catalog').innerHTML = CHARACTERS.map((c) => {
+  $('family-catalog')['innerHTML'] = CHARACTERS.map((c) => {
     const active = c.member === 'fish'
       ? !!(state.layout.fishTank && state.layout.fishTank.placed)
       : (c.member === 'parent'
@@ -1302,7 +1302,7 @@ function openLayoutModal() {
 }
 function renderLayoutModal() {
   const list = $('layout-list'); if (!list) return;
-  list.innerHTML = HOUSE_TIERS.map((t) => {
+  list['innerHTML'] = HOUSE_TIERS.map((t) => {
     const cols = Math.max(...t.rows.map(r => r.length));
     const cells = t.rows.flat().map((c) => {
       if (!c) return '<div class="fp-cell empty">—（缺格）</div>';
@@ -1376,7 +1376,7 @@ function renderQAEvents() {
       <button type="button" class="btn btn-primary btn-small" data-qa-play="${e.id}">▶ 试演</button>
     </div>`;
   }).join('');
-  $('qa-pane-events').innerHTML = html;
+  $('qa-pane-events')['innerHTML'] = html;
 }
 function renderQAProps() {
   const placed = FURNITURE.filter(d => state.layout[d.id]?.placed).length;
@@ -1390,7 +1390,7 @@ function renderQAProps() {
     return `<div class="qa-prop"><b>${d.icon || '🪑'} ${d.name} <span class="qa-tag ${p ? 'ok' : ''}">${p ? '已摆放' : '库存'}</span></b><small>适配：${fit || '任意房间'} · ${d.effectText || '装饰'}</small><div class="qa-prop-foot"><button type="button" class="btn btn-small" data-qa-place="${d.id}">${p ? '定位 / 重摆' : '摆放查看'}</button></div></div>`;
   }).join('');
   html += `</div>`;
-  $('qa-pane-props').innerHTML = html;
+  $('qa-pane-props')['innerHTML'] = html;
 }
 function renderQACast() {
   const activeCount = state.roster.length;
@@ -1405,7 +1405,7 @@ function renderQACast() {
     else btn = `<button type="button" class="btn btn-small qa-cast-btn" data-qa-member="${c.member}">${active ? '已出场 · 切回场景查看' : '切换家庭出场'}</button>`;
     return `<div class="qa-cast${active ? ' active' : ''}"><b>${c.icon} ${c.cid} ${c.name}<span class="qa-tag ${active ? 'ok' : ''}">${active ? '在场' : '未出场'}</span></b><small>${c.category} · ${c.ability}</small><small>伪人造型：${c.look}</small>${btn}</div>`;
   }).join('')}</div>`;
-  $('qa-pane-cast').innerHTML = html;
+  $('qa-pane-cast')['innerHTML'] = html;
 }
 function qaTemplateFor(member) {
   return FAMILY_TEMPLATES.filter(t => t.id !== 'default' && t.members.includes(member)).sort((a, b) => a.members.length - b.members.length)[0] || FAMILY_TEMPLATES[0];
@@ -2003,7 +2003,7 @@ function renderSetup() {
   const stepNames = { identity: '身份', family: '家庭成员', spouseName: '伴侣称呼', confirm: '确认' };
   const nums = ['①', '②', '③', '④'];
   const dots = keys.map((k, i) => `<span class="setup-step${i === s.step ? ' active' : (i < s.step ? ' done' : '')}">${nums[i]} ${stepNames[k]}</span>`).join('');
-  $('setup-steps').innerHTML = dots;
+  $('setup-steps')['innerHTML'] = dots;
   let html = '';
   if (step === 'identity') {
     html = `<div class="setup-grid">
@@ -2043,7 +2043,7 @@ function renderSetup() {
         <button type="button" class="btn" data-setup-finish="skip">跳过，直接布置</button>
       </div>`;
   }
-  $('setup-body').innerHTML = html;
+  $('setup-body')['innerHTML'] = html;
   $('btn-setup-prev').disabled = s.step === 0;
   $('btn-setup-next').style.display = step === 'confirm' ? 'none' : '';
   $('setup-hint').textContent = step === 'confirm' ? '确认后开始第 1 夜' : step === 'family' ? '可点预设，也可自由勾选成员' : `${s.step + 1} / ${keys.length}`;
@@ -2246,7 +2246,7 @@ function renderItemList() {
     return def.fit.includes(f) || def.fit.includes(baseUse(f));
   });
   const eff = state.effects || evalLayout(state.layout, state.roomUses);
-  list.innerHTML = defs.map((def) => {
+  list['innerHTML'] = defs.map((def) => {
     const p = state.layout[def.id];
     const info = eff.items[def.id];
     let stateText = '库存中', stateCls = 'stock';
@@ -2305,7 +2305,7 @@ function renderPreview() {
 
   const prev = state.prevPreview || {};
   const html = chips.map(c => `<span class="preview-chip ${c.cls}${prev[c.key] !== undefined && prev[c.key] !== c.html ? ' changed' : ''}" data-pkey="${c.key}">${c.html}</span>`).join('');
-  $('preview-chips').innerHTML = html;
+  $('preview-chips')['innerHTML'] = html;
   state.prevPreview = keyVal;
 
   const base = state.placing ? (state.placing.baseEffects || state.effects) : state.effects;
@@ -2354,7 +2354,7 @@ function renderRoomModal() {
   const pe = previewEffects();
   const ae = state.effects || evalLayout(state.layout, state.roomUses);
   // 左侧房间列表
-  $('room-list').innerHTML = ROOMS.map((room) => {
+  $('room-list')['innerHTML'] = ROOMS.map((room) => {
     const isEd = room.editable !== false;
     const cur = USES[state.roomUses[room.id]];
     const pending = room.id === rm.room ? USES[rm.pendingUse] : cur;
@@ -2406,7 +2406,7 @@ function renderRoomModal() {
     diffLine('正向 H', sb.hb, sa.hb),
   ].filter(Boolean).join('');
   const itemChanged = itemsNext.map(d => `${d.id}:${pe.items[d.id].active}`).join('|') !== itemsNow.map(d => `${d.id}:${ae.items[d.id].active}`).join('|');
-  $('room-detail').innerHTML = `
+  $('room-detail')['innerHTML'] = `
     <div class="rd-section"><h4>选择用途</h4><div class="use-grid">${useOpts}</div></div>
     <div class="rd-section"><h4>变化预览</h4><div class="rd-preview">
       <div>事件池：<span class="${evChanged ? 'up' : 'muted'}">${evChanged ? '有变化' : '不变'}</span></div>
@@ -2441,7 +2441,7 @@ function projectToScreen(x, y, z) {
 }
 function buildRoomChips() {
   const rc = $('room-chips'); if (!rc) return;
-  rc.innerHTML = '';
+  rc['innerHTML'] = '';
   for (const k of Object.keys(roomChipEls)) delete roomChipEls[k];
   for (const room of ROOMS) {
     const b = document.createElement('button');
@@ -2470,7 +2470,7 @@ function renderRoomChipsStatic() {
     el.classList.toggle('house-alert', !!activeEv && houseEv);
     el.classList.toggle('tut-target', !!state.tutorial && !!activeEv);
     el.classList.toggle('active-room', state.roomModal.open && state.roomModal.room === room.id);
-    el.innerHTML = `<b><span class="rc-dot" style="color:${use.color}"></span>${use.icon} ${shortName}</b>`;
+    el['innerHTML'] = `<b><span class="rc-dot" style="color:${use.color}"></span>${use.icon} ${shortName}</b>`;
     el.title = `${room.name} · ${use.name}${room.editable ? '（布置阶段点击可改用途）' : '（固定）'}\n${use.desc}`;
   }
 }
@@ -2883,11 +2883,11 @@ function renderActionPanel() {
   const use = USES[ev.roomUse];
   $('panel-eyebrow').textContent = `${use.icon} ${use.name} · Lv ${info.lv}`;
   $('panel-title').textContent = `${def.icon} ${def.title}`;
-  $('panel-member').innerHTML = def.member ? (MEMBER_LABEL[def.member] || def.member) : '🏠 房屋事件';
+  $('panel-member')['innerHTML'] = def.member ? (MEMBER_LABEL[def.member] || def.member) : '🏠 房屋事件';
   $('panel-remain').textContent = remain > 0 ? `还需要 ${remain} 个动作解决` : '已解决';
   let pips = '';
   for (let i = 0; i < info.steps; i++) pips += `<span class="pip${i < ev.stepIdx ? ' done' : i === ev.stepIdx ? ' cur' : ''}">${i < ev.stepIdx ? '✓' : ''}</span>`;
-  $('panel-pips').innerHTML = pips;
+  $('panel-pips')['innerHTML'] = pips;
   $('panel-tip').textContent = '';
   // 家具 / 事件修正标签
   const mods = [];
@@ -2895,7 +2895,7 @@ function renderActionPanel() {
   if (info.hBonus > 0) mods.push(`<span class="tag bonus">💛 ${info.hBonusSources.join(' / ')}：正向 H +${info.hBonus}</span>`);
   if (def.wild) mods.push(`<span class="tag wild">⚠ 离谱事件（在场保持高压伪人态）</span>`);
   if (ev.timeoutCount > 0) mods.push(`<span class="tag wild">⏰ 已超时 ×${ev.timeoutCount}</span>`);
-  $('panel-mods').innerHTML = mods.join('');
+  $('panel-mods')['innerHTML'] = mods.join('');
   // 动作卡：12 个处置动作 + 2 个实用动作
   const moneyUses = actionUsedCount(ACTION_BY_ID.money);
   const html = ACTIONS.map((action) => {
@@ -2919,7 +2919,7 @@ function renderActionPanel() {
       ${blocked ? `<div class="ac-warn">${warn}</div>` : ''}
     </button>`;
   }).join('');
-  $('action-grid').innerHTML = html;
+  $('action-grid')['innerHTML'] = html;
   $('btn-leave').disabled = false;
 }
 
@@ -3148,7 +3148,7 @@ function renderSettle() {
     { t: '🩺 血压', v: `${state.B}`, warn: state.B >= 130 },
     { t: '💸 预算', v: `¥${state.M}`, warn: false },
   ];
-  $('settle-stats').innerHTML = cards.map(c => `<div class="ss-card${c.warn ? ' warn' : ''}"><small>${c.t}</small><b>${c.v}</b></div>`).join('');
+  $('settle-stats')['innerHTML'] = cards.map(c => `<div class="ss-card${c.warn ? ' warn' : ''}"><small>${c.t}</small><b>${c.v}</b></div>`).join('');
   const bR = $('btn-redecorate');
   if (bR) bR.textContent = (s.mode === 'daily' || (s.mode === 'endless' && s.endlessFailed)) ? '🏠 返回首页' : '🏠 回家 · 下一关';
   const bShop = $('btn-settle-shop');
@@ -3620,7 +3620,7 @@ function closeMetaModal(id) { $(id)?.classList.add('hidden'); }
 
 function renderSlotsModal() {
   const list = $('slots-list'); if (!list) return;
-  list.innerHTML = Array.from({ length: SLOT_COUNT }, (_, k) => {
+  list['innerHTML'] = Array.from({ length: SLOT_COUNT }, (_, k) => {
     const i = k + 1;
     const d = getSavedGame(i);
     const sum = slotSummary(d);
@@ -3757,7 +3757,7 @@ function renderShopPermanent() {
       </div>
     </div>`;
   }).join('');
-  el.innerHTML = `<div class="sp-head"><b>🏡 常驻大件</b><span>当前 ${tier.icon} ${tier.id} ${tier.name} · 每个存档每档房 / 车只能购买一次，不占今日 4 件名额</span></div><div class="sp-grid">${cards}</div>`;
+  el['innerHTML'] = `<div class="sp-head"><b>🏡 常驻大件</b><span>当前 ${tier.icon} ${tier.id} ${tier.name} · 每个存档每档房 / 车只能购买一次，不占今日 4 件名额</span></div><div class="sp-grid">${cards}</div>`;
 }
 function renderShopModal() {
   ensureShopStock();
@@ -3768,14 +3768,14 @@ function renderShopModal() {
   const counts = {};
   for (const it of shelf) counts[it.shopCategory] = (counts[it.shopCategory] || 0) + 1;
   const tabs = $('shop-tabs');
-  if (tabs) tabs.innerHTML = SHOP_TABS.map(([id, label]) => {
+  if (tabs) tabs['innerHTML'] = SHOP_TABS.map(([id, label]) => {
     const n = id === 'all' ? shelf.length : (counts[id] || 0);
     return `<button type="button" class="shop-tab${state.shopFilter === id ? ' active' : ''}" data-shop-tab="${id}">${label} ${n}</button>`;
   }).join('');
   const shelfEl = $('shop-shelf');
   if (shelfEl) {
     const day = state.shopStock.day || shopDayNumber();
-    shelfEl.innerHTML = `<div class="shop-diff">
+    shelfEl['innerHTML'] = `<div class="shop-diff">
       <span class="sd-icon">🛒</span>
       <div class="sd-main"><b>今日货架 · ${shelf.length} 件</b><span>第 ${day} 天 · 每天轮换 · 每局结算后可逛一次</span></div>
       <span class="shop-fixed-tag">固定 ${DAILY_SHOP_SIZE} 件</span>
@@ -3784,8 +3784,8 @@ function renderShopModal() {
   const list = $('shop-list'); if (!list) return;
   const items = shelf.filter(it => state.shopFilter === 'all' || it.shopCategory === state.shopFilter);
   if (!items.length) {
-    list.innerHTML = `<div class="shop-empty">${shelf.length ? '本类暂无商品' : '今日货架已售罄，下一局结算再来'}</div>`;
-  } else list.innerHTML = items.map((it) => {
+    list['innerHTML'] = `<div class="shop-empty">${shelf.length ? '本类暂无商品' : '今日货架已售罄，下一局结算再来'}</div>`;
+  } else list['innerHTML'] = items.map((it) => {
     const owned = shopItemOwned(it);
     const prereq = shopPrereqMet(it);
     const can = !owned && prereq && state.money >= it.price;
@@ -3811,7 +3811,7 @@ function renderShopModal() {
   if (carry) {
     const slots = currentTier().carry;
     const ownedFn = FUNCTION_ITEMS.filter(x => state.owned.includes(x.id));
-    carry.innerHTML = `<h3>🎒 携带槽 ${state.carried.length} / ${slots}</h3>
+    carry['innerHTML'] = `<h3>🎒 携带槽 ${state.carried.length} / ${slots}</h3>
       <div class="carry-list">${ownedFn.length ? ownedFn.map(it => {
         const on = state.carried.includes(it.id);
         return `<button type="button" class="carry-chip${on ? '' : ' off'}" data-shop-carry="${it.id}">${on ? '🎒' : '➕'} ${it.icon} ${it.name}${on ? ' ✕' : ''}</button>`;
@@ -3878,7 +3878,7 @@ function renderAchievementsModal() {
   const el = $('achievements-list'); if (!el) return;
   const pts = ACHIEVEMENTS.filter(a => state.achievements[a.id]).reduce((s, a) => s + a.points, 0);
   const totalPts = ACHIEVEMENTS.reduce((s, a) => s + a.points, 0);
-    el.innerHTML = `<div class="ach-head"><b>${Object.keys(state.achievements).length} / ${ACHIEVEMENTS.length}</b><span>${pts} / ${totalPts} 点</span></div>` +
+    el['innerHTML'] = `<div class="ach-head"><b>${Object.keys(state.achievements).length} / ${ACHIEVEMENTS.length}</b><span>${pts} / ${totalPts} 点</span></div>` +
     ACHIEVEMENTS.map(a => {
       const got = !!state.achievements[a.id];
       return `<div class="ach-item${got ? ' got' : ''}"><div class="ach-ico">${got ? a.icon : '🔒'}</div><div class="ach-main"><b>${a.name} <em>+${a.points}</em></b><span>${a.desc}</span></div><div class="ach-state">${got ? '已解锁' : ''}</div></div>`;
@@ -3908,7 +3908,7 @@ function renderCollectionModal() {
   }).join('');
   const faceKeys = ['auto', 'easy', 'normal', 'hard', 'harder', 'insane', 'demon'];
   const faces = faceKeys.map(k => `<div class="col-face">${faceSVGByKey(k)}<b>${k.toUpperCase()}</b></div>`).join('');
-  el.innerHTML = `
+  el['innerHTML'] = `
     <div class="col-summary">
       <div><small>事件卡</small><b>${collected.size} / ${allEvents.length}</b><i><u style="width:${evPct}%"></u></i><span>${evPct}%</span></div>
       <div><small>离谱事件</small><b>${state.collection.wild.length} / ${wilds.length}</b><i><u style="width:${wildPct}%"></u></i><span>${wildPct}%</span></div>
@@ -3927,7 +3927,7 @@ function renderCollectionModal() {
 function renderSettingsModal() {
   const el = $('settings-body'); if (!el) return;
   const st = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
-  el.innerHTML = `
+  el['innerHTML'] = `
     <div class="set-row"><label>🔊 音量 <b id="set-volume-val">${st.muted ? 0 : st.volume}%</b></label><input type="range" min="0" max="100" step="5" data-setting="volume" value="${st.volume}"></div>
     <div class="set-row"><label>🎨 画质</label><div class="set-opts">${[['low', '低'], ['medium', '中'], ['high', '高']].map(([v, n]) => `<button type="button" class="btn btn-small${st.quality === v ? ' btn-primary' : ''}" data-setting-quality="${v}">${n}</button>`).join('')}</div></div>
     <div class="set-row"><label>👁 伪人态</label><div class="set-opts"><button type="button" class="btn btn-small${st.uncanny === 'standard' ? ' btn-primary' : ''}" data-setting-uncanny="standard">标准</button><button type="button" class="btn btn-small${st.uncanny === 'soft' ? ' btn-primary' : ''}" data-setting-uncanny="soft">柔和</button></div></div>

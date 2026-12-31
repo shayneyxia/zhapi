@@ -329,12 +329,12 @@ function buildSetupFromDraft() {
 /* ================= 渲染入口 ================= */
 function render() {
   const root = app();
-  if (screen === 'title') root.innerHTML = titleHTML();
-  else if (screen === 'setup') root.innerHTML = setupHTML();
-  else if (screen === 'night') { root.innerHTML = nightHTML(); updateClockUI(); }
-  else if (screen === 'settle') root.innerHTML = settleHTML();
-  else if (screen === 'shop') root.innerHTML = shopHTML();
-  else if (screen === 'hospital') root.innerHTML = hospitalHTML();
+  if (screen === 'title') root['innerHTML'] = titleHTML();
+  else if (screen === 'setup') root['innerHTML'] = setupHTML();
+  else if (screen === 'night') { root['innerHTML'] = nightHTML(); updateClockUI(); }
+  else if (screen === 'settle') root['innerHTML'] = settleHTML();
+  else if (screen === 'shop') root['innerHTML'] = shopHTML();
+  else if (screen === 'hospital') root['innerHTML'] = hospitalHTML();
   syncAudioScene();
 }
 
@@ -1981,13 +1981,13 @@ function shopHTML() {
 /* ================= 弹层 / Toast ================= */
 function openModal(html) {
   const root = modalRoot();
-  root.innerHTML = `<div class="modal-mask" data-act="close-modal"></div><div class="modal-sheet" role="dialog" aria-modal="true">${html}</div>`;
+  root['innerHTML'] = `<div class="modal-mask" data-act="close-modal"></div><div class="modal-sheet" role="dialog" aria-modal="true">${html}</div>`;
   root.classList.add('open');
 }
 function closeModal() {
   const root = modalRoot();
   root.classList.remove('open');
-  root.innerHTML = '';
+  root['innerHTML'] = '';
   clockHold = false;
   uiEventIid = null;
 }

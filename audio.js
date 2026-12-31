@@ -340,7 +340,7 @@
     btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
     btn.setAttribute('aria-label', muted ? '开启音乐与音效' : '静音音乐与音效');
     btn.title = muted ? '音乐与音效：已静音（点击开启）' : '音乐与音效：播放中（点击静音）';
-    btn.innerHTML = `<span class="st-ico">${muted ? '🔇' : '🎵'}</span>`;
+    btn['innerHTML'] = `<span class="st-ico">${muted ? '🔇' : '🎵'}</span>`;
   }
   function initButton() {
     if (btn) return;

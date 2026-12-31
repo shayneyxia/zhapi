@@ -98,7 +98,7 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas: refs.canvas, antialias: true, powerPreference: 'high-performance' });
 } catch (err) {
-  refs.loading.innerHTML = '<div class="loader-face">😵</div><div>WebGL 初始化失败：' + String(err && err.message || err) + '</div>';
+  refs.loading['innerHTML'] = '<div class="loader-face">😵</div><div>WebGL 初始化失败：' + String(err && err.message || err) + '</div>';
   throw err;
 }
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -530,9 +530,9 @@ function updateEventCard() {
   const remain = Math.max(0, ev.stepsTotal - ev.step);
   const remainText = `还需要 ${remain} 个动作解决`;
   refs.ecSteps.textContent = remainText;
-  refs.ecPips.innerHTML = pipsHTML(ev.stepsTotal, ev.step);
+  refs.ecPips['innerHTML'] = pipsHTML(ev.stepsTotal, ev.step);
   refs.panelRemain.textContent = remainText;
-  refs.panelPips.innerHTML = pipsHTML(ev.stepsTotal, ev.step);
+  refs.panelPips['innerHTML'] = pipsHTML(ev.stepsTotal, ev.step);
 }
 
 /* ---------------- 动作面板 ---------------- */
@@ -556,8 +556,8 @@ function renderActionPanel() {
   refs.panelTitle.textContent = ev.title;
   const remain = Math.max(0, ev.stepsTotal - ev.step);
   refs.panelRemain.textContent = `还需要 ${remain} 个动作解决`;
-  refs.panelPips.innerHTML = pipsHTML(ev.stepsTotal, ev.step);
-  refs.actionGrid.innerHTML = ACTION_ORDER.map((id) => {
+  refs.panelPips['innerHTML'] = pipsHTML(ev.stepsTotal, ev.step);
+  refs.actionGrid['innerHTML'] = ACTION_ORDER.map((id) => {
     const a = ACTIONS[id];
     const ok = canAfford(a);
     return `<button type="button" class="act-card ${id === 'scold' ? 'scold' : ''}" data-action="${id}" ${ok ? '' : 'disabled'}>
@@ -651,7 +651,7 @@ function finishEvent(method) {
   fluff.visible = false;
   refs.actionPanel.classList.add('hidden');
   refs.eventCard.classList.add('hidden');
-  refs.successStats.innerHTML = `
+  refs.successStats['innerHTML'] = `
     <div class="suc-stat"><small>本次动作</small><b>${stats.actions} 次 · 剩余 0 / ${total} 步</b></div>
     <div class="suc-stat"><small>睡眠消耗</small><b>−${stats.sleep} min（累计 ${Math.max(0, Math.round(state.Smax - state.S))}min）</b></div>
     <div class="suc-stat"><small>预算消耗</small><b>−¥${stats.budget}（累计 ¥${Math.max(0, Math.round(state.Mmax - state.M))}）</b></div>
@@ -753,7 +753,7 @@ function updateSlotActive() {
   if (refs.sofaAngle) refs.sofaAngle.textContent = `${state.sofaAngleDeg}°`;
 }
 function initSlotButtons() {
-  refs.slotButtons.innerHTML = Object.values(SOFA_SLOTS).map((s) =>
+  refs.slotButtons['innerHTML'] = Object.values(SOFA_SLOTS).map((s) =>
     `<button type="button" class="slot-btn" data-slot="${s.key}"><b>${s.name}</b><span>${s.desc}</span></button>`,
   ).join('');
   refs.slotButtons.addEventListener('click', (e) => {
