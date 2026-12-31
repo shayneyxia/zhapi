@@ -1,0 +1,333 @@
+# GameSpace 共享规则门禁（由 app/lib/gamespace/rules/ci-template.ts 生成，请勿手改）
+# ruleset: gamespace-publish-gate | ruleVersion: 2026.12.18.1
+# checker: gamespace-shared-rules@1.0.0 | rules: SL-01,SL-02,SL-03,SL-04,SL-05,SL-06,SL-07,SL-08,SL-09,SL-10,SEC-01,SEC-02,SEC-03,SEC-04,SY-01,SY-02,SY-03,SY-04,SY-05,SY-06,SY-07,SY-08,SY-09,SY-10,SY-11,SY-12,CDR-01,CDR-02,CDR-03,CDR-04,CDR-05,CDR-06,CDR-07,CDR-08,CDR-09,EV-01,EV-02,EV-03,EV-04
+# ruleCount: 39
+
+# 接入网易 CloudBase（NCB）可组合构建模板：与既有共享规则门禁共存，由平台 API 流水线触发镜像构建。
+include:
+  - remote: 'https://cloudbase.netease.com/api/v1/ci-templates/ncb-build-include-v1.yml'
+
+stages:
+  - ci-check
+  - build
+
+variables:
+  GAMESPACE_RULESET_NAME: "gamespace-publish-gate"
+  GAMESPACE_RULE_VERSION: "2026.12.18.1"
+  GAMESPACE_CHECKER_ID: "gamespace-shared-rules"
+  GAMESPACE_CHECKER_VERSION: "1.0.0"
+  GAMESPACE_RULE_REPORT: "gamespace-rules-report.json"
+
+gamespace:shared-rules:
+  stage: ci-check
+  image: node:20-slim
+  before_script:
+    - test "$GAMESPACE_RULE_VERSION" = "2026.12.18.1"
+    - test "$GAMESPACE_CHECKER_ID" = "gamespace-shared-rules"
+    - test "$GAMESPACE_CHECKER_VERSION" = "1.0.0"
+    - |
+      mkdir -p "$(dirname 'scripts/gamespace-worker.mjs')"
+      cat > 'scripts/gamespace-worker.mjs' <<'GAMESPACE_CI_CHECKER_EOF'
+      #!/usr/bin/env node
+      // GameSpace shared rules CI checker (auto-generated, do not edit by hand).
+      import fs from "node:fs";
+      import path from "node:path";
+      const RULESET = {"ruleVersion":"2026.12.18.1","rulesetName":"gamespace-publish-gate","checkerId":"gamespace-shared-rules","checkerVersion":"1.0.0","updatedAt":"2026-12-18","rules":[{"id":"SL-01","category":"adapt","title":"方向与清单声明","description":"star-letter.json 必须存在并显式声明 screen（1 横屏 / 2 竖屏，非 0 或缺省），必填 title、tags、gameCategory。","blocking":true,"severity":"error","source":"神游接入指南 §1 方向声明、§五 第 1 项","checks":[{"kind":"manifest-field","label":"star-letter.json 必须显式声明 screen 为 1（横屏）或 2（竖屏）","path":["screen"],"required":true,"allowValues":[1,2]},{"kind":"manifest-field","label":"star-letter.json 必填 title","path":["title"],"required":true},{"kind":"manifest-field","label":"star-letter.json 必填 tags","path":["tags"],"required":true},{"kind":"manifest-field","label":"star-letter.json 必填 gameCategory","path":["gameCategory"],"required":true}]},{"id":"SL-02","category":"adapt","title":"宿主边界与禁用旋转","description":"禁止 requestFullscreen / orientation.lock、自写 90° 旋转、ds.* / wx.* 私调以及读取 window.screen 宽高；旋转与全屏由宿主统一托管。","blocking":true,"severity":"error","source":"神游接入指南 §3.2、§3.3","checks":[{"kind":"forbidden-source","label":"禁止越界全屏、锁屏、私调宿主桥、自转画面与依赖 window.screen","patterns":["\\brequestFullscreen\\s*\\(","\\bwebkitRequestFullscreen\\s*\\(","\\bmsRequestFullscreen\\s*\\(","screen\\s*\\.\\s*orientation\\s*\\.\\s*lock\\s*\\(","rotate\\s*\\(\\s*[-+]?90deg\\s*\\)","\\bDsNavigationMiniProgramBar\\b","\\bds\\s*\\.","\\bwx\\s*\\.","window\\s*\\.\\s*screen\\s*\\.\\s*(?:width|height)"]}]},{"id":"SL-03","category":"adapt","title":"多视口与视口单位兼容","description":"页面需声明 viewport-fit=cover，覆盖手机矮横屏（orientation: landscape 且 max-height: 540px），避免裸写 100dvh/100svh/100lvh。","blocking":true,"severity":"error","source":"神游接入指南 §3.3、§3.4","checks":[{"kind":"required-source","label":"必须声明 <meta name=\"viewport\">","pattern":"<meta[^>]+name\\s*=\\s*[\"']viewport[\"']","flags":"i"},{"kind":"required-source","label":"viewport 必须包含 viewport-fit=cover","pattern":"viewport-fit\\s*=\\s*cover"},{"kind":"required-source","label":"横屏游戏必须提供 (orientation: landscape) and (max-height: 540px) 矮横屏断点","pattern":"@media\\s*\\(\\s*orientation\\s*:\\s*landscape\\s*\\)\\s*and\\s*\\(\\s*max-height\\s*:\\s*540px\\s*\\)"},{"kind":"forbidden-source","label":"禁止裸写 100dvh / 100svh / 100lvh","patterns":["\\b100(?:d|s|l)vh\\b"]}]},{"id":"SL-04","category":"adapt","title":"安全区避让","description":"顶部与底部交互区必须使用 env(safe-area-inset-top) 与 env(safe-area-inset-bottom) 预留安全区，避让宿主胶囊（110×48px）与底部 Home Indicator。","blocking":true,"severity":"error","source":"神游接入指南 §3.5、§五 第 4 项","checks":[{"kind":"required-source","label":"顶部必须使用 env(safe-area-inset-top) 安全区","pattern":"env\\(\\s*safe-area-inset-top\\s*\\)"},{"kind":"required-source","label":"底部必须使用 env(safe-area-inset-bottom) 安全区","pattern":"env\\(\\s*safe-area-inset-bottom\\s*\\)"}]},{"id":"SL-05","category":"adapt","title":"浮层与弹窗互斥","description":"同一时间最多一个模态弹窗或引导遮罩；成就/教学/通知走单队列；弹窗打开时隐藏场景标题、Banner 与引导气泡。由内容扫描结果 scan.modalQueue.passed 声明。","blocking":true,"severity":"error","source":"神游接入指南 §4.2、§五 第 5 项","checks":[{"kind":"scan-flag","label":"弹窗单队列与浮层互斥扫描必须通过","path":"modalQueue.passed"}]},{"id":"SL-06","category":"adapt","title":"触控与双端交互","description":"统一 Pointer Events 并声明 touch-action: none，使用 pointer: coarse 识别触屏；按钮热区不小于 44×44px，无仅 :hover 交互与 <img> 长按元素。","blocking":true,"severity":"error","source":"神游接入指南 §4.3、§五 第 6 项","checks":[{"kind":"required-source","label":"必须设置 touch-action: none","pattern":"touch-action\\s*:\\s*none"},{"kind":"required-source","label":"必须使用 pointer: coarse 识别触屏","pattern":"pointer\\s*:\\s*coarse"},{"kind":"required-source","label":"必须使用 Pointer Events（pointerdown）","pattern":"pointerdown"},{"kind":"scan-flag","label":"触控热区与交互扫描（≥44×44px、无 :hover 死角）必须通过","path":"touchTargets.passed"}]},{"id":"SL-07","category":"adapt","title":"编译与图形兼容","description":"产物转译目标覆盖 chrome >= 80、ios >= 15（无构建工程用 ES6）；禁止强依赖 WebGPU / SharedArrayBuffer / 多线程 WASM；单张纹理 ≤ 2048×2048。由 scan.buildCompat.passed 声明构建兼容扫描结果。","blocking":true,"severity":"error","source":"神游接入指南 §4.1、§五 第 7 项","checks":[{"kind":"forbidden-source","label":"禁止强依赖 WebGPU / SharedArrayBuffer","patterns":["\\bnavigator\\s*\\.\\s*gpu\\b","\\bSharedArrayBuffer\\b"]},{"kind":"scan-flag","label":"构建产物转译与图形能力扫描必须通过","path":"buildCompat.passed"}]},{"id":"SL-08","category":"adapt","title":"路径、路由、外联与音视频","description":"静态资源只用 ./assets/ 相对路径，SPA 只用 Hash 路由，禁止境外受限 CDN、window.open / target=_blank；<video> 必须带 playsinline webkit-playsinline muted，音频需在首次手势解锁。","blocking":true,"severity":"error","source":"神游接入指南 §4.4、§五 第 8 项","checks":[{"kind":"forbidden-source","label":"禁止 /assets/ 根绝对路径，必须使用 ./assets/ 相对路径","patterns":["[\"'`]\\/assets\\/"]},{"kind":"forbidden-source","label":"禁止 History 路由（BrowserRouter / createBrowserHistory）","patterns":["\\bBrowserRouter\\b","\\bcreateBrowserHistory\\b"]},{"kind":"forbidden-source","label":"禁止引用境外受限 CDN","patterns":["fonts\\.googleapis\\.com","fonts\\.gstatic\\.com","cdn\\.jsdelivr\\.net","unpkg\\.com","cdnjs\\.cloudflare\\.com","raw\\.githubusercontent\\.com"]},{"kind":"forbidden-source","label":"禁止 window.open 与 target=_blank 外跳","patterns":["\\bwindow\\.open\\s*\\(","target\\s*=\\s*[\"']_blank[\"']"]},{"kind":"tag-attributes","label":"<video> 必须带 playsinline、webkit-playsinline、muted","tag":"video","attributes":["playsinline","webkit-playsinline","muted"]},{"kind":"scan-flag","label":"首次用户手势解锁音频扫描必须通过","path":"audioUnlock.passed"}]},{"id":"SL-09","category":"adapt","title":"前后台生命周期保护","description":"监听 visibilitychange 与 pagehide，切后台暂停主循环与音频并存档；回前台恢复时钳制 deltaTime 上限（Math.min(dt, 0.05)）。","blocking":true,"severity":"error","source":"神游接入指南 §4.5、§五 第 9 项","checks":[{"kind":"required-source","label":"必须监听 visibilitychange","pattern":"visibilitychange"},{"kind":"required-source","label":"必须监听 pagehide","pattern":"pagehide"},{"kind":"required-source","label":"必须钳制 deltaTime 上限（Math.min(dt, 0.05)）","pattern":"Math\\.min\\(\\s*[A-Za-z_$][\\w$]*\\s*,\\s*0\\.05\\s*\\)"}]},{"id":"SL-10","category":"adapt","title":"SDK 与存储合规","description":"引入官方 v2/sdk.iife.js，启动时 GameSDK.init() 并处理 context.update 切号；核心存档走 sdk.storage，禁止 localStorage 直写或降级，关键节点调用 sdk.log；star-letter.json 声明 capabilityDeclaration v1。","blocking":true,"severity":"error","source":"神游接入指南 §4、§五 第 10 项；试点避坑 §5.2","checks":[{"kind":"required-source","label":"必须引入官方 https://sy.163.com/api/developer/game-sdk/v2/sdk.iife.js","pattern":"https://sy\\.163\\.com/api/developer/game-sdk/v2/sdk\\.iife\\.js"},{"kind":"required-source","label":"启动时必须调用 GameSDK.init()","pattern":"\\bGameSDK\\.init\\s*\\("},{"kind":"required-source","label":"必须监听 context.update 切号保护","pattern":"context\\.update"},{"kind":"required-source","label":"核心存档必须使用 sdk.storage","pattern":"\\bsdk\\.storage\\b"},{"kind":"required-source","label":"关键节点必须调用 sdk.log","pattern":"\\bsdk\\.log\\s*\\("},{"kind":"forbidden-source","label":"禁止 localStorage 直写核心存档或作为降级（神游 CDR 红线）","patterns":["\\blocalStorage\\b"],"includeExtensions":["html","htm","js","mjs","cjs","ts","tsx","jsx"]},{"kind":"manifest-field","label":"capabilityDeclaration 必须为 v1 结构（schemaVersion: 1）","path":["capabilityDeclaration","schemaVersion"],"required":true,"allowValues":[1]},{"kind":"manifest-field","label":"capabilityDeclaration.capabilities 必须声明","path":["capabilityDeclaration","capabilities"],"required":true}]},{"id":"SEC-01","category":"security","title":"敏感凭据硬编码","description":"源码、配置与注释中不得出现 API Key、Token、AK/SK、密码、测试账号、私钥等硬编码敏感凭据。","blocking":true,"severity":"error","source":"tech-plan §四.2；审核角色-代码安全","checks":[{"kind":"forbidden-source","label":"禁止硬编码 GitLab/GitHub/AWS/OpenAI 等凭据与私钥","patterns":["glpat-[A-Za-z0-9_-]{8,}","ghp_[A-Za-z0-9]{20,}","AKID[A-Za-z0-9]{10,}","AKIA[0-9A-Z]{16}","sk-[A-Za-z0-9_-]{16,}","-----BEGIN (?:RSA |EC )?PRIVATE KEY-----"]},{"kind":"forbidden-source","label":"禁止硬编码 api_key/secret/password/token 赋值","patterns":["(?:api[_-]?key|secret|passwd|password|access[_-]?token)\\s*[:=]\\s*[\"'][^\"']{6,}[\"']"],"flags":"i"}]},{"id":"SEC-02","category":"security","title":"内网地址与未公开信息泄露","description":"不得在源码或配置中泄露内网域名、内网 IP 或未公开项目信息。","blocking":true,"severity":"error","source":"tech-plan §1.2、§四.2 攻防演练","checks":[{"kind":"forbidden-source","label":"禁止出现内网域名（corp/internal/intra.netease.com 等）","patterns":["\\b(?:[a-z0-9-]+\\.)*(?:corp|internal|intra)\\.(?:netease\\.com|163\\.com)\\b"],"flags":"i"},{"kind":"forbidden-source","label":"禁止出现内网私有 IP（10.x / 192.168.x / 172.16-31.x）","patterns":["(?<![.\\d])(?:10\\.\\d{1,3}|192\\.168|172\\.(?:1[6-9]|2\\d|3[01]))\\.\\d{1,3}\\.\\d{1,3}(?![.\\d])"]}]},{"id":"SEC-03","category":"security","title":"外联白名单与未申报外联","description":"源码中的 https:// 外联地址必须命中平台白名单（sy.163.com、cdn.jsdmirror.com、www.w3.org）；本机回环开发地址（localhost / 127.0.0.0/8 / ::1）不计入未申报外联，其它未申报第三方外联一律拦截。","blocking":true,"severity":"error","source":"神游接入指南 §4.4；tech-plan §四.2","checks":[{"kind":"external-url-allowlist","label":"所有外联 URL 必须命中白名单或已申报域名","allowedHosts":["sy.163.com","cdn.jsdmirror.com","www.w3.org"]}]},{"id":"SEC-04","category":"security","title":"危险执行与恶意请求","description":"拦截动态代码执行（eval / new Function）、innerHTML / outerHTML / document.write 注入、字符串 setTimeout/setInterval、sendBeacon 外传与可疑混淆载荷；允许将 innerHTML 赋为空字符串以清空容器。","blocking":true,"severity":"error","source":"审核角色-代码安全；tech-plan §1.3","checks":[{"kind":"forbidden-source","label":"禁止动态执行与 DOM 注入","patterns":["\\beval\\s*\\(","\\bnew\\s+Function\\s*\\(","\\.innerHTML\\s*=","\\.outerHTML\\s*=","\\bdocument\\.write(?:ln)?\\s*\\(","\\bset(?:Timeout|Interval)\\s*\\(\\s*[\"']"],"ignorePatterns":["\\.innerHTML\\s*=\\s*(?:\"\"|''|``)[ \\t]*(?:[,;}\\])]|\\r?\\n|$)"]},{"kind":"forbidden-source","label":"禁止 sendBeacon 数据外传与超长 base64 混淆载荷","patterns":["\\bnavigator\\.sendBeacon\\s*\\(","\\batob\\s*\\(\\s*[\"'][A-Za-z0-9+/=]{24,}"]}]},{"id":"SY-01","category":"preflight","title":"神游自检 1：方向声明","description":"star-letter.json 已显式设置 screen（1 横屏或 2 竖屏，非 0/缺省），且清单基础字段完整。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 1 项","checks":[{"kind":"manifest-field","label":"star-letter.json 必须显式声明 screen 为 1 或 2","path":["screen"],"required":true,"allowValues":[1,2]},{"kind":"manifest-field","label":"star-letter.json 必填 title、tags、gameCategory","path":["title"],"required":true},{"kind":"manifest-field","label":"star-letter.json 必填 tags","path":["tags"],"required":true},{"kind":"manifest-field","label":"star-letter.json 必填 gameCategory","path":["gameCategory"],"required":true}]},{"id":"SY-02","category":"preflight","title":"神游自检 2：宿主边界","description":"无 requestFullscreen / screen.orientation.lock、无游戏自写 90° 旋转、无 ds.* / wx.* 私调与 window.screen 依赖。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 2 项","checks":[{"kind":"forbidden-source","label":"禁止越界全屏、锁屏、私调宿主桥、自转画面与 window.screen","patterns":["\\brequestFullscreen\\s*\\(","\\bwebkitRequestFullscreen\\s*\\(","\\bmsRequestFullscreen\\s*\\(","screen\\s*\\.\\s*orientation\\s*\\.\\s*lock\\s*\\(","rotate\\s*\\(\\s*[-+]?90deg\\s*\\)","\\bDsNavigationMiniProgramBar\\b","\\bds\\s*\\.","\\bwx\\s*\\.","window\\s*\\.\\s*screen\\s*\\.\\s*(?:width|height)"]}]},{"id":"SY-03","category":"preflight","title":"神游自检 3：多视口适配","description":"在 1920×1080（PC）、390×844（手机竖屏）、844×390（手机矮横屏）与 1024×768（折叠屏/平板宽屏）下均无大黑边、无横向溢出、无文字底切。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 3 项","checks":[{"kind":"viewport-matrix","label":"四档视口扫描必须全部存在且通过","required":[{"name":"pc","width":1920,"height":1080},{"name":"mobile-portrait","width":390,"height":844},{"name":"mobile-landscape","width":844,"height":390},{"name":"foldable","width":1024,"height":768}]}]},{"id":"SY-04","category":"preflight","title":"神游自检 4：安全区与防误触","description":"顶部/底部预留 env(safe-area-inset-*)，避开顶部角落 110×48px 胶囊与悬浮球热区，屏幕最左 1/8 无向右快滑核心手势。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 4 项","checks":[{"kind":"required-source","label":"顶部必须使用 env(safe-area-inset-top)","pattern":"env\\(\\s*safe-area-inset-top\\s*\\)"},{"kind":"required-source","label":"底部必须使用 env(safe-area-inset-bottom)","pattern":"env\\(\\s*safe-area-inset-bottom\\s*\\)"},{"kind":"scan-flag","label":"顶部胶囊/悬浮球避让扫描必须通过","path":"safeArea.capsuleAvoided"},{"kind":"scan-flag","label":"左侧 1/8 防系统手势误触扫描必须通过","path":"safeArea.leftEdgeGestureSafe"}]},{"id":"SY-05","category":"preflight","title":"神游自检 5：浮层与弹窗互斥","description":"成就/教学弹窗单队列依次弹出，模态打开时同步隐藏场景标题/Banner，遮罩不透明防透字，不遮挡核心操作按钮。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 5 项","checks":[{"kind":"scan-flag","label":"弹窗单队列与浮层互斥扫描必须通过","path":"modalQueue.passed"}]},{"id":"SY-06","category":"preflight","title":"神游自检 6：移动端操控与防拦截","description":"触屏（pointer: coarse）核心流程可完整通关，按钮 ≥ 44×44px，无 :hover 死角，不用 <img> 做长按交互，无「右键/空格/WASD」PC 文案。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 6 项","checks":[{"kind":"required-source","label":"必须设置 touch-action: none","pattern":"touch-action\\s*:\\s*none"},{"kind":"required-source","label":"必须使用 pointer: coarse","pattern":"pointer\\s*:\\s*coarse"},{"kind":"required-source","label":"必须使用 Pointer Events（pointerdown）","pattern":"pointerdown"},{"kind":"scan-flag","label":"触屏操控完整性与热区扫描必须通过","path":"touchTargets.passed"}]},{"id":"SY-07","category":"preflight","title":"神游自检 7：编译与图形兼容","description":"产物已转译至 chrome >= 80、ios >= 15（无构建为 ES6），无 WebGPU / SharedArrayBuffer / 多线程 WASM，单纹理 ≤ 2048×2048 且切场景释放。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 7 项","checks":[{"kind":"forbidden-source","label":"禁止强依赖 WebGPU / SharedArrayBuffer","patterns":["\\bnavigator\\s*\\.\\s*gpu\\b","\\bSharedArrayBuffer\\b"]},{"kind":"scan-flag","label":"构建转译目标与图形资源扫描必须通过","path":"buildCompat.passed"}]},{"id":"SY-08","category":"preflight","title":"神游自检 8：路径、网络与音视频","description":"无 /assets/ 根路径、无 History 路由、无境外受限 CDN、无 window.open / blob: 下载；<video> 带 playsinline webkit-playsinline muted；首次手势解锁音频；publish --draft 的 --verify-cdn 零 404。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 8 项","checks":[{"kind":"forbidden-source","label":"禁止 /assets/ 根绝对路径","patterns":["[\"'`]\\/assets\\/"]},{"kind":"forbidden-source","label":"禁止 History 路由","patterns":["\\bBrowserRouter\\b","\\bcreateBrowserHistory\\b"]},{"kind":"forbidden-source","label":"禁止境外受限 CDN","patterns":["fonts\\.googleapis\\.com","fonts\\.gstatic\\.com","cdn\\.jsdelivr\\.net","unpkg\\.com","cdnjs\\.cloudflare\\.com","raw\\.githubusercontent\\.com"]},{"kind":"forbidden-source","label":"禁止 window.open 与 target=_blank 外跳","patterns":["\\bwindow\\.open\\s*\\(","target\\s*=\\s*[\"']_blank[\"']"]},{"kind":"tag-attributes","label":"<video> 必须带 playsinline、webkit-playsinline、muted","tag":"video","attributes":["playsinline","webkit-playsinline","muted"]},{"kind":"scan-flag","label":"首次用户手势解锁音频扫描必须通过","path":"audioUnlock.passed"},{"kind":"evidence","label":"草稿发布 --verify-cdn 零 404 证据必须通过","key":"verifyCdn","requiredFields":["ref","checkedAt","draftId"],"requireValues":{"missingCount":0}}]},{"id":"SY-09","category":"preflight","title":"神游自检 9：生命周期保护","description":"已监听 visibilitychange + pagehide 切后台暂停音画并存档，回前台限制 deltaTime 上限。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 9 项","checks":[{"kind":"required-source","label":"必须监听 visibilitychange","pattern":"visibilitychange"},{"kind":"required-source","label":"必须监听 pagehide","pattern":"pagehide"},{"kind":"required-source","label":"必须钳制 deltaTime 上限（Math.min(dt, 0.05)）","pattern":"Math\\.min\\(\\s*[A-Za-z_$][\\w$]*\\s*,\\s*0\\.05\\s*\\)"}]},{"id":"SY-10","category":"preflight","title":"神游自检 10：SDK 与存储合规","description":"已引入 v2/sdk.iife.js 并做 GameSDK.init() 超时降级与 context.update 切号处理；核心存档走 sdk.storage（禁止 localStorage 降级与 .clear()）；关键节点接 sdk.log；仅声明实际使用的能力。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 10 项","checks":[{"kind":"required-source","label":"必须引入官方 v2/sdk.iife.js","pattern":"https://sy\\.163\\.com/api/developer/game-sdk/v2/sdk\\.iife\\.js"},{"kind":"required-source","label":"必须调用 GameSDK.init()","pattern":"\\bGameSDK\\.init\\s*\\("},{"kind":"required-source","label":"必须监听 context.update 切号","pattern":"context\\.update"},{"kind":"required-source","label":"核心存档必须走 sdk.storage","pattern":"\\bsdk\\.storage\\b"},{"kind":"required-source","label":"关键节点必须调用 sdk.log","pattern":"\\bsdk\\.log\\s*\\("},{"kind":"forbidden-source","label":"禁止 localStorage 直写或降级","patterns":["\\blocalStorage\\b"],"includeExtensions":["html","htm","js","mjs","cjs","ts","tsx","jsx"]},{"kind":"manifest-field","label":"capabilityDeclaration.schemaVersion 必须为 1","path":["capabilityDeclaration","schemaVersion"],"required":true,"allowValues":[1]},{"kind":"manifest-field","label":"capabilityDeclaration.capabilities 必须声明","path":["capabilityDeclaration","capabilities"],"required":true}]},{"id":"SY-11","category":"preflight","title":"神游自检 11：真机闭环自测","description":"发布前已在 iOS（15+）与 Android（7.0+）真机及对应分发端走完「启动 → 登录与游客态 → 核心玩法 → 结算」，并以 evidence.realDevice 声明证据。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 11 项","checks":[{"kind":"evidence","label":"真机闭环自测证据必须通过且覆盖 iOS 与 Android","key":"realDevice","requiredFields":["ref","checkedAt"],"requirePlatforms":["ios","android"]}]},{"id":"SY-12","category":"preflight","title":"神游自检 12：审核截图","description":"随提审附 3 张大神 App 内不同画面的真机截图：可见大神容器特征（浏览器截图无效）、与提审包版本一致、画面干净无调试面板/FPS 浮窗/占位符/报错弹窗。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 12 项","checks":[{"kind":"evidence","label":"审核截图证据必须通过：≥3 张、容器可见、版本一致、画面干净","key":"auditScreenshots","requiredFields":["ref","checkedAt"],"minValues":{"count":3},"trueFields":["containerVisible","matchesPackageVersion","cleanFrame"]}]},{"id":"CDR-01","category":"cdr","title":"CDR 能力自检：storage","description":"storage 用法未撞上限/频控/计费：核心存档直写 sdk.storage，scope:'user' 单值 ≤ 16MB 且不传 ifVersion，失败留内存并提示重试，禁用 .clear()。","blocking":true,"severity":"error","source":"神游接入指南 §二、§附录 CDR；tech-plan §5.2","checks":[{"kind":"scan-flag","label":"CDR storage 设计评审必须通过","path":"cdr.storage"}]},{"id":"CDR-02","category":"cdr","title":"CDR 能力自检：ai","description":"ai 能力调用已按文档评估配额、频控与计费，并按需在 capabilityDeclaration 声明。","blocking":true,"severity":"error","source":"神游接入指南 §附录 CDR","checks":[{"kind":"scan-flag","label":"CDR ai 设计评审必须通过","path":"cdr.ai"}]},{"id":"CDR-03","category":"cdr","title":"CDR 能力自检：exchange","description":"exchange 能力调用已评估兑换项成本、防刷与计费边界，并按需声明。","blocking":true,"severity":"error","source":"神游接入指南 §附录 CDR","checks":[{"kind":"scan-flag","label":"CDR exchange 设计评审必须通过","path":"cdr.exchange"}]},{"id":"CDR-04","category":"cdr","title":"CDR 能力自检：oss","description":"oss 能力调用已评估上传体积、类型校验与公私有桶边界，不将受限素材放入公有桶。","blocking":true,"severity":"error","source":"神游接入指南 §附录 CDR；skill-resolver 上传与桶归属","checks":[{"kind":"scan-flag","label":"CDR oss 设计评审必须通过","path":"cdr.oss"}]},{"id":"CDR-05","category":"cdr","title":"CDR 能力自检：leaderboard","description":"使用 leaderboard 前已先执行 star-letter leaderboard board apply，成绩标记为 CLIENT_REPORTED 且不直接作为付费资格凭证。","blocking":true,"severity":"error","source":"神游接入指南 §二；§附录 CDR","checks":[{"kind":"scan-flag","label":"CDR leaderboard 设计评审必须通过","path":"cdr.leaderboard"}]},{"id":"CDR-06","category":"cdr","title":"CDR 能力自检：multiplayer","description":"multiplayer 使用前已完成 mode apply，并评估房间数、频控与并发上限。","blocking":true,"severity":"error","source":"神游接入指南 §附录 CDR","checks":[{"kind":"scan-flag","label":"CDR multiplayer 设计评审必须通过","path":"cdr.multiplayer"}]},{"id":"CDR-07","category":"cdr","title":"CDR 能力自检：share","description":"share 能力调用已评估分享参数、回调与频控边界，并按需声明。","blocking":true,"severity":"error","source":"神游接入指南 §附录 CDR","checks":[{"kind":"scan-flag","label":"CDR share 设计评审必须通过","path":"cdr.share"}]},{"id":"CDR-08","category":"cdr","title":"CDR 能力自检：moderation","description":"moderation 能力调用已评估 UGC / AI 对话内容审核边界与失败降级策略。","blocking":true,"severity":"error","source":"神游接入指南 §附录 CDR","checks":[{"kind":"scan-flag","label":"CDR moderation 设计评审必须通过","path":"cdr.moderation"}]},{"id":"CDR-09","category":"cdr","title":"CDR 能力自检：log","description":"log / diagnostics 关键节点接入 sdk.log，避免高频上报触发频控或计费上限。","blocking":true,"severity":"error","source":"神游接入指南 §附录 CDR","checks":[{"kind":"scan-flag","label":"CDR log 设计评审必须通过","path":"cdr.log"}]},{"id":"EV-01","category":"evidence","title":"证据声明：star-letter doctor 体检","description":"发布前已运行 star-letter doctor（固定 v0.1.55）核对清单与声明，并将工具版本与结果记录在 evidence.doctor。","blocking":true,"severity":"error","source":"神游接入指南 §一.5、§五 发布前体检","checks":[{"kind":"evidence","label":"必须提供 star-letter doctor 通过证据（含工具版本 v0.1.55）","key":"doctor","requiredFields":["ref","checkedAt","toolVersion"],"requireValues":{"toolVersion":"v0.1.55"}}]},{"id":"EV-02","category":"evidence","title":"证据声明：--verify-cdn 零 404","description":"草稿发布（publish --draft）自动执行 --verify-cdn 线上资源可达性校验，必须零 404 并记录 draftId 与证据引用。","blocking":true,"severity":"error","source":"神游接入指南 §一.5、§五 第 8 项","checks":[{"kind":"evidence","label":"必须提供 --verify-cdn 零 404 证据（missingCount=0）","key":"verifyCdn","requiredFields":["ref","checkedAt","draftId"],"requireValues":{"missingCount":0}}]},{"id":"EV-03","category":"evidence","title":"证据声明：神游白名单草稿环境验证","description":"冻结包已部署到神游白名单草稿环境并在对应分发端完成验证，记录环境与证据引用。","blocking":true,"severity":"error","source":"tech-plan §2 产品与渠道评审；§四.5","checks":[{"kind":"evidence","label":"必须提供白名单草稿环境验证证据","key":"whitelist","requiredFields":["ref","checkedAt","environment"]}]},{"id":"EV-04","category":"evidence","title":"证据声明：真机（real-device）验证","description":"真机验证证据必须覆盖 iOS 15+ 与 Android 7.0+，并记录设备/版本与证据引用。","blocking":true,"severity":"error","source":"神游接入指南 §五 第 11 项；tech-plan §四.3","checks":[{"kind":"evidence","label":"真机证据必须覆盖 iOS 与 Android 且状态为 passed","key":"realDevice","requiredFields":["ref","checkedAt"],"requirePlatforms":["ios","android"]}]}]};
+      const adaptPrefix = "adapt/";
+      const sourceBranch = process.env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || process.env.CI_COMMIT_BRANCH || "";
+      const isAdapt = sourceBranch.startsWith(adaptPrefix) && sourceBranch.length > adaptPrefix.length;
+      const rules = isAdapt ? RULESET.rules : RULESET.rules.filter((rule) => rule.category === "security");
+      const ARGS = process.argv.slice(2);
+      function argValue(name) {
+        const prefix = "--" + name + "=";
+        const found = ARGS.find((a) => a.startsWith(prefix));
+        return found ? found.slice(prefix.length) : undefined;
+      }
+      const expectedRuleVersion = argValue("rule-version");
+      const reportPath = argValue("report");
+      const root = path.resolve(argValue("root") || process.cwd());
+      const SKIP_DIRS = new Set([".git", ".claude", ".github", ".husky", ".vscode", ".idea", "node_modules", ".next", ".next-dev", ".turbo", "coverage", "tests", "test", "__tests__", "docs", "scripts"]);
+      const SKIP_ROOT_FILES = new Set(["dockerfile", "docker-compose.yml", "docker-compose.yaml", "serve.py", "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "tsconfig.json", ".gitlab-ci.yml", ".gitignore", ".dockerignore", ".ds_store", "readme.md", "build-manifest.json", "build-log.summary.json", "gamespace-adapt.json"]);
+      const SKIP_CHECKS = new Set(["scan-flag", "viewport-matrix", "evidence"]);
+      function walk(dir, prefix, files) {
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+        entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        for (const entry of entries) {
+          if (entry.isSymbolicLink()) continue;
+          const rel = prefix ? prefix + "/" + entry.name : entry.name;
+          if (entry.isDirectory()) {
+            if (entry.name.startsWith(".") || SKIP_DIRS.has(entry.name)) continue;
+            walk(path.join(dir, entry.name), rel, files);
+            continue;
+          }
+          if (!entry.isFile()) continue;
+          if (!prefix && SKIP_ROOT_FILES.has(entry.name.toLowerCase())) continue;
+          if (entry.name.startsWith(".")) continue;
+          const full = path.join(dir, entry.name);
+          let stat;
+          try { stat = fs.statSync(full); } catch (e) { continue; }
+          if (!stat.isFile() || stat.size > 64 * 1024 * 1024) continue;
+          let buf;
+          try { buf = fs.readFileSync(full); } catch (e) { continue; }
+          if (buf.length === 0) continue;
+          let binary = false;
+          for (let i = 0; i < Math.min(buf.length, 4096); i += 1) {
+            if (buf[i] === 0) { binary = true; break; }
+          }
+          if (binary) continue;
+          files.push({ path: rel, content: buf.toString("utf8") });
+        }
+      }
+      const files = [];
+      walk(root, "", files);
+      function normalizePath(p) { return String(p).replace(/\\/g, "/"); }
+      function lineAt(content, index) {
+        let line = 1;
+        for (let i = 0; i < index && i < content.length; i += 1) {
+          if (content.charCodeAt(i) === 10) line += 1;
+        }
+        return line;
+      }
+      function getByPath(obj, segments) {
+        let cur = obj;
+        for (const seg of segments) {
+          if (cur === null || cur === undefined) return undefined;
+          if (typeof seg === "number") {
+            if (!Array.isArray(cur)) return undefined;
+            cur = cur[seg];
+            continue;
+          }
+          if (typeof cur !== "object") return undefined;
+          cur = cur[seg];
+        }
+        return cur;
+      }
+      function isPresent(v) {
+        if (v === undefined || v === null) return false;
+        if (typeof v === "string") return v.trim().length > 0;
+        if (Array.isArray(v)) return v.length > 0;
+        if (typeof v === "object") return Object.keys(v).length > 0;
+        return true;
+      }
+      function valuesEqual(a, b) {
+        if (a === b) return true;
+        try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; }
+      }
+      let manifest = null;
+      let manifestError = null;
+      const manifestFile = files.find((f) => normalizePath(f.path) === "star-letter.json") || files.find((f) => normalizePath(f.path).endsWith("/star-letter.json"));
+      if (!manifestFile) {
+        manifestError = "文件清单中未找到 star-letter.json";
+      } else {
+        try {
+          const parsed = JSON.parse(manifestFile.content);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            manifestError = "star-letter.json 顶层必须是 JSON 对象";
+          } else {
+            manifest = parsed;
+          }
+        } catch (e) {
+          manifestError = "star-letter.json 解析失败：" + String(e && e.message ? e.message : e);
+        }
+      }
+      const allowedHostsExtra = manifest && Array.isArray(manifest.externalHosts)
+        ? manifest.externalHosts.filter((h) => typeof h === "string")
+        : [];
+      function matchesExt(file, exts) {
+        if (!exts || exts.length === 0) return true;
+        const lower = normalizePath(file.path).toLowerCase();
+        return exts.some((ext) => {
+          const n = ext.startsWith(".") ? ext.toLowerCase() : "." + ext.toLowerCase();
+          return lower.endsWith(n);
+        });
+      }
+      function findMatch(pattern, flags, exts, ignorePatterns) {
+        const ignoreList = Array.isArray(ignorePatterns) ? ignorePatterns : [];
+        const ignoreRegexes = ignoreList.map((p) => new RegExp("^(?:" + p + ")", (flags || "").replace(/g/g, "")));
+        let scanFlags = flags || "";
+        if (ignoreList.length > 0 && scanFlags.indexOf("g") < 0) scanFlags += "g";
+        let regex;
+        try { regex = new RegExp(pattern, scanFlags); } catch (e) { return { error: String(e) }; }
+        for (const file of files) {
+          if (!matchesExt(file, exts)) continue;
+          regex.lastIndex = 0;
+          let m = regex.exec(file.content);
+          while (m) {
+            if (m[0].length === 0) regex.lastIndex += 1;
+            const rest = file.content.slice(m.index);
+            if (m.index >= 0 && !ignoreRegexes.some((rx) => rx.test(rest))) {
+              return { file: normalizePath(file.path), line: lineAt(file.content, m.index), snippet: file.content.slice(Math.max(0, m.index - 20), m.index + m[0].length + 40).replace(/\s+/g, " ").trim().slice(0, 160) };
+            }
+            m = regex.exec(file.content);
+          }
+        }
+        return null;
+      }
+      function hostAllowed(host, allowed) {
+        const h = String(host || "").toLowerCase();
+        return allowed.some((a) => {
+          const c = String(a || "").toLowerCase();
+          return h === c || h.endsWith("." + c);
+        });
+      }
+      function isLoopbackHost(host) {
+        const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+        return h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0.0.0.0" || /^127(?:\.\d{1,3}){3}$/.test(h);
+      }
+      function evalCheck(check) {
+        if (SKIP_CHECKS.has(check.kind)) return { passed: true, skipped: true, reason: "服务端终审执行 " + check.kind };
+        if (check.kind === "manifest-field") {
+          const label = check.label || "manifest 字段 " + check.path.join(".");
+          if (!manifest) return { passed: false, reason: label + "：" + (manifestError || "缺少 star-letter.json"), evidence: [] };
+          const value = getByPath(manifest, check.path);
+          if (!isPresent(value)) {
+            if (check.required || check.allowValues) {
+              return { passed: false, reason: label + "：缺少字段 " + check.path.join("."), evidence: [{ file: "star-letter.json", detail: check.path.join(".") + " 缺失或为空" }] };
+            }
+            return { passed: true, evidence: [] };
+          }
+          if (check.allowValues && !check.allowValues.some((a) => valuesEqual(a, value))) {
+            return { passed: false, reason: label + "：" + check.path.join(".") + " 当前为 " + JSON.stringify(value) + "，允许值为 " + check.allowValues.map((v) => JSON.stringify(v)).join(" / "), evidence: [{ file: "star-letter.json", detail: check.path.join(".") + " 值不合法" }] };
+          }
+          return { passed: true, evidence: [{ file: "star-letter.json", detail: check.path.join(".") + " = " + JSON.stringify(value) }] };
+        }
+        if (check.kind === "forbidden-source") {
+          const hits = [];
+          for (const pattern of check.patterns || []) {
+            const found = findMatch(pattern, check.flags, check.includeExtensions, check.ignorePatterns);
+            if (found && found.error) return { passed: false, reason: "规则正则非法：" + found.error, evidence: [] };
+            if (found) hits.push({ pattern, found });
+          }
+          if (hits.length > 0) {
+            return {
+              passed: false,
+              reason: (check.label || "命中禁止模式") + "：" + hits.map((h) => h.found.file + ":" + h.found.line + " 匹配 /" + h.pattern + "/").join("；"),
+              evidence: hits.map((h) => ({ file: h.found.file, line: h.found.line, snippet: h.found.snippet, detail: "命中禁止模式：" + h.pattern })),
+            };
+          }
+          return { passed: true, evidence: [] };
+        }
+        if (check.kind === "required-source") {
+          const found = findMatch(check.pattern, check.flags, check.includeExtensions);
+          if (found && found.error) return { passed: false, reason: "规则正则非法：" + found.error, evidence: [] };
+          if (!found) return { passed: false, reason: (check.label || "必须包含 /" + check.pattern + "/") + "：未在目标文件中找到 /" + check.pattern + "/", evidence: [] };
+          return { passed: true, evidence: [{ file: found.file, line: found.line, snippet: found.snippet, detail: check.label || "" }] };
+        }
+        if (check.kind === "tag-attributes") {
+          const tagRegex = new RegExp("<" + check.tag + "\\b[^>]*>", "gi");
+          const missing = [];
+          let found = 0;
+          for (const file of files) {
+            tagRegex.lastIndex = 0;
+            let m = tagRegex.exec(file.content);
+            while (m) {
+              found += 1;
+              const tagText = m[0];
+              const miss = (check.attributes || []).filter((attr) => !new RegExp("\\b" + String(attr).replace(/[.*+?^\${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(tagText));
+              if (miss.length > 0) {
+                const fp = normalizePath(file.path);
+                missing.push(fp + ":" + lineAt(file.content, m.index) + " 缺少 " + miss.join(", "));
+              }
+              m = tagRegex.exec(file.content);
+            }
+          }
+          if (found === 0) return { passed: true, evidence: [] };
+          if (missing.length > 0) return { passed: false, reason: (check.label || "<" + check.tag + "> 属性检查") + "：" + missing.join("；"), evidence: [] };
+          return { passed: true, evidence: [] };
+        }
+        if (check.kind === "external-url-allowlist") {
+          const allowed = (check.allowedHosts || []).concat(allowedHostsExtra);
+          const urlRegex = /https?:\/\/[^\s"')<>\]]+/g;
+          const violations = [];
+          for (const file of files) {
+            urlRegex.lastIndex = 0;
+            let m = urlRegex.exec(file.content);
+            while (m) {
+              const rawUrl = m[0].replace(/[.,;，。；]+$/, "");
+              let host = "";
+              try { host = new URL(rawUrl).hostname; } catch (e) { host = ""; }
+              if (!host || (!isLoopbackHost(host) && !hostAllowed(host, allowed))) {
+                violations.push({ file: normalizePath(file.path), line: lineAt(file.content, m.index), host: host || "(无法解析)", url: rawUrl });
+              }
+              m = urlRegex.exec(file.content);
+            }
+          }
+          if (violations.length > 0) {
+            return {
+              passed: false,
+              reason: (check.label || "外联白名单") + "：发现 " + violations.length + " 个未申报外联 " + violations.slice(0, 5).map((v) => v.host + "（" + v.file + ":" + v.line + "）").join("、"),
+              evidence: violations.map((v) => ({ file: v.file, line: v.line, detail: "未在白名单的外联：" + v.url })),
+            };
+          }
+          return { passed: true, evidence: [] };
+        }
+        return { passed: true, skipped: true, reason: "未知检查类型：" + check.kind };
+      }
+      const results = rules.map((rule) => {
+        const evidence = [];
+        const failedReasons = [];
+        let skipped = false;
+        for (const check of rule.checks) {
+          const outcome = evalCheck(check);
+          if (outcome.evidence) evidence.push(...outcome.evidence);
+          if (outcome.skipped) skipped = true;
+          if (!outcome.passed) failedReasons.push(outcome.reason);
+        }
+        const status = failedReasons.length > 0 ? "fail" : "pass";
+        return {
+          ruleId: rule.id,
+          category: rule.category,
+          title: rule.title,
+          blocking: rule.blocking !== false,
+          severity: rule.severity,
+          status,
+          reason: status === "fail" ? failedReasons.join("；") : (skipped ? "静态检查通过（部分检查项由服务端终审执行）" : "检查通过"),
+          evidence: evidence.slice(0, 6),
+          source: rule.source,
+        };
+      });
+      const failed = results.filter((r) => r.status === "fail");
+      const blockingFailed = failed.filter((r) => r.blocking).length;
+      const versionMatches = expectedRuleVersion === undefined || expectedRuleVersion === String(RULESET.ruleVersion);
+      const report = {
+        event: "rules.checked",
+        scope: isAdapt ? "shenyou" : "security",
+        ok: blockingFailed === 0 && versionMatches,
+        checkerId: RULESET.checkerId,
+        checkerVersion: RULESET.checkerVersion,
+        ruleVersion: RULESET.ruleVersion,
+        rulesetName: RULESET.rulesetName,
+        expectedRuleVersion: expectedRuleVersion || null,
+        matchesExpected: versionMatches,
+        checkedAt: new Date().toISOString(),
+        summary: { total: results.length, passed: results.length - failed.length, failed: failed.length, blockingFailed, skippedChecks: Array.from(SKIP_CHECKS) },
+        results,
+      };
+      const text = JSON.stringify(report, null, 2) + "\n";
+      if (reportPath) {
+        fs.mkdirSync(path.dirname(path.resolve(reportPath)), { recursive: true });
+        fs.writeFileSync(path.resolve(reportPath), text, "utf8");
+      }
+      process.stdout.write(text);
+      if (!report.ok) {
+        for (const r of failed.filter((x) => x.blocking)) {
+          process.stderr.write("[" + r.ruleId + "] " + r.reason + "\n");
+        }
+        if (!versionMatches) process.stderr.write("ruleVersion 不一致：期望 " + expectedRuleVersion + "，实际 " + RULESET.ruleVersion + "\n");
+        process.exit(1);
+      }
+
+      GAMESPACE_CI_CHECKER_EOF
+  script:
+    - node scripts/gamespace-worker.mjs --check-rules --rule-version="$GAMESPACE_RULE_VERSION" --report="gamespace-rules-report.json"
+  artifacts:
+    when: always
+    paths:
+      - gamespace-rules-report.json
+    expire_in: 7 days
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "api" && $NCB_BUILD_JOB_ID && $NCB_TASK_ID'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
