@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>扎啤家庭 · 3D 正式版</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./clean-ui.css">
+  <script src="./audio.js" defer></script>
+  <script src="./bundle.js" defer></script>
+</head>
+<body data-phase="layout" data-screen="home" data-hot="false" data-hot-event="false">
+  <canvas id="scene-canvas" aria-label="扎啤家庭 P2-B 3D 五室样板间"></canvas>
+  <div id="fx-vignette" aria-hidden="true"></div>
+  <div id="fx-scan" aria-hidden="true"></div>
+  <button type="button" id="btn-quick-home" class="quick-home" title="一键退出回到主页" aria-label="一键退出回到主页">🏠 主页</button>
+
+  <section id="home-screen" class="screen-overlay" role="dialog" aria-label="扎啤家庭首页">
+    <div class="home-card">
+      <div class="home-badge">3D 家庭值班 Roguelike</div>
+      <h1 class="home-title">扎啤家庭<span class="home-sub">FAMILY NIGHT SHIFT</span></h1>
+      <p class="home-tagline">白天上班撑起这个家，夜里值班守住这个家。</p>
+      <div class="home-actions">
+        <button type="button" id="btn-home-new" class="btn btn-primary home-btn">🎬 开始新游戏</button>
+        <button type="button" id="btn-home-continue" class="btn home-btn" disabled>▶ 继续 <small id="home-save-info"></small></button>
+        <button type="button" id="btn-home-daily" class="btn home-btn">📅 每日挑战</button>
+        <button type="button" id="btn-home-endless" class="btn home-btn">♾ 无尽夜班</button>
+        <button type="button" id="btn-home-tutorial" class="btn home-btn">🎓 新手教程</button>
+        <div class="home-minor">
+          <button type="button" id="btn-home-slots" class="btn btn-ghost btn-small">💾 存档</button>
+          <button type="button" id="btn-home-achievements" class="btn btn-ghost btn-small">🏅 成就</button>
+          <button type="button" id="btn-home-collection" class="btn btn-ghost btn-small">📖 图鉴</button>
+          <button type="button" id="btn-home-settings" class="btn btn-ghost btn-small">⚙️ 设置</button>
+          <button type="button" id="btn-home-layouts" class="btn btn-ghost btn-small">🏘 户型</button>
+          <button type="button" id="btn-home-help" class="btn btn-ghost btn-small">❓ 说明</button>
+          <button type="button" id="btn-home-reset" class="btn btn-ghost btn-small">🗑 重置</button>
+        </div>
+      </div>
+      <div class="home-meta">
+        <span>4 档户型</span><span>100 事件</span><span>58 道具</span><span>13 角色</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="setup-screen" class="screen-overlay setup-overlay hidden" role="dialog" aria-label="开局向导">
+    <div class="setup-card">
+      <div class="setup-head">
+        <div class="setup-brand"><span class="home-badge">开局</span><h2>选个当家人</h2></div>
+        <button type="button" id="btn-setup-cancel" class="btn btn-ghost btn-small">✕ 返回首页</button>
+      </div>
+      <div id="setup-steps" class="setup-steps"></div>
+      <div id="setup-body" class="setup-body"></div>
+      <div class="setup-foot">
+        <button type="button" id="btn-setup-prev" class="btn btn-small">← 上一步</button>
+        <span id="setup-hint">选择后进入下一步</span>
+        <button type="button" id="btn-setup-next" class="btn btn-primary btn-small">下一步 →</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="tutorial-card" class="tutorial-card hidden" role="status" aria-live="polite">
+    <div class="tc-eyebrow">🎓 新手教学 <span id="tc-step">1 / 3</span></div>
+    <div class="tc-title" id="tc-title">睡前的小情绪</div>
+    <div class="tc-tip" id="tc-tip"></div>
+    <div class="tc-foot"><span id="tc-progress">● ○ ○</span><span class="tc-note">不计时</span></div>
+  </div>
+
+  <div id="labels" aria-hidden="true">
+    <div id="room-chips"></div>
+    <div id="actor-badges"></div>
+    <button type="button" id="event-bubble" class="world-bubble event hidden"></button>
+    <div id="ghost-tip" class="world-bubble ghost hidden"></div>
+  </div>
+
+  <header id="top-ui">
+    <div class="top-row">
+      <div class="brand">
+        <div>
+          <small>扎啤家庭</small>
+          <h1 id="top-title">H1 一居</h1>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button type="button" id="btn-sleep" class="btn">🛏 睡觉</button>
+        <button type="button" id="btn-rooms" class="btn">🚪 房间</button>
+        <button type="button" id="btn-undo" class="btn btn-ghost" title="撤销">↶</button>
+        <button type="button" id="btn-start" class="btn btn-primary">☀️ 开始值班</button>
+        <button type="button" id="btn-more" class="btn btn-ghost" title="更多">⋯</button>
+      </div>
+      <div id="more-menu" class="more-menu hidden" role="menu">
+        <button type="button" id="btn-achievements-menu" class="menu-item">🏅 成就</button>
+        <button type="button" id="btn-collection-menu" class="menu-item">📖 图鉴</button>
+        <button type="button" id="btn-settings-menu" class="menu-item">⚙️ 设置</button>
+        <button type="button" id="btn-recommend" class="menu-item">✨ 推荐布局</button>
+        <button type="button" id="btn-family" class="menu-item">👪 家庭成员</button>
+        <button type="button" id="btn-qa" class="menu-item">🧪 验收台</button>
+        <button type="button" id="btn-layouts" class="menu-item">🏘 户型</button>
+        <button type="button" id="btn-replay-tutorial" class="menu-item">🎓 新手教程</button>
+        <button type="button" id="btn-home-back" class="menu-item">🏠 首页</button>
+        <button type="button" id="btn-soft" class="menu-item">伪人态：标准</button>
+        <button type="button" id="btn-wasd" class="menu-item">⌨️ 键盘移动：开</button>
+        <button type="button" id="btn-mute" class="menu-item">🔊 音乐</button>
+        <button type="button" id="btn-help" class="menu-item">📖 玩法说明</button>
+        <button type="button" id="btn-reset" class="menu-item">↺ 重置</button>
+      </div>
+    </div>
+
+    <div class="hud" aria-label="核心四指标">
+      <div class="stat h" id="stat-h" tabindex="0" role="button">
+        <div class="st-label">和谐 <span>40%</span></div>
+        <div class="st-val"><span id="val-h">+10</span></div>
+        <div class="st-bar"><i id="bar-h"></i></div>
+        <div class="res-note" id="note-h">核心四指标 H</div>
+      </div>
+      <div class="stat s" id="stat-s" tabindex="0" role="button">
+        <div class="st-label">睡眠 <span>30%</span></div>
+        <div class="st-val"><span id="val-s">510</span><small id="den-s">/510</small></div>
+        <div class="st-bar"><i id="bar-s"></i></div>
+        <div class="res-note" id="note-s">睡眠上限来自布局</div>
+      </div>
+      <div class="stat b" id="stat-b" tabindex="0" role="button">
+        <div class="st-label">血压 <span>20%</span></div>
+        <div class="st-val"><span id="val-b">90</span><small>/150</small></div>
+        <div class="st-bar"><i id="bar-b"></i></div>
+        <div class="res-note" id="note-b">一档 · 150 爆炸重开</div>
+      </div>
+      <div class="stat m" id="stat-m" tabindex="0" role="button">
+        <div class="st-label">预算 <span>10%</span></div>
+        <div class="st-val">¥<span id="val-m">160</span><small id="den-m">/160</small></div>
+        <div class="st-bar"><i id="bar-m"></i></div>
+        <div class="res-note" id="note-m">已花 ¥0</div>
+      </div>
+    </div>
+
+    <div class="status-row">
+      <span id="chip-phase" class="chip">布置阶段</span>
+      <span id="chip-family" class="chip family hidden" tabindex="0">🏠 默认值班家庭</span>
+      <span id="chip-season" class="chip season hidden" tabindex="0"></span>
+      <span id="chip-affix" class="chip affix hidden" tabindex="0"></span>
+      <span id="chip-layout" class="chip hidden">生效 12/24</span>
+      <span id="chip-events" class="chip hidden">本夜事件</span>
+      <span id="chip-hot" class="chip hot hidden">高压 · 伪人态</span>
+      <span id="chip-money" class="chip money" tabindex="0">💰 ¥0</span>
+      <span id="chip-bag" class="chip hidden"></span>
+      <span id="chip-fps" class="chip hidden">FPS --</span>
+    </div>
+  </header>
+
+  <div id="preview-banner" class="preview-banner hidden">
+    <span id="preview-banner-text">🧪 资产试演</span>
+    <button type="button" id="btn-preview-exit" class="btn btn-small btn-primary">退出试演</button>
+  </div>
+
+  <button type="button" id="btn-furniture" class="fab" title="展开 / 收起家具抽屉" aria-label="家具抽屉">
+    <span class="fab-ico">🛋️</span><span class="fab-txt">家具</span><em id="fab-badge">4</em>
+  </button>
+
+  <section id="build-dock" aria-label="家具抽屉">
+    <div id="preview-bar" class="preview-bar">
+      <button type="button" id="preview-summary" class="preview-summary">
+        <span id="preview-brief">🛏 510min · 生效 12/24</span>
+        <span id="preview-toggle-label" class="preview-more">详情 ▾</span>
+      </button>
+      <div id="preview-chips" class="preview-chips"></div>
+    </div>
+    <div class="dock-row">
+      <div id="dock-tabs" class="dock-tabs">
+        <button type="button" class="tab active" data-filter="all">全部</button>
+        <button type="button" class="tab" data-filter="inventory">库存 <span id="tab-inv-count">4</span></button>
+        <button type="button" class="tab" data-filter="living">客厅</button>
+        <button type="button" class="tab" data-filter="kitchen">厨房</button>
+        <button type="button" class="tab" data-filter="master">主卧</button>
+        <button type="button" class="tab" data-filter="second">次卧</button>
+        <button type="button" class="tab" data-filter="balcony">阳台</button>
+      </div>
+      <div id="item-list" class="item-list"></div>
+    </div>
+    <div id="place-controls" class="place-controls hidden">
+      <div class="pc-info">
+        <b id="pc-item-name">—</b>
+        <span id="pc-status">—</span>
+      </div>
+      <div class="pc-actions">
+        <button type="button" id="btn-rot-left" class="btn btn-small">↺ 45°</button>
+        <button type="button" id="btn-rot-right" class="btn btn-small">↻ 45°</button>
+        <button type="button" id="btn-confirm-place" class="btn btn-primary btn-small">✓ 确认</button>
+        <button type="button" id="btn-stow" class="btn btn-small btn-ghost">📥 收回</button>
+        <button type="button" id="btn-cancel-place" class="btn btn-small btn-ghost">✕ 取消</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="camera-controls" aria-label="镜头">
+    <button type="button" id="btn-zoom-out" class="cam-btn" title="缩小">－</button>
+    <button type="button" id="btn-cam-home" class="cam-btn" title="全屋视角">⌂</button>
+    <button type="button" id="btn-zoom-in" class="cam-btn" title="放大">＋</button>
+  </div>
+
+  <aside id="event-card" class="event-card hidden" aria-live="polite">
+    <span class="ec-icon" id="ec-icon">🐕</span>
+    <span id="ec-timer">01:10</span>
+    <button type="button" id="btn-go" class="btn btn-primary">前往</button>
+  </aside>
+
+  <aside id="mood-panel" class="mood-panel hidden" aria-label="家庭成员心情"></aside>
+
+  <section id="action-panel" class="panel hidden" role="dialog" aria-label="事件处置面板">
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow" id="panel-eyebrow">客厅</div>
+        <h2 id="panel-title">狗啃沙发！</h2>
+      </div>
+      <div class="panel-head-right">
+        <span id="panel-member" class="chip">🐕 狗</span>
+        <button type="button" id="btn-leave" class="btn btn-ghost btn-small">离开</button>
+      </div>
+    </div>
+    <div class="panel-progress">
+      <span id="panel-remain">还需要 2 个动作解决</span>
+      <span class="pips" id="panel-pips"></span>
+      <span class="panel-tip" id="panel-tip"></span>
+    </div>
+    <div id="panel-mods" class="panel-mods"></div>
+    <div id="action-grid" class="action-grid"></div>
+    <div class="panel-foot hidden">玩家已到场 · 面板打开时计时暂停</div>
+  </section>
+
+  <section id="sleep-modal" class="modal hidden" role="dialog" aria-label="睡觉安排">
+    <div class="modal-card sleep-card">
+      <div class="modal-head">
+        <div><div class="eyebrow">睡觉安排</div><h2>今晚睡哪里？</h2></div>
+        <button type="button" id="btn-sleep-close" class="btn btn-ghost btn-small">✕ 关闭</button>
+      </div>
+      <div id="sleep-body" class="sleep-body"></div>
+      <div class="modal-foot">
+        <span id="sleep-summary"></span>
+        <button type="button" id="btn-sleep-auto" class="btn btn-small">自动分配</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="room-modal" class="modal hidden" role="dialog" aria-label="房间用途">
+    <div class="modal-card room-card">
+      <div class="modal-head">
+        <div><div class="eyebrow">每晚可改 1 次</div><h2>房间用途</h2></div>
+        <button type="button" id="btn-room-close" class="btn btn-ghost btn-small">✕ 关闭</button>
+      </div>
+      <div class="room-modal-body">
+        <div id="room-list" class="room-list"></div>
+        <div id="room-detail" class="room-detail"></div>
+      </div>
+      <div class="modal-foot">
+        <span id="room-quota">剩余改动：1</span>
+        <button type="button" id="btn-room-apply" class="btn btn-primary btn-small" disabled>确认修改</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="family-modal" class="modal hidden" role="dialog" aria-label="家庭成员与模板">
+    <div class="modal-card family-card">
+      <div class="modal-head">
+        <div><div class="eyebrow">预设 + 自定义自由组合</div><h2>👪 家庭成员</h2></div>
+        <button type="button" id="btn-family-close" class="btn btn-ghost btn-small">✕ 关闭</button>
+      </div>
+      <div class="family-body">
+        <div id="family-current" class="family-current"></div>
+        <div class="family-sub">预设家庭</div>
+        <div id="family-templates" class="family-templates"></div>
+        <div class="family-sub">自定义家庭（自由勾选，任意组合）</div>
+        <div id="family-builder" class="family-builder"></div>
+        <div class="family-sub">当前成员</div>
+        <div id="family-roster" class="family-roster"></div>
+        <div class="family-sub">角色图鉴</div>
+        <div id="family-catalog" class="family-catalog"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="layout-modal" class="modal hidden" role="dialog" aria-label="户型图鉴">
+    <div class="modal-card layout-card">
+      <div class="modal-head">
+        <div><div class="eyebrow">4 档户型</div><h2>🏘 户型</h2></div>
+        <button type="button" id="btn-layout-close" class="btn btn-ghost btn-small">✕ 关闭</button>
+      </div>
+      <div id="layout-list" class="layout-list"></div>
+    </div>
+  </section>
+
+  <section id="qa-modal" class="modal hidden" role="dialog" aria-label="资产验收台">
+    <div class="modal-card qa-card">
+      <div class="modal-head">
+        <div><div class="eyebrow">验收台</div><h2>🧪 事件 / 道具 / 角色</h2></div>
+        <button type="button" id="btn-qa-close" class="btn btn-ghost btn-small">✕ 关闭</button>
+      </div>
+      <div class="qa-tabs" id="qa-tabs">
+        <button type="button" class="qa-tab active" data-qa-tab="events">🎭 事件 <em id="qa-count-events">30</em></button>
+        <button type="button" class="qa-tab" data-qa-tab="props">🪑 场景道具 <em>24 + 固定/事件</em></button>
+        <button type="button" class="qa-tab" data-qa-tab="cast">👪 角色宠物 <em>13 / 5</em></button>
+      </div>
+      <div class="qa-body">
+        <div id="qa-pane-events" class="qa-pane"></div>
+        <div id="qa-pane-props" class="qa-pane hidden"></div>
+        <div id="qa-pane-cast" class="qa-pane hidden"></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="settle-modal" class="modal hidden" role="dialog" aria-label="天亮结算">
+    <div class="modal-card settle-card">
+      <div class="eyebrow">☀️ 天亮了，该去上班了</div>
+      <h2 id="settle-title">第 1 夜 · 天亮了</h2>
+      <div class="settle-hero">
+        <div id="settle-grade" class="settle-grade grade-A">A</div>
+        <div class="settle-total-box"><small>综合评分</small><b id="settle-total">0</b><span id="settle-wage">工资 ¥0</span></div>
+        <p id="settle-roast" class="settle-roast"></p>
+      </div>
+      <div id="settle-stats" class="settle-stats"></div>
+      <div class="settle-actions">
+        <button type="button" id="btn-share" class="btn">🖼 分享图</button>
+        <button type="button" id="btn-settle-shop" class="btn btn-primary">🛒 去商店</button>
+        <button type="button" id="btn-redecorate" class="btn">🏠 回家 · 下一关</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="help-modal" class="modal hidden" role="dialog" aria-label="玩法说明">
+    <div class="modal-card help-card">
+      <div class="modal-head">
+        <div><div class="eyebrow">玩法说明</div><h2>怎么玩</h2></div>
+        <button type="button" id="btn-help-close" class="btn btn-ghost btn-small">✕ 关闭</button>
+      </div>
+      <div class="help-body">
+        <div class="help-steps">
+          <div class="help-step"><b>布置</b><span>点 🛋️ 打开家具抽屉，拖动摆放；↺ / ↻ 旋转，✓ 确认。</span></div>
+          <div class="help-step"><b>夜班</b><span>点地板或 WASD 走动，点「前往」处理事件；做满步数即解决。</span></div>
+          <div class="help-step"><b>睡觉</b><span>开夜前安排床位；太挤会掉心情，事件奖励打折。</span></div>
+          <div class="help-step"><b>商店</b><span>每局结算后可逛一次：今日 4 件每天轮换；房 / 车大件常驻、每档限购一次；买完回家布置，点「开始值班」进入下一关。</span></div>
+          <div class="help-step"><b>存档 / 模式</b><span>4 个存档自动保存；每日挑战每天 1 局，无尽每 5 夜有大事。</span></div>
+          <div class="help-step"><b>快捷键</b><span>Q / E 旋转，R 顺时针，Enter 确认，Esc 关闭。</span></div>
+        </div>
+        <div id="help-live" class="help-live hidden"></div>
+      </div>
+    </div>
+  </div>
+
+
+  <section id="slots-modal" class="modal hidden" role="dialog" aria-label="存档">
+    <div class="modal-card slots-card">
+      <div class="modal-head"><div><div class="eyebrow">自动保存</div><h2>💾 存档</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="slots-modal">✕ 关闭</button></div>
+      <div id="slots-list" class="slots-list"></div>
+      <div class="modal-foot"><span></span><button type="button" id="btn-slots-export" class="btn btn-small">⬇ 导出</button></div>
+    </div>
+  </section>
+
+  <section id="shop-modal" class="modal hidden" role="dialog" aria-label="家庭商店">
+    <div class="modal-card shop-card">
+      <div class="modal-head"><div><div class="eyebrow">每局结算 · 每日 4 件</div><h2>🛒 家庭商店 <span id="shop-money" class="shop-money">¥0</span></h2></div><button type="button" id="btn-shop-leave" class="btn btn-primary btn-small">🏠 回家 · 下一关</button></div>
+      <div id="shop-shelf" class="shop-shelf"></div>
+      <div id="shop-permanent" class="shop-permanent"></div>
+      <div class="family-sub">今日货架 · 每天轮换 4 件</div>
+      <div id="shop-tabs" class="shop-tabs"></div>
+      <div class="shop-layout">
+        <div id="shop-list" class="shop-list"></div>
+        <aside id="shop-carry" class="shop-carry"></aside>
+      </div>
+    </div>
+  </section>
+
+  <section id="achievements-modal" class="modal hidden" role="dialog" aria-label="成就">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><div><div class="eyebrow">20 项</div><h2>🏅 成就</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="achievements-modal">✕ 关闭</button></div>
+      <div id="achievements-list" class="achievements-list"></div>
+    </div>
+  </section>
+
+  <section id="collection-modal" class="modal hidden" role="dialog" aria-label="图鉴">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><div><div class="eyebrow">收集进度</div><h2>📖 图鉴</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="collection-modal">✕ 关闭</button></div>
+      <div id="collection-body" class="collection-body"></div>
+    </div>
+  </section>
+
+  <section id="settings-modal" class="modal hidden" role="dialog" aria-label="设置">
+    <div class="modal-card settings-card">
+      <div class="modal-head"><div><div class="eyebrow">设置</div><h2>⚙️ 设置</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="settings-modal">✕ 关闭</button></div>
+      <div id="settings-body" class="settings-body"></div>
+      <input type="file" id="settings-import-file" accept="application/json,.json" hidden>
+    </div>
+  </section>
+
+  <section id="share-modal" class="modal hidden" role="dialog" aria-label="分享图">
+    <div class="modal-card share-card">
+      <div class="modal-head"><div><div class="eyebrow">720×960</div><h2>🖼 今日工资单</h2></div><button type="button" class="btn btn-ghost btn-small" data-close-meta="share-modal">✕ 关闭</button></div>
+      <div class="share-body"><canvas id="share-canvas" width="720" height="960"></canvas></div>
+      <div class="modal-foot"><span></span><a id="btn-share-download" class="btn btn-primary btn-small" download="zhapi-family-share.png">⬇ 保存 PNG</a></div>
+    </div>
+  </section>
+
+  <div id="info-popover" class="info-popover hidden" role="tooltip"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <div id="loading-cover" class="loading-cover">
+    <div class="loader-face">🧸</div>
+    <div>布置样板间…</div>
+  </div>
+</body>
+</html>
