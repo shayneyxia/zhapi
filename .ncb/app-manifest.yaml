@@ -1,0 +1,20 @@
+apiVersion: ncb.netease.com/v1alpha1
+kind: Application
+metadata:
+  appId: app-6382-f56b-758d-4244
+  name: wk-a96f9f7f41
+  repo: https://gitlab.nie.netease.com/aigcpro/gamespace-pro/gs-wk_a96f9f7f41
+spec:
+  artifacts:
+    - name: site
+      type: static-web
+      build:
+        mode: static-pack
+        rootDir: p2b-3d
+  components:
+    - name: web
+      type: static-web@v1alpha1
+      properties:
+        artifact: ${artifacts.site.ref}
+        index: index.html
+        accessMode: internal
