@@ -9,7 +9,7 @@ import {
   roomInterior, PLACE_GRID, makeRng, getNightContext,
   CHARACTERS, CHARACTER_BY_CID, FAMILY_TEMPLATES, TEMPLATE_BY_ID, CUSTOM_TEMPLATE_ID, CUSTOM_MEMBERS, CUSTOM_MEMBER_GROUPS, normalizeRoster, matchFamilyTemplate, flexUseForRoster, HOUSE_TIERS,
   FAMILY_EXPANSIONS, FAMILY_CAPACITY_BY_TIER, FAMILY_CAR_CAP_BONUS, FAMILY_CAP_MAX, familyCapacity, familyExpandState, expansionEventCount,
-  setHouseTier, baseUse, FLEX_USES, FURNITURE_PRICES, STARTER_OWNED, FUNCTION_ITEMS, HOME_UPGRADES,
+  setHouseTier, baseUse, isHouseEvent, FLEX_USES, FURNITURE_PRICES, STARTER_OWNED, FUNCTION_ITEMS, HOME_UPGRADES,
   BIG_ITEMS, ACHIEVEMENTS, DEFAULT_SETTINGS, SHOP_ITEMS, EXTRA_FURNITURE,
   SHOP_DIFF_SIZE, DAILY_SHOP_SIZE, shopDifficultyFor, shopDiffInfo, shopPrereqMet as shopCorePrereqMet, rollShopBatch, rollDailyShop,
 } from './core.mjs';
@@ -1082,14 +1082,14 @@ function updateMoodPanel() {
   panel.classList.toggle('hidden', !show);
   if (!show) return;
   const ev = state.active;
-  const houseEv = !!(ev && !ev.def.actor);
+  const houseEv = !!(ev && isHouseEvent(ev.def));
   const sleepInfo = computeSleepInfo();
   let html = '';
   for (const id of state.roster) {
     const m = state.members[id] || { E: 50 };
     const fk = faceKeyForE(m.E);
     const st = MOOD_STATE_LABEL[fk] || '平静';
-    const alert = !!(ev && !houseEv && ev.def.member === id);
+    const alert = !!(ev && ev.def.member === id);
     const low = m.E < 39;
     const isHuman = HUMAN_SET.has(id);
     const tip = `${MEMBER_SHORT[id] || id}：${st}（E ${Math.round(m.E)}）${isHuman && sleepInfo.memberInfo[id] ? `<br>床位：${sleepInfo.memberInfo[id].label}` : ''}${alert ? '<br>当前事件与该成员有关' : ''}`;
@@ -2521,7 +2521,7 @@ function initWorldLabels() {
 }
 function renderRoomChipsStatic() {
   const ev = state.active;
-  const houseEv = !!(ev && !ev.def.actor);
+  const houseEv = !!(ev && isHouseEvent(ev.def));
   for (const room of ROOMS) {
     const el = roomChipEls[room.id]; if (!el) continue;
     const use = USES[state.roomUses[room.id]];
@@ -2682,7 +2682,7 @@ function setupEventProps(ev) {
   const prop = def.prop !== undefined ? def.prop : (def.use === 'kitchen' ? 'cold' : null);
   if (prop === 'fluff') {
     const sofa = furnitureMeshes.sofa;
-    if (sofa && sofa.userData.fluff) sofa.userData.fluff.visible = true;
+    if (sofa && sofa.userData.fluff && ev.focus.modelItem === 'sofa') sofa.userData.fluff.visible = true;
   } else if (prop === 'cold') {
     props.cold.position.set(ev.focus.x, 0, ev.focus.z + .1);
     props.cold.visible = true;
@@ -2946,7 +2946,8 @@ function renderActionPanel() {
   const use = USES[ev.roomUse];
   $('panel-eyebrow').textContent = `${use.icon} ${use.name} · Lv ${info.lv}`;
   $('panel-title').textContent = `${def.icon} ${def.title}`;
-  $('panel-member')['innerHTML'] = def.member ? (MEMBER_LABEL[def.member] || def.member) : '🏠 房屋事件';
+  const memberTxt = def.member ? (MEMBER_LABEL[def.member] || def.member) : '🏠 房屋事件';
+  $('panel-member')['innerHTML'] = isHouseEvent(def) && def.member ? `🏠 房屋事件 · ${memberTxt}` : memberTxt;
   $('panel-remain').textContent = remain > 0 ? `还需要 ${remain} 个动作解决` : '已解决';
   let pips = '';
   for (let i = 0; i < info.steps; i++) pips += `<span class="pip${i < ev.stepIdx ? ' done' : i === ev.stepIdx ? ' cur' : ''}">${i < ev.stepIdx ? '✓' : ''}</span>`;
@@ -3412,8 +3413,8 @@ function updateAtmosphere(dt, t) {
   hotLightA.intensity = hot * (11 + Math.sin(t * 3.1) * 3);
   hotLightB.intensity = hot * (7 + Math.sin(t * 2.3 + 1) * 2);
   renderer.toneMappingExposure = lerp(1.06, 1.0, nm) + hot * .05;
-  // 房屋事件（无成员 actor）：对应房间发出诡异绿光
-  const houseEv = state.phase === 'night' && state.active && !state.active.def.actor ? state.active : null;
+  // 房屋事件（无出场角色，且属于房屋/无成员事件）：对应房间发出诡异绿光
+  const houseEv = state.phase === 'night' && state.active && isHouseEvent(state.active.def) ? state.active : null;
   if (houseEv) {
     const room = ROOM_BY_ID[houseEv.roomId] || ROOM_BY_ID.living;
     const w = room.x1 - room.x0 - .1, d = room.z1 - room.z0 - .1;

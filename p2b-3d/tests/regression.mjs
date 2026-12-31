@@ -13,7 +13,7 @@ ok(c.ACHIEVEMENTS.length === 20, '成就 20');
 ok(c.ROOMS.length === 5 && c.ROOMS.length === 5, '初始 H1 5 室');
 
 // 事件数据合法性
-const validUses = ['living', 'kitchen', 'master', 'second'];
+const validUses = ['living', 'kitchen', 'master', 'second', 'balcony'];
 const validActors = ['parent', 'partner', 'child', 'teen', 'baby', 'elder', 'elderY', 'dog', 'cat', 'gpig', 'parrot'];
 const validRoles = ['listen', 'solve', 'chores', 'prep'];
 let badEv = 0;
@@ -28,6 +28,51 @@ for (const e of Object.values(c.EVENTS)) {
 }
 ok(badEv === 0, '100 事件字段/锚点/成员/plan 合法');
 ok(new Set(Object.values(c.EVENTS).map(e => e.title)).size === 100, '100 事件标题唯一');
+
+// 事件 → 房间 / 提示光 / 锚点相关性回归
+{
+  const useCounts = Object.values(c.EVENTS).reduce((m, e) => { m[e.use] = (m[e.use] || 0) + 1; return m; }, {});
+  ok(['living', 'kitchen', 'master', 'second', 'balcony'].every(u => useCounts[u] > 0), '五类房间/阳台都有事件池：' + JSON.stringify(useCounts));
+  const balconyIds = ['ex_parent_laundry', 'ex_house_balcony', 'ex_house_drain', 'ex_house_mirror'];
+  ok(balconyIds.every(id => c.EVENTS[id].use === 'balcony' && c.EVENTS[id].roomLock === 'balcony' && c.EVENTS[id].anchorAlt && c.FURNITURE_BY_ID[c.EVENTS[id].anchor].fit.includes('balcony') && c.FURNITURE_BY_ID[c.EVENTS[id].anchorAlt].fit.includes('balcony')), '阳台 4 件事件 use/roomLock/锚点均在阳台');
+  ok(c.EVENTS.child_sick.use === 'second' && c.EVENTS.child_sick.anchor === 'childBed', '孩子半夜发烧：次卧 + 儿童床锚点');
+  ok(c.EVENTS.ex_chain_sick_spread.use === 'second' && c.EVENTS.ex_chain_sick_spread.anchor === 'childBed' && c.EVENTS.ex_chain_sick_spread.anchorAlt === 'bedDouble', '孩子发烧连锁：次卧 + 儿童床锚点（备用双人床）');
+  ok(c.EVENTS.ex_house_window.roomLock === 'master' && c.EVENTS.ex_house_mold.roomLock === 'second' && c.EVENTS.ex_house_fuse.roomLock === 'living' && c.EVENTS.wild_photo.roomLock === 'living', '房名/固定锚点事件已锁定对应房间');
+  ok(c.isHouseEvent(c.EVENTS.kitchen_food) && c.isHouseEvent(c.EVENTS.ex_house_balcony) && c.isHouseEvent(c.EVENTS.wild_speaker), '房屋事件走绿光：厨房/阳台/无成员离谱事件');
+  ok(!c.isHouseEvent(c.EVENTS.child_sick) && !c.isHouseEvent(c.EVENTS.ex_parent_meeting) && !c.isHouseEvent(c.EVENTS.ex_baby_monitor) && !c.isHouseEvent(c.EVENTS.ex_chain_dog_lamp), '成员无出场角色事件不再误判为房屋绿光');
+  const allRoster = ['parent', 'partner', 'child', 'elder', 'elderY', 'baby', 'teen', 'dog', 'cat', 'gpig', 'parrot'];
+  let seedBad = 0, lockBad = 0, dupRoom = 0, wildBad = 0, anchorBad = 0;
+  const baseRooms = new Set(['master', 'second', 'kitchen', 'living', 'balcony']);
+  for (let tier = 1; tier <= 4; tier++) {
+    c.setHouseTier(tier);
+    const uses = { ...c.DEFAULT_ROOM_USES };
+    if (tier >= 2) uses.flex = 'kids';
+    if (tier >= 3) uses.study = 'study';
+    if (tier >= 4) uses.guest = 'guest';
+    for (let seed = 1; seed <= 25; seed++) {
+      const q = c.buildNightQueue(uses, c.makeRng(seed), null, allRoster);
+      if (q.length !== 4 + tier) seedBad++;
+      if (q.filter(x => c.EVENTS[x.eventId].wild).length !== 1) wildBad++;
+      if (new Set(q.map(x => x.roomId)).size !== q.length) dupRoom++;
+      for (const x of q) {
+        const d = c.EVENTS[x.eventId];
+        if (d.roomLock && d.roomLock !== x.roomId) lockBad++;
+        if (baseRooms.has(x.roomId)) {
+          if (d.anchor === 'photo') { if (x.roomId !== 'living') anchorBad++; continue; }
+          const room = c.ROOM_BY_ID[x.roomId];
+          const inRoom = (aid) => { const p = c.DEFAULT_LAYOUT[aid]; return p && p.placed && p.x >= room.x0 && p.x <= room.x1 && p.z >= room.z0 && p.z <= room.z1; };
+          if (![d.anchor, d.anchorAlt].some(inRoom)) anchorBad++;
+        }
+      }
+    }
+  }
+  c.setHouseTier(1);
+  ok(seedBad === 0, 'H1–H4 × 25 种子：每夜事件数 5/6/7/8 保持');
+  ok(wildBad === 0, '每夜保底且恰好 1 件离谱事件（替换目标房间常规事件）');
+  ok(dupRoom === 0, '每夜每个房间恰好 1 件事件（含阳台）');
+  ok(lockBad === 0, '所有房名/固定锚点事件只出现在锁定房间');
+  ok(anchorBad === 0, '基础房间事件锚点/备用锚点均落在提示光的同一房间');
+}
 
 // 布局与路径回归（H1–H4）
 for (let tier = 1; tier <= 4; tier++) {
@@ -195,6 +240,8 @@ ok(bigShopItems.length === 4 && ['house_2', 'house_3', 'house_4', 'car'].every(i
 
 ok(app.includes('function startDailyChallenge') && app.includes('function startEndlessRun'), '每日挑战与无尽接口存在');
 ok(app.includes('function renderShareCanvas'), '分享图 Canvas');
+ok(app.includes('isHouseEvent') && !app.includes('!ev.def.actor') && !app.includes('!state.active.def.actor') && !app.includes('!active.def.actor'), '事件提示光类型统一由 isHouseEvent 判定（成员无角色出场不误走绿光）');
+ok(app.includes('ev.focus.modelItem === \'sofa\''), '沙发破口道具仅在焦点确实为沙发时展示');
 const models = fs.readFileSync(new URL('../models.mjs', import.meta.url), 'utf8');
 let builders = 0; for (const f of c.FURNITURE) if (models.includes(f.id + ': build') || models.includes('function build' + f.id[0].toUpperCase())) builders++;
 ok(builders >= 20, '扩展家具 builder 已接线（抽样 ' + builders + '）');

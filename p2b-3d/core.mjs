@@ -711,6 +711,25 @@ export const EVENT_BY_USE = {
 };
 export const EVENT_POOL_SIZE = Object.keys(EVENTS).length;
 
+// 表现与事件语义对齐：房屋事件（无出场角色、且为房屋/无成员事件）走房间绿光；成员无角色出场仍按成员事件提示
+export function isHouseEvent(def) {
+  if (!def) return false;
+  if (def.actor) return false;
+  return !!def.house || !def.member;
+}
+// 文案/固定锚点明确指向某个房间的事件只在该房间出现，避免 H2+ 弹性房/书房/客房串房
+const ROOM_LOCK_BY_ID = {
+  second_house_dust: 'second', ex_house_mold: 'second',
+  ex_house_window: 'master', ex_cat_door: 'master', ex_wild_mirror: 'master',
+  ex_house_fuse: 'living', ex_house_floor: 'living', ex_chain_water_floor: 'living',
+  wild_granny: 'living', pet_cat_zoomies: 'living', ex_parrot_flap: 'living',
+  ex_wild_family: 'living', ex_wild_robotvac: 'living', ex_wild_guest: 'living',
+  ex_dog_bark: 'living', ex_dog_stare: 'living', ex_dog_garden: 'living',
+  ex_parent_laundry: 'balcony', ex_house_balcony: 'balcony', ex_house_drain: 'balcony', ex_house_mirror: 'balcony',
+};
+for (const [id, room] of Object.entries(ROOM_LOCK_BY_ID)) if (EVENTS[id]) EVENTS[id].roomLock = room;
+for (const def of Object.values(EVENTS)) if (!def.roomLock && def.anchor === 'photo') def.roomLock = 'living';
+
 /* ---------------- 时令 & 事件词缀（正式版 GDD 11 表 · 3D 切片适配版） ---------------- */
 // 24 夜为一轮；同一夜可叠加多个时令（如暑假+台风季、双十一+流感季），无匹配时令即为平常夜
 export const SEASONS = [
@@ -1308,10 +1327,24 @@ export function buildNightQueue(roomUses, rng = Math.random, nightMods = null, r
   const fallbackPool = Object.values(EVENTS).filter((d) => !d.wild && allowed(d)).map((d) => d.id);
   const weights = nightMods?.weights || [];
   const used = new Set();
-  const pickWeighted = (pool, useWeights = weights) => {
+  const roomIds = ROOMS.map((r) => r.id);
+  const roomLockOf = (def) => def?.roomLock || (def?.anchor === 'photo' ? 'living' : null);
+  const roomMatches = (def, rid) => { const lock = roomLockOf(def); return !lock || lock === rid; };
+  const roomOfUse = (use, def = null) => {
+    const base = baseUse(use);
+    const lock = def ? roomLockOf(def) : null;
+    const cands = roomIds.filter((rid) => baseUse(roomUses[rid]) === base && (!lock || rid === lock));
+    if (!cands.length) return null;
+    return cands.find((rid) => rid === base) || cands[0];
+  };
+  const pickWeighted = (pool, useWeights = weights, rid = null, strictRoom = false) => {
     if (!pool || !pool.length) return null;
-    const avail = pool.filter((id) => !used.has(id));
-    const arr = avail.length ? avail : pool;
+    let arr = pool.filter((id) => !used.has(id));
+    if (!arr.length) arr = pool.slice();
+    if (rid && strictRoom) {
+      const strict = arr.filter((id) => roomMatches(EVENTS[id], rid));
+      if (strict.length) arr = strict;
+    }
     const ws = arr.map((id) => Math.max(0.01, weightForEvent(EVENTS[id], useWeights)));
     const total = ws.reduce((a, b) => a + b, 0);
     let r = rng() * total;
@@ -1321,30 +1354,37 @@ export function buildNightQueue(roomUses, rng = Math.random, nightMods = null, r
     used.add(id);
     return id;
   };
-  const roomIds = [...EDITABLE_ROOM_IDS];
-  for (const r of ROOMS) if (!roomIds.includes(r.id) && r.id !== 'balcony') roomIds.push(r.id);
-  const roomOfUse = (use) => roomIds.find((rid) => baseUse(roomUses[rid]) === use) || null;
-  const queue = [];
-  let i = 0;
-  for (const rid of roomIds) {
-    const use = baseUse(roomUses[rid]);
-    let evId = pickWeighted(normalByUse[use], weights);
-    if (!evId) evId = pickWeighted(fallbackPool, weights);
-    if (evId) queue.push({ eventId: evId, roomId: rid });
-    if (i === 0) {
-      // 每夜保底 1 件离谱事件：只在当晚仍有对应房间用途的离谱事件中随机
-      const wildUses = Object.keys(wildByUse).filter((u) => roomOfUse(u));
-      let wildId = 'wild_photo', wildRoom = roomOfUse('living') || rid;
-      if (wildUses.length) {
-        const allWild = wildUses.flatMap((u) => wildByUse[u]);
-        const availWild = allWild.filter((id) => !used.has(id));
-        const pool = availWild.length ? availWild : allWild;
-        wildId = pickWeighted(pool, []);
-        wildRoom = roomOfUse(EVENTS[wildId].use) || rid;
-      }
-      queue.push({ eventId: wildId, roomId: wildRoom });
+  // 每夜每个房间各 1 件事件（含阳台）；离谱事件保底并替换目标房间的常规事件，总事件数保持 4 + 户型档位
+  const wildPool = [];
+  for (const [u, ids] of Object.entries(wildByUse)) {
+    for (const id of ids) {
+      const def = EVENTS[id];
+      if (roomOfUse(u, def)) wildPool.push(id);
     }
-    i += 1;
+  }
+  let wildId = null, wildRoom = null;
+  if (wildPool.length) {
+    const avail = wildPool.filter((id) => !used.has(id));
+    const pick = pickWeighted(avail.length ? avail : wildPool, []);
+    if (pick) { wildId = pick; wildRoom = roomOfUse(EVENTS[pick].use, EVENTS[pick]) || roomIds[0]; used.add(wildId); }
+  }
+  if (!wildId && EVENTS.wild_photo) {
+    const fallbackRoom = roomOfUse('living', EVENTS.wild_photo);
+    if (fallbackRoom) { wildId = 'wild_photo'; wildRoom = fallbackRoom; }
+  }
+  const queue = [];
+  for (const rid of roomIds) {
+    if (rid === wildRoom && wildId) { queue.push({ eventId: wildId, roomId: rid }); continue; }
+    const use = baseUse(roomUses[rid]);
+    let evId = pickWeighted(normalByUse[use], weights, rid, true);
+    if (!evId) evId = pickWeighted(fallbackPool, weights, rid, true);
+    if (!evId) evId = pickWeighted(fallbackPool, weights, rid, false);
+    if (evId) queue.push({ eventId: evId, roomId: rid });
+  }
+  if (wildId && !queue.some((x) => x.eventId === wildId)) {
+    const idx = queue.findIndex((x) => x.roomId === wildRoom);
+    if (idx >= 0) queue[idx] = { eventId: wildId, roomId: wildRoom };
+    else queue.push({ eventId: wildId, roomId: wildRoom });
   }
   // 孩子早睡日等：减少常规事件（保留保底离谱事件）
   for (let k = 0; k < (nightMods?.removeNormal || 0); k++) {
@@ -1358,7 +1398,7 @@ export function buildNightQueue(roomUses, rng = Math.random, nightMods = null, r
     const f = spec.filter || {};
     const cands = Object.values(EVENTS).filter((def) => {
       if (def.wild || used.has(def.id) || !allowed(def)) return false;
-      if (!roomOfUse(def.use)) return false;
+      if (!roomOfUse(def.use, def)) return false;
       if (f.use && def.use !== f.use) return false;
       if (f.members && !f.members.includes(def.member)) return false;
       if (f.tags && !f.tags.some((t) => def.tags.includes(t))) return false;
@@ -1371,7 +1411,7 @@ export function buildNightQueue(roomUses, rng = Math.random, nightMods = null, r
     let r = rng() * total, pick = cands[cands.length - 1];
     for (let j = 0; j < cands.length; j++) { r -= ws[j]; if (r <= 0) { pick = cands[j]; break; } }
     used.add(pick.id);
-    queue.push({ eventId: pick.id, roomId: roomOfUse(pick.use) || EDITABLE_ROOM_IDS[0], extra: true, source: spec.source || '' });
+    queue.push({ eventId: pick.id, roomId: roomOfUse(pick.use, pick) || EDITABLE_ROOM_IDS[0], extra: true, source: spec.source || '' });
   }
   return queue;
 }
