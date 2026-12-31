@@ -25,3 +25,6 @@ UserSettings/
 *.wasm
 *.pck
 *.unityweb
+
+release/
+~$*
