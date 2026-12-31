@@ -56,6 +56,6 @@
 
 ## 正式版 3D 回归（p2b-3d）
 
-- 运行逻辑回归：`node p2b-3d/tests/regression.mjs`（覆盖 100 事件合法性、44 家具 / 58 商品 / 20 成就、H1–H4 布局合法且连通、全可走格单一连通分量、事件数 5/6/7/8、家庭模板过滤、道具/家装/代步车加成、动作隐藏匹配与 UI 入口断言）。
+- 运行逻辑回归：`node p2b-3d/tests/regression.mjs`（覆盖 100 事件合法性、44 家具 / 58 商品 / 20 成就、H1–H4 布局合法且连通、全可走格单一连通分量、事件数 5/6/7/8、家庭模板过滤、家庭扩张容量 / 门槛 / 费用、道具/家装/代步车加成、动作隐藏匹配与 UI 入口断言）。
 - 本地预览：`node "C:/Users/xiayu10/.brainmaker/skills/gamespace-studio/scripts/start-preview.mjs" "E:/TianGong/new-game/p2b-3d/index.html"`；`?qa=1&money=200000` 仅用于本地验收（显示 QA 结算按钮与测试余额），正常入口不带参数。
-- 最近验证：v11 恢复 Demo 完整 14 个处置/实用动作，并新增任何场合可用的左上角「🏠 主页」一键退出；`node p2b-3d/tests/regression.mjs` 全部通过，浏览器实测通过，可进入 `dev → main` 合并请求流程。
+- 最近验证：v15 新增家庭扩张（户型 / 代步车决定容量，10 名成员 / 宠物按门槛与费用迎接，立刻入住 3D 场景并接入夜班事件池与存档）；`node p2b-3d/tests/regression.mjs` 全部通过，浏览器实测 H1 迎接黑猫 / 柴犬、刷新续玩、商店购入 H2 + 代步车后解锁奶奶 / 荷兰猪 / 爷爷通过。

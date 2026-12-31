@@ -205,7 +205,7 @@ ok(html.includes('settle-hero') && html.includes('settle-grade') && html.include
 ok(html.includes('id="family-builder"') && app.includes('familyMemberToggleHTML') && app.includes('data-setup-member') && app.includes('data-family-member') && app.includes('function applyFamilyRoster') && app.includes('function toggleFamilyMember'), '自定义家庭勾选 UI 与逻辑已接入开局向导和家庭成员弹窗');
 ok(html.includes('id="shop-permanent"') && app.includes('function renderShopPermanent') && app.includes('rollDailyShop') && app.includes('isPermanentBig') && app.includes('常驻大件') && app.includes('每档限购一次'), '商店常驻大件区（房 / 车）独立于每日 4 件已接入');
 ok(app.includes("if (it.id === 'house_2') return state.houseTier >= 2") && app.includes("if (it.id === 'house_3') return state.houseTier >= 3") && app.includes("if (it.id === 'house_4') return state.houseTier >= 4") && app.includes("if (it.id === 'car') return state.car") && app.includes('本存档已购买过（每档限购一次）'), '每个存档每档房和车只能购买一次（已购不可重复购买）');
-ok(!app.includes('setupTemplatesFor') && (app.match(/FAMILY_TEMPLATES\.map/g) || []).length >= 2 && app.includes("setup-family-note"), '开局向导不再按有伴侣 / 单身过滤家庭模板');
+ok(!app.includes('setupTemplatesFor') && (app.match(/FAMILY_TEMPLATES\.map/g) || []).length >= 1 && app.includes("setup-family-note"), '开局向导不再按有伴侣 / 单身过滤家庭模板（全部预设可见）');
 ok(app.includes('function settleRoastLine') && !app.includes('权重：和谐 40%') && !app.includes('settle-layout'), '结算不再输出长段回顾');
 ok(!html.includes('存档槽') && !app.includes('存档槽'), '玩家界面统一使用「存档」');
 ok((html.match(/class="help-step"/g) || []).length === 6, '玩法说明精简为 6 条');
@@ -214,6 +214,28 @@ ok(html.includes('id="btn-quick-home"') && app.includes('function quickHome') &&
 const cssClean = fs.readFileSync(new URL('../clean-ui.css', import.meta.url), 'utf8');
 ok(cssClean.includes('.quick-home') && cssClean.includes('body[data-screen="home"] .quick-home{display:none'), '快捷主页按钮在所有页面/弹窗之上且首页隐藏');
 ok(app.includes('action-card') && app.includes('action.kind === \'utility\'') && app.includes('actionUsedCount') && app.includes('state.night = { queue: q, spawnIndex: 0, resolvedCount: 0, records: [], activeUid: null, clock: 0, spawnAt, finishAt: null, ctx, mode: state.mode, actionUses: {} }'), '14 动作面板渲染与每夜次数记录已接线');
+
+// 家庭扩张：容量由户型 / 代步车决定，成员带门槛与费用
+ok(c.FAMILY_CAPACITY_BY_TIER.join(',') === '5,7,8,10' && c.FAMILY_CAP_MAX === 11 && c.FAMILY_CAR_CAP_BONUS === 1, '家庭容量阶梯 H1 5 / H2 7 / H3 8 / H4 10，上限 11，代步车 +1');
+ok(c.familyCapacity({ houseTier: 1, car: false }) === 5 && c.familyCapacity({ houseTier: 2, car: false }) === 7 && c.familyCapacity({ houseTier: 3, car: true }) === 9 && c.familyCapacity({ houseTier: 4, car: false }) === 10 && c.familyCapacity({ houseTier: 4, car: true }) === 11 && c.familyCapacity({ houseTier: 9, car: true }) === 11, 'familyCapacity 按户型与代步车计算并封顶 11');
+ok(c.FAMILY_EXPANSIONS.length === 10 && c.FAMILY_EXPANSIONS.every(x => c.CUSTOM_MEMBER_IDS.includes(x.id) && x.id !== 'parent' && x.cost > 0 && x.tier >= 1 && x.tier <= 4), '家庭扩张池 10 名（除家长外的全部成员），带户型门槛与费用');
+ok(c.FAMILY_EXPANSIONS.filter(x => x.car).map(x => x.id).sort().join(',') === 'elderY,teen', '爷爷与青少年需要代步车接送');
+const baseR = [...c.TEMPLATE_BY_ID.default.members]; // parent + child + elder + dog = 4
+const sp = c.familyExpandState('partner', { roster: baseR, houseTier: 1, car: false, money: 500 });
+ok(sp.ok && sp.def && sp.def.id === 'partner' && sp.cap === 5, '默认家庭 H1（4/5）可迎接伴侣');
+ok(c.familyExpandState('partner', { roster: baseR, houseTier: 1, car: false, money: 499 }).code === 'MONEY', '存款不足时不能迎接');
+ok(c.familyExpandState('baby', { roster: baseR, houseTier: 1, car: false, money: 9999 }).code === 'TIER', 'H1 不能直接迎接 H3 成员');
+ok(c.familyExpandState('elderY', { roster: baseR, houseTier: 2, car: false, money: 9999 }).code === 'CAR' && c.familyExpandState('teen', { roster: baseR, houseTier: 3, car: false, money: 9999 }).code === 'CAR', '爷爷 / 青少年缺代步车被拦截');
+const full5 = [...baseR, 'partner'];
+ok(c.familyExpandState('cat', { roster: full5, houseTier: 1, car: false, money: 9999 }).code === 'CAP', '达到家庭容量后不能继续扩张');
+ok(c.familyExpandState('cat', { roster: full5, houseTier: 2, car: false, money: 9999 }).ok && c.familyExpandState('elderY', { roster: full5, houseTier: 2, car: true, money: 9999 }).ok, '换两居 / 购车后解锁更多成员');
+ok(c.familyExpandState('cat', { roster: full5, houseTier: 1, car: true, money: 9999 }).ok, '代步车 +1 容量可提前扩张一位');
+const allR = [...c.CUSTOM_MEMBER_IDS];
+ok(c.FAMILY_EXPANSIONS.every(x => c.familyExpandState(x.id, { roster: allR, houseTier: 4, car: true, money: 999999 }).code === 'OWNED'), '全员 11 位在家时全部候选显示已在家');
+ok(c.expansionEventCount('cat') > 0 && c.expansionEventCount('partner') > 0 && c.expansionEventCount('teen') > 0, '新成员有专属事件可解锁');
+ok(app.includes('function expandFamilyMember') && app.includes('function familyExpandCardHTML') && app.includes('data-expand-member') && app.includes('familyExpandState(id, { roster: state.roster, houseTier: state.houseTier, car: state.car, money: state.money })'), '家庭扩张函数、校验与点击入口已接线');
+ok(html.includes('id="family-capacity"') && html.includes('id="family-expand-list"') && html.includes('id="family-expand-note"') && html.includes('id="family-expand-count"') && html.includes('家庭扩张'), '家庭扩张 UI 容器与文案存在');
+ok(cssClean.includes('.fx-card') && cssClean.includes('.fc-bar') && cssClean.includes('.family-expand-list'), '家庭扩张样式已加入');
 
 console.log(fail ? ('FAILED ' + fail) : 'ALL FORMAL REGRESSION PASS');
 process.exit(fail ? 1 : 0);

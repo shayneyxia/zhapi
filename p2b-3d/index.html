@@ -94,7 +94,7 @@
         <button type="button" id="btn-collection-menu" class="menu-item">📖 图鉴</button>
         <button type="button" id="btn-settings-menu" class="menu-item">⚙️ 设置</button>
         <button type="button" id="btn-recommend" class="menu-item">✨ 推荐布局</button>
-        <button type="button" id="btn-family" class="menu-item">👪 家庭成员</button>
+        <button type="button" id="btn-family" class="menu-item">👪 家庭扩张</button>
         <button type="button" id="btn-qa" class="menu-item">🧪 验收台</button>
         <button type="button" id="btn-layouts" class="menu-item">🏘 户型</button>
         <button type="button" id="btn-replay-tutorial" class="menu-item">🎓 新手教程</button>
@@ -258,22 +258,23 @@
     </div>
   </section>
 
-  <section id="family-modal" class="modal hidden" role="dialog" aria-label="家庭成员与模板">
+  <section id="family-modal" class="modal hidden" role="dialog" aria-label="家庭扩张">
     <div class="modal-card family-card">
       <div class="modal-head">
-        <div><div class="eyebrow">预设 + 自定义自由组合</div><h2>👪 家庭成员</h2></div>
+        <div><div class="eyebrow">添丁 · 接老人 · 领养宠物</div><h2>👪 家庭扩张</h2></div>
         <button type="button" id="btn-family-close" class="btn btn-ghost btn-small">✕ 关闭</button>
       </div>
       <div class="family-body">
         <div id="family-current" class="family-current"></div>
-        <div class="family-sub">预设家庭</div>
-        <div id="family-templates" class="family-templates"></div>
-        <div class="family-sub">自定义家庭（自由勾选，任意组合）</div>
-        <div id="family-builder" class="family-builder"></div>
-        <div class="family-sub">当前成员</div>
+        <div id="family-capacity" class="family-capacity"></div>
+        <div class="family-sub">可迎接的新成员 <span id="family-expand-count"></span></div>
+        <div id="family-expand-list" class="family-expand-list"></div>
+        <div class="family-sub">当前家庭成员 <span id="family-roster-count"></span></div>
         <div id="family-roster" class="family-roster"></div>
-        <div class="family-sub">角色图鉴</div>
-        <div id="family-catalog" class="family-catalog"></div>
+        <div id="family-expand-note" class="family-expand-note"></div>
+        <div id="family-templates" class="hidden"></div>
+        <div id="family-builder" class="hidden"></div>
+        <div id="family-catalog" class="hidden"></div>
       </div>
     </div>
   </section>
@@ -335,7 +336,7 @@
         <div class="help-steps">
           <div class="help-step"><b>布置</b><span>点 🛋️ 打开家具抽屉，拖动摆放；↺ / ↻ 旋转，✓ 确认。</span></div>
           <div class="help-step"><b>夜班</b><span>点地板或 WASD 走动，点「前往」处理事件；做满步数即解决。</span></div>
-          <div class="help-step"><b>睡觉</b><span>开夜前安排床位；太挤会掉心情，事件奖励打折。</span></div>
+          <div class="help-step"><b>睡觉</b><span>开夜前安排床位；太挤会掉心情、奖励打折。点「⋯ → 家庭扩张」可随户型 / 车添人添宠。</span></div>
           <div class="help-step"><b>商店</b><span>每局结算后可逛一次：今日 4 件每天轮换；房 / 车大件常驻、每档限购一次；买完回家布置，点「开始值班」进入下一关。</span></div>
           <div class="help-step"><b>存档 / 模式</b><span>4 个存档自动保存；每日挑战每天 1 局，无尽每 5 夜有大事。</span></div>
           <div class="help-step"><b>快捷键</b><span>Q / E 旋转，R 顺时针，Enter 确认，Esc 关闭。</span></div>
