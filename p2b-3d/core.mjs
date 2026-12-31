@@ -875,19 +875,19 @@ export const TEMPLATE_BY_ID = Object.fromEntries(FAMILY_TEMPLATES.map((t) => [t.
 /* ---------------- 自定义家庭：成员池与任意组合（不按伴侣 / 单身做任何限制） ---------------- */
 export const CUSTOM_TEMPLATE_ID = 'custom';
 export const CUSTOM_MEMBER_GROUPS = [
-  { key: 'base', name: '家长', hint: '家长固定在场，伴侣可自由勾选' },
+  { key: 'base', name: '家长', hint: '家长固定在场，伴侣由「是否有伴侣」单独选择' },
   { key: 'elder', name: '老人', hint: '爷爷 / 奶奶可同时选，也可只选一位' },
-  { key: 'child', name: '孩子', hint: '儿童 / 青少年 / 婴儿可任意组合' },
+  { key: 'child', name: '孩子', hint: '先选婴儿才会解锁儿童；青少年可单独选' },
   { key: 'pet', name: '宠物', hint: '狗 / 猫 / 荷兰猪 / 鹦鹉；金鱼摆放鱼缸后自动出现' },
 ];
 export const CUSTOM_MEMBERS = [
   { id: 'parent', name: '家长', icon: '🧑', group: 'base', fixed: true, note: '家庭主心骨（必选）' },
-  { id: 'partner', name: '伴侣', icon: '🧑‍🤝‍🧑', group: 'base', note: '可与任何老人 / 孩子 / 宠物自由同住' },
+  { id: 'partner', name: '伴侣', icon: '🧑‍🤝‍🧑', group: 'base', note: '占 1 个家庭成员位' },
   { id: 'elderY', name: '爷爷', icon: '👴', group: 'elder', note: '70 前 · 广场舞 / 搭把手事件' },
   { id: 'elder', name: '奶奶', icon: '👵', group: 'elder', note: '70 后 · 起夜 / 健康事件' },
-  { id: 'child', name: '儿童', icon: '🧒', group: 'child', note: '作业 / 校服 / 家长群事件' },
+  { id: 'baby', name: '婴儿', icon: '👶', group: 'child', note: '先选婴儿，才会解锁儿童 · 夜啼 / 发烧事件' },
+  { id: 'child', name: '儿童', icon: '🧒', group: 'child', note: '需先有婴儿 · 作业 / 校服 / 家长群事件' },
   { id: 'teen', name: '青少年', icon: '🧑‍🎓', group: 'child', note: '刷手机 / 冷战事件' },
-  { id: 'baby', name: '婴儿', icon: '👶', group: 'child', note: '夜啼 / 发烧事件' },
   { id: 'dog', name: '柴犬', icon: '🐕', group: 'pet', note: '拆家 / 啃沙发事件' },
   { id: 'cat', name: '黑猫', icon: '🐈‍⬛', group: 'pet', note: '跑酷 / 小确幸事件' },
   { id: 'gpig', name: '荷兰猪', icon: '🐹', group: 'pet', note: '三只同步行动' },
@@ -895,26 +895,54 @@ export const CUSTOM_MEMBERS = [
 ];
 export const CUSTOM_MEMBER_IDS = CUSTOM_MEMBERS.map((m) => m.id);
 
-/* ---------------- 家庭扩张：户型 / 代步车决定容量，迎接缺失的成员与宠物 ---------------- */
+/* ---------------- 家庭成员位：户型 / 代步车决定容量，为家人购置家当 ---------------- */
 export const FAMILY_CAPACITY_BY_TIER = [5, 7, 8, 10];
 export const FAMILY_CAR_CAP_BONUS = 1;
 export const FAMILY_CAP_MAX = 11;
+// 先有婴儿，才会有儿童（开局勾选与后续添置都生效）
+export const FAMILY_MEMBER_REQUIRES = { child: 'baby' };
 export function familyCapacity({ houseTier = 1, car = false } = {}) {
   const idx = Math.max(0, Math.min(FAMILY_CAPACITY_BY_TIER.length - 1, (Number(houseTier) || 1) - 1));
   return Math.min(FAMILY_CAP_MAX, FAMILY_CAPACITY_BY_TIER[idx] + (car ? FAMILY_CAR_CAP_BONUS : 0));
 }
+export function familyMemberPrereqMissing(id, roster = []) {
+  const req = FAMILY_MEMBER_REQUIRES[id];
+  if (!req) return null;
+  return normalizeRoster(roster).includes(req) ? null : req;
+}
+export function setupFamilyToggle(roster = [], id, { capacity = familyCapacity({ houseTier: 1, car: false }) } = {}) {
+  const list = normalizeRoster(roster);
+  if (id === 'parent') return { ok: false, code: 'FIXED', roster: list, reason: '家长是必选成员' };
+  if (!CUSTOM_MEMBER_IDS.includes(id)) return { ok: false, code: 'UNKNOWN', roster: list, reason: '未知成员' };
+  const me = CUSTOM_MEMBERS.find((m) => m.id === id);
+  if (list.includes(id)) {
+    const dep = Object.entries(FAMILY_MEMBER_REQUIRES).find(([mid, req]) => req === id && list.includes(mid));
+    if (dep) {
+      const depName = CUSTOM_MEMBERS.find((m) => m.id === dep[0])?.name || dep[0];
+      return { ok: false, code: 'DEPENDENT', roster: list, reason: `要先移除${depName}，才能移除${me?.name || id}` };
+    }
+    return { ok: true, code: 'REMOVE', roster: list.filter((x) => x !== id) };
+  }
+  const missingReq = familyMemberPrereqMissing(id, list);
+  if (missingReq) {
+    const reqName = CUSTOM_MEMBERS.find((m) => m.id === missingReq)?.name || missingReq;
+    return { ok: false, code: 'PREREQ', roster: list, requires: missingReq, reason: `要先选择${reqName}，才会有${me?.name || id}` };
+  }
+  if (list.length >= capacity) return { ok: false, code: 'CAP', roster: list, reason: `家庭成员位已满（${list.length}/${capacity}），换更大的户型可增加位置` };
+  return { ok: true, code: 'ADD', roster: normalizeRoster([...list, id]) };
+}
 
 export const FAMILY_EXPANSIONS = [
-  { id: 'partner', name: '伴侣', icon: '🧑‍🤝‍🧑', group: '家长', tier: 1, car: false, cost: 500, desc: '把伴侣接来同住，夜里多一个能顶班的人。' },
-  { id: 'cat', name: '黑猫', icon: '🐈‍⬛', group: '宠物', tier: 1, car: false, cost: 260, desc: '领养一只黑猫：半夜跑酷，也会蹭过来治愈你。' },
-  { id: 'dog', name: '柴犬', icon: '🐕', group: '宠物', tier: 1, car: false, cost: 320, desc: '领养一只柴犬：憨笑拆家，能把日子闹得热热闹闹。' },
-  { id: 'elder', name: '奶奶', icon: '👵', group: '老人', tier: 2, car: false, cost: 600, desc: '把奶奶接来同住：起夜多、爱操心，也最疼孩子。' },
-  { id: 'child', name: '儿童', icon: '🧒', group: '孩子', tier: 2, car: false, cost: 800, desc: '接孩子来身边上学：作业、校服与家长群接踵而至。' },
-  { id: 'gpig', name: '荷兰猪', icon: '🐹', group: '宠物', tier: 2, car: false, cost: 360, desc: '领养三只荷兰猪：群居同步，一次处置覆盖整组。' },
-  { id: 'elderY', name: '爷爷', icon: '👴', group: '老人', tier: 2, car: true, cost: 650, desc: '周末开车把爷爷接来：广场舞、搭把手，偶尔也添乱。' },
-  { id: 'baby', name: '婴儿', icon: '👶', group: '孩子', tier: 3, car: false, cost: 1200, desc: '迎接新生儿：夜啼与发烧高频，但也是全家的粘合剂。' },
-  { id: 'parrot', name: '鹦鹉', icon: '🦜', group: '宠物', tier: 3, car: false, cost: 520, desc: '养一只鹦鹉：学舌、复读，清晨准点报时。' },
-  { id: 'teen', name: '青少年', icon: '🧑‍🎓', group: '孩子', tier: 3, car: true, cost: 1400, desc: '接大宝回家住：走读接送需要车，刷手机与冷战常伴。' },
+  { id: 'partner', name: '伴侣', icon: '🧑‍🤝‍🧑', group: '家长', tier: 1, car: false, cost: 500, desc: '为伴侣购置家当：多一个人同住，夜里多一个能顶班的人。' },
+  { id: 'cat', name: '黑猫', icon: '🐈‍⬛', group: '宠物', tier: 1, car: false, cost: 260, desc: '为黑猫购置家当：猫爬架和小窝，半夜跑酷，也会蹭过来治愈你。' },
+  { id: 'dog', name: '柴犬', icon: '🐕', group: '宠物', tier: 1, car: false, cost: 320, desc: '为柴犬购置家当：狗窝和玩具，憨笑拆家，把日子闹得热热闹闹。' },
+  { id: 'elder', name: '奶奶', icon: '👵', group: '老人', tier: 2, car: false, cost: 600, desc: '为奶奶购置家当：软底鞋和老花镜，起夜多、爱操心，也最疼孩子。' },
+  { id: 'gpig', name: '荷兰猪', icon: '🐹', group: '宠物', tier: 2, car: false, cost: 360, desc: '为荷兰猪购置家当：笼子和干草，三只群居同步，一次处置覆盖整组。' },
+  { id: 'baby', name: '婴儿', icon: '👶', group: '孩子', tier: 2, car: false, cost: 800, desc: '为婴儿购置家当：婴儿床和奶瓶，夜啼与发烧高频，但也是全家的粘合剂。' },
+  { id: 'elderY', name: '爷爷', icon: '👴', group: '老人', tier: 2, car: true, cost: 650, desc: '为爷爷购置家当：收音机和布鞋，广场舞、搭把手，偶尔也添乱。' },
+  { id: 'child', name: '儿童', icon: '🧒', group: '孩子', tier: 3, car: false, cost: 1200, requires: 'baby', desc: '为儿童购置家当：书包和校服，作业、家长群接踵而至；要先有婴儿，才会有儿童。' },
+  { id: 'parrot', name: '鹦鹉', icon: '🦜', group: '宠物', tier: 3, car: false, cost: 520, desc: '为鹦鹉购置家当：鸟笼和栖木，学舌、复读，清晨准点报时。' },
+  { id: 'teen', name: '青少年', icon: '🧑‍🎓', group: '孩子', tier: 3, car: true, cost: 1400, desc: '为青少年购置家当：书桌和耳机，走读接送需要车，刷手机与冷战常伴。' },
 ];
 export const FAMILY_EXPANSION_BY_ID = Object.fromEntries(FAMILY_EXPANSIONS.map((x) => [x.id, x]));
 
@@ -930,10 +958,16 @@ export function familyExpandState(id, { roster = [], houseTier = 1, car = false,
     const need = HOUSE_TIERS[def.tier - 1];
     return { ok: false, code: 'TIER', def, cap, tier, reason: `需要 ${need.id} ${need.name} 户型`, label: `需 ${need.id}` };
   }
+  const missingReq = familyMemberPrereqMissing(id, list);
+  if (missingReq) {
+    const reqDef = FAMILY_EXPANSION_BY_ID[missingReq] || CUSTOM_MEMBERS.find((m) => m.id === missingReq);
+    const reqName = reqDef?.name || missingReq;
+    return { ok: false, code: 'PREREQ', def, cap, tier, requires: missingReq, reason: `要先为${reqName}购置家当，才会有${def.name}`, label: `需先有${reqName}` };
+  }
   if (def.car && !car) return { ok: false, code: 'CAR', def, cap, tier, reason: `需要代步车接送（${def.name}）`, label: '需代步车' };
-  if (list.length >= cap) return { ok: false, code: 'CAP', def, cap, tier, reason: `家庭容量已满（${list.length}/${cap}），换房或购车可扩容`, label: `容量 ${list.length}/${cap}` };
+  if (list.length >= cap) return { ok: false, code: 'CAP', def, cap, tier, reason: `家庭成员位已满（${list.length}/${cap}），换房或购车可增加位置`, label: `容量 ${list.length}/${cap}` };
   if (cash < def.cost) return { ok: false, code: 'MONEY', def, cap, tier, reason: `存款不足，还差 ¥${def.cost - cash}`, label: `差 ¥${def.cost - cash}` };
-  return { ok: true, code: 'OK', def, cap, tier, reason: `可迎接 ${def.name}`, label: `迎接 ¥${def.cost}` };
+  return { ok: true, code: 'OK', def, cap, tier, reason: `可为${def.name}购置家当`, label: `为${def.name}购置家当 ¥${def.cost}` };
 }
 export function expansionEventCount(id) {
   return Object.values(EVENTS).filter((e) => e.member === id || e.actor === id).length;
@@ -973,29 +1007,29 @@ export const HOUSE_TIERS = [
   {
     id: 'H1', name: '一居', tag: '初始户型', icon: '🏠', playable: true, roomsN: 5, gridText: '2 × 3 缺 1 · 约 48㎡',
     price: '初始拥有', budget: 160, income: '×1.00', carry: 2,
-    feature: '5 格：主卧 / 次卧 / 厨房 / 客厅 / 阳台·卫浴；家庭容量 5（含宠物）。',
-    notes: ['4 间房可免费改用途（主卧/次卧/厨房/客厅）', '阳台固定为宠物与晾晒区', '家庭容量 5：可在家庭扩张中迎接 1 位新成员'],
+    feature: '5 格：主卧 / 次卧 / 厨房 / 客厅 / 阳台·卫浴；家庭成员位 5（含自己与伴侣）。',
+    notes: ['4 间房可免费改用途（主卧/次卧/厨房/客厅）', '阳台固定为宠物与晾晒区', '家庭成员位 5（含自己与伴侣）：开局可选 3–4 位家人'],
     rows: [['🛏 主卧', '🛏 次卧', '🍳 厨房'], ['🛋 客厅', '🚿 阳台', '']],
   },
   {
     id: 'H2', name: '两居', tag: '第 6 格解锁', icon: '🏡', playable: false, roomsN: 6, gridText: '2 × 3 全开 · 约 68㎡',
-    price: '¥15,000', budget: 180, income: '×1.10', carry: 3,
-    feature: '第 6 格按家庭模板自动命名：儿童房 / 老人房 / 宠物房 / 婴儿房，对应事件 Lv−1；家庭容量 7。',
-    notes: ['6 格全部开房，无空置格', '多一间弹性房，可承接第 6 类用途', '预算 160 → 180，结算收益 ×1.10，携带槽 2 → 3', '家庭容量 5 → 7'],
+    price: '¥2,400', budget: 180, income: '×1.10', carry: 3,
+    feature: '第 6 格弹性房：按家庭阵容自动匹配儿童房 / 老人房 / 宠物房 / 婴儿房，对应事件 Lv−1；家庭成员位 7。',
+    notes: ['6 格全部开房，无空置格', '多一间弹性房，可承接第 6 类用途', '预算 160 → 180，结算收益 ×1.10，携带槽 2 → 3', '家庭成员位 5 → 7，回家后可立刻为 2 位家人购置家当'],
     rows: [['🛏 主卧', '🛏 次卧', '🍳 厨房'], ['🛋 客厅', '🚿 阳台', '🧸 第 6 格 · 弹性房']],
   },
   {
     id: 'H3', name: '两居·大', tag: '第 7 格 · 书房', icon: '🏘️', playable: false, roomsN: 7, gridText: '2 × 4 缺 1 · 约 84㎡',
     price: '¥8,000（升级差价）', budget: 200, income: '×1.15', carry: 3,
-    feature: '第 7 格固定为「书房」：学习 / 情绪事件 Lv−1；房屋档位 ≥3 起事件 Lv+1、阶段 +1（封顶 4 步）；家庭容量 8。',
-    notes: ['书房承接学习 / 情绪 / 加班阅读类事件', '事件难度与阶段数同步上调，长线更耐玩', '预算 200，收益 ×1.15，家庭容量 7 → 8'],
+    feature: '第 7 格固定为「书房」：学习 / 情绪事件 Lv−1；房屋档位 ≥3 起事件 Lv+1、阶段 +1（封顶 4 步）；家庭成员位 8。',
+    notes: ['书房承接学习 / 情绪 / 加班阅读类事件', '事件难度与阶段数同步上调，长线更耐玩', '预算 200，收益 ×1.15，家庭成员位 7 → 8'],
     rows: [['🛏 主卧', '🛏 次卧', '🍳 厨房', '📚 第 7 格 · 书房'], ['🛋 客厅', '🚿 阳台', '🧸 第 6 格 · 弹性房', '']],
   },
   {
     id: 'H4', name: '三居', tag: '第 8 格 · 客房', icon: '🏚️', playable: false, roomsN: 8, gridText: '2 × 4 全开 · 约 102㎡',
     price: '¥40,000（累计）', budget: 220, income: '×1.20', carry: 4,
-    feature: '第 8 格「客房」：每夜预算再 +10；事件最多 4 步；家庭容量 10（配代步车达 11）；阳台外车位可停放代步车（3D 可见）。',
-    notes: ['8 格全开：主卧 / 次卧 / 厨房 / 书房 / 客厅 / 阳台 / 弹性房 / 客房', '预算 220（客房另 +10），收益 ×1.20，携带槽 4', '家庭容量 8 → 10；配代步车可住满 11 位成员', '三居是正式版 60–80 夜的长线目标'],
+    feature: '第 8 格「客房」：每夜预算再 +10；事件最多 4 步；家庭成员位 10（配代步车达 11）；阳台外车位可停放代步车（3D 可见）。',
+    notes: ['8 格全开：主卧 / 次卧 / 厨房 / 书房 / 客厅 / 阳台 / 弹性房 / 客房', '预算 220（客房另 +10），收益 ×1.20，携带槽 4', '家庭成员位 8 → 10；配代步车可住满 11 位成员', '三居是正式版 60–80 夜的长线目标'],
     rows: [['🛏 主卧', '🛏 次卧', '🍳 厨房', '📚 书房'], ['🛋 客厅', '🚿 阳台', '🧸 第 6 格 · 弹性房', '🛏 第 8 格 · 客房']],
   },
 ];

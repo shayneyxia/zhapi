@@ -8,7 +8,7 @@ import {
   faceKeyForE, overallFaceKey, scoreStats, BASE_BUDGET, GRID, NAV_PAD,
   roomInterior, PLACE_GRID, makeRng, getNightContext,
   CHARACTERS, CHARACTER_BY_CID, FAMILY_TEMPLATES, TEMPLATE_BY_ID, CUSTOM_TEMPLATE_ID, CUSTOM_MEMBERS, CUSTOM_MEMBER_GROUPS, normalizeRoster, matchFamilyTemplate, flexUseForRoster, HOUSE_TIERS,
-  FAMILY_EXPANSIONS, FAMILY_CAPACITY_BY_TIER, FAMILY_CAR_CAP_BONUS, FAMILY_CAP_MAX, familyCapacity, familyExpandState, expansionEventCount,
+  FAMILY_EXPANSIONS, FAMILY_CAPACITY_BY_TIER, FAMILY_CAR_CAP_BONUS, FAMILY_CAP_MAX, FAMILY_MEMBER_REQUIRES, familyCapacity, familyMemberPrereqMissing, setupFamilyToggle, familyExpandState, expansionEventCount,
   setHouseTier, baseUse, isHouseEvent, FLEX_USES, FURNITURE_PRICES, STARTER_OWNED, FUNCTION_ITEMS, HOME_UPGRADES,
   BIG_ITEMS, ACHIEVEMENTS, DEFAULT_SETTINGS, SHOP_ITEMS, EXTRA_FURNITURE,
   SHOP_DIFF_SIZE, DAILY_SHOP_SIZE, shopDifficultyFor, shopDiffInfo, shopPrereqMet as shopCorePrereqMet, rollShopBatch, rollDailyShop,
@@ -138,6 +138,7 @@ const state = {
   shopFilter: 'all',
   shopStock: { key: '', day: 0, diff: 0, size: DAILY_SHOP_SIZE, ids: [] },
   shopAvailable: false,
+  familyPromptPending: false,
   hotIdle: 0,
   uiOpen: null,
 };
@@ -1192,8 +1193,19 @@ function familyMemberToggleHTML(selected, attr = 'data-family-member') {
   }).join('');
 }
 function closeFamilyModal() { $('family-modal')?.classList.add('hidden'); }
+function hasMissingFamilyCandidates() {
+  return FAMILY_EXPANSIONS.some((def) => !state.roster.includes(def.id));
+}
+function flushFamilyPromptAfterHome() {
+  if (!state.familyPromptPending) return;
+  state.familyPromptPending = false;
+  if (state.phase !== 'layout' || state.mode !== 'normal' || state.assetPreview) return;
+  if (!hasMissingFamilyCandidates()) return;
+  openFamilyModal();
+  toast('🏡 新家已经准备好成员位：可为想添的家人购置家当', 3200);
+}
 function openFamilyModal() {
-  if (state.phase !== 'layout') { toast('夜班中不能扩张家庭，天亮后再试'); return; }
+  if (state.phase !== 'layout') { toast('夜班中不能添置家当，天亮后再试'); return; }
   if (state.assetPreview) { toast('验收台中请用角色页签切换出场'); return; }
   if (state.placing) cancelPlacement(true);
   closeMoreMenu(); hideTip(); closeSleepModal();
@@ -1211,14 +1223,16 @@ function familyExpandCardHTML(def, modeOk) {
   const cls = can ? 'ok' : st.code === 'MONEY' ? 'poor' : 'locked';
   const tierLabel = `H${def.tier} ${HOUSE_TIERS[def.tier - 1]?.name || ''}`.trim();
   const evN = expansionEventCount(def.id);
-  const label = st.ok && !modeOk ? '仅普通模式' : can ? `迎接 ¥${def.cost}` : st.label;
+  const label = st.ok && !modeOk ? '仅普通模式' : can ? `为${def.name}购置家当 ¥${def.cost}` : st.label;
   const stateTxt = can ? `¥${def.cost}` : (st.ok ? '仅普通模式' : st.reason);
+  const reqDef = def.requires ? (FAMILY_EXPANSIONS.find((x) => x.id === def.requires) || CUSTOM_MEMBERS.find((x) => x.id === def.requires)) : null;
+  const needReq = def.requires && !state.roster.includes(def.requires);
   return `<div class="fx-card ${cls}">
     <span class="fx-ico">${def.icon}</span>
     <div class="fx-main">
       <div class="fx-line"><b>${def.name}</b><span class="fx-group">${def.group}</span><span class="fx-events">解锁 ${evN} 个事件</span></div>
       <small>${def.desc}</small>
-      <div class="fx-req"><span class="fx-tag">${tierLabel}</span>${def.car ? '<span class="fx-tag car">🚗 需代步车</span>' : ''}<span class="fx-state${can ? ' ok' : ''}">${stateTxt}</span></div>
+      <div class="fx-req"><span class="fx-tag">${tierLabel}</span>${def.car ? '<span class="fx-tag car">🚗 需代步车</span>' : ''}${needReq ? `<span class="fx-tag req">🔒 需先有${reqDef?.name || def.requires}</span>` : ''}<span class="fx-state${can ? ' ok' : ''}">${stateTxt}</span></div>
     </div>
     <button type="button" class="btn btn-small ${can ? 'btn-primary' : 'btn-ghost'} fx-btn" data-expand-member="${def.id}" ${can ? '' : 'disabled'}>${label}</button>
   </div>`;
@@ -1235,13 +1249,13 @@ function renderFamilyModal() {
     const pct = Math.min(100, Math.round(count / Math.max(1, cap) * 100));
     const tierNo = Math.max(1, Math.min(4, Number(state.houseTier) || 1));
     const nextNo = Math.min(4, tierNo + 1);
-    const nextTip = tierNo < 4 ? `升级 H${nextNo} 容量 ${familyCapacity({ houseTier: nextNo, car: state.car })}` : (state.car ? 'H4 + 代步车已满配 11 位' : `配代步车容量 ${familyCapacity({ houseTier: 4, car: true })}`);
+    const nextTip = tierNo < 4 ? `升级 H${nextNo} 家庭成员位 ${familyCapacity({ houseTier: nextNo, car: state.car })}` : (state.car ? 'H4 + 代步车已满配 11 位' : `配代步车家庭成员位 ${familyCapacity({ houseTier: 4, car: true })}`);
     const nextLine = state.mode === 'normal'
-      ? (over ? `已超出 ${over} 位：${nextTip} 后可继续扩张` : count >= cap ? `容量已满 · ${nextTip}` : nextTip)
-      : '每日挑战 / 无尽夜班中不能扩张家庭，普通模式再来';
-    capEl['innerHTML'] = `<div class="fc-bar-head"><span>家庭容量 <b>${count} / ${cap}</b></span><span class="fc-bar-car">${state.car ? `🚗 代步车 +${FAMILY_CAR_CAP_BONUS}` : `🚗 购车再 +${FAMILY_CAR_CAP_BONUS}`}</span></div>
+      ? (over ? `已超出 ${over} 位：${nextTip} 后可继续添置` : count >= cap ? `成员位已满 · ${nextTip}` : nextTip)
+      : '每日挑战 / 无尽夜班中不能添置家当，普通模式再来';
+    capEl['innerHTML'] = `<div class="fc-bar-head"><span>家庭成员位 <b>${count} / ${cap}</b></span><span class="fc-bar-car">${state.car ? `🚗 代步车 +${FAMILY_CAR_CAP_BONUS}` : `🚗 购车再 +${FAMILY_CAR_CAP_BONUS}`}</span></div>
       <div class="fc-bar${over ? ' over' : ''}"><i style="width:${pct}%"></i></div>
-      <div class="fc-bar-foot">${nextLine} · 容量阶梯 H1 ${FAMILY_CAPACITY_BY_TIER[0]} / H2 ${FAMILY_CAPACITY_BY_TIER[1]} / H3 ${FAMILY_CAPACITY_BY_TIER[2]} / H4 ${FAMILY_CAPACITY_BY_TIER[3]} · 金鱼由鱼缸自动入驻</div>`;
+      <div class="fc-bar-foot">${nextLine} · 成员位阶梯 H1 ${FAMILY_CAPACITY_BY_TIER[0]} / H2 ${FAMILY_CAPACITY_BY_TIER[1]} / H3 ${FAMILY_CAPACITY_BY_TIER[2]} / H4 ${FAMILY_CAPACITY_BY_TIER[3]} · 金鱼由鱼缸自动入驻</div>`;
   }
   const list = $('family-expand-list');
   if (list) {
@@ -1252,8 +1266,8 @@ function renderFamilyModal() {
       return { def, rank, i };
     }).sort((a, b) => a.rank - b.rank || a.def.tier - b.def.tier || a.i - b.i);
     const avail = sorted.filter((x) => familyExpandState(x.def.id, { roster: state.roster, houseTier: state.houseTier, car: state.car, money: state.money }).ok && modeOk).length;
-    const cnt = $('family-expand-count'); if (cnt) cnt.textContent = missing.length ? `· 可迎接 ${avail} / ${missing.length}` : '';
-    list['innerHTML'] = sorted.length ? sorted.map((x) => familyExpandCardHTML(x.def, modeOk)).join('') : `<div class="fx-all">🎉 全部 ${FAMILY_CAP_MAX} 位成员已到齐，这个家已经满员。</div>`;
+    const cnt = $('family-expand-count'); if (cnt) cnt.textContent = missing.length ? `· 可添置 ${avail} / ${missing.length}` : '';
+    list['innerHTML'] = sorted.length ? sorted.map((x) => familyExpandCardHTML(x.def, modeOk)).join('') : `<div class="fx-all">🎉 家里的 ${FAMILY_CAP_MAX} 位成员已经到齐，这个家满员了。</div>`;
   }
   const rc = $('family-roster-count'); if (rc) rc.textContent = `· ${count} 位`;
   $('family-roster')['innerHTML'] = state.roster.map((id) => {
@@ -1264,7 +1278,7 @@ function renderFamilyModal() {
   }).join('');
   const note = $('family-expand-note');
   if (note) {
-    note.innerHTML = `<b>规则</b> 家庭容量由户型与代步车决定，达到容量上限后需换房 / 买车才能继续迎接；新成员会立刻出现在 3D 家中、进入睡觉安排与夜班事件池。金鱼的专属位在「鱼缸」家具，摆放后自动加入图鉴。<br>H1 容量 ${FAMILY_CAPACITY_BY_TIER[0]} · H2 ${FAMILY_CAPACITY_BY_TIER[1]} · H3 ${FAMILY_CAPACITY_BY_TIER[2]} · H4 ${FAMILY_CAPACITY_BY_TIER[3]} · 代步车 +${FAMILY_CAR_CAP_BONUS}（上限 ${FAMILY_CAP_MAX}）`;
+    note.innerHTML = `<b>规则</b> 家庭成员位由户型与代步车决定（成员位阶梯 H1 ${FAMILY_CAPACITY_BY_TIER[0]} · H2 ${FAMILY_CAPACITY_BY_TIER[1]} · H3 ${FAMILY_CAPACITY_BY_TIER[2]} · H4 ${FAMILY_CAPACITY_BY_TIER[3]} · 代步车 +${FAMILY_CAR_CAP_BONUS}，上限 ${FAMILY_CAP_MAX}）。换房 / 买车增加成员位后，回家可立刻为家人购置家当，之后任一布置阶段也能从「⋯ → 添置家当」继续添置；新成员会立刻入住 3D 家、进入睡觉安排与夜班事件池。婴儿先于儿童：要先为婴儿购置家当，才会有儿童。金鱼的专属位在「鱼缸」家具，摆放后自动加入图鉴。`;
   }
   ['family-templates', 'family-builder', 'family-catalog'].forEach((id) => $(id)?.classList.add('hidden'));
 }
@@ -1324,8 +1338,8 @@ function applyFamilyTemplate(id, opts = {}) {
   applyFamilyRoster(tpl.members, { ...opts, templateId: id });
 }
 function expandFamilyMember(id) {
-  if (state.phase !== 'layout') { toast('夜班中不能扩张家庭，天亮后再试'); return false; }
-  if (state.mode !== 'normal') { toast('每日挑战 / 无尽夜班中不能扩张家庭，普通模式再来'); sfx('absurd'); return false; }
+  if (state.phase !== 'layout') { toast('夜班中不能添置家当，天亮后再试'); return false; }
+  if (state.mode !== 'normal') { toast('每日挑战 / 无尽夜班中不能添置家当，普通模式再来'); sfx('absurd'); return false; }
   if (state.assetPreview) { toast('验收台中请用角色页签切换出场'); return false; }
   const st = familyExpandState(id, { roster: state.roster, houseTier: state.houseTier, car: state.car, money: state.money });
   if (!st.ok) { toast(`🔒 ${st.reason}`, 2600); sfx('absurd'); return false; }
@@ -1341,7 +1355,7 @@ function expandFamilyMember(id) {
   if (state.mode === 'normal') saveProgress(); else mergeMetaOnly();
   renderFamilyModal();
   const capAfter = familyCapacity({ houseTier: state.houseTier, car: state.car });
-  toast(`🎉 ${def.icon} ${def.name} 加入了这个家！（−¥${def.cost} · 家庭 ${state.roster.length}/${capAfter}）${state.roster.length >= capAfter ? ' · 容量已满，换房/买车可继续扩张' : ''}`, 3600);
+  toast(`🧺 已为${def.name}购置家当（−¥${def.cost}）· ${def.icon} ${def.name}搬进了这个家！家庭成员 ${state.roster.length}/${capAfter}${state.roster.length >= capAfter ? ' · 成员位已满，换房/买车可继续添置' : ''}`, 3600);
   sfx('faceUp');
   return true;
 }
@@ -1824,6 +1838,7 @@ function resetMetaForNewSlot() {
   state.endless = { active: false, night: 0, bp: 90, best: 0 };
   state.shopStock = { key: '', day: 0, diff: 0, size: DAILY_SHOP_SIZE, ids: [] };
   state.shopAvailable = false;
+  state.familyPromptPending = false;
   state.settings = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
   state.hotIdle = 0;
 }
@@ -1943,6 +1958,7 @@ function goHomeFromGame(force = false) {
     computeDerived(); state.S = state.effects.smax;
     placeActorsHome(true); computeHotAndAudio(); commitAll(); updateActorBadges(); renderRoomChipsStatic(); projectLabels(); updateEventCard();
   }
+  state.familyPromptPending = false;
   if (state.phase === 'layout') saveProgress();
   closeRoomModal(); closeSleepModal(); closeFamilyModal(); closeQAModal(); closeMoreMenu(); hideTip();
   closeHelp(); closeLayoutModal(); closeAllMetaModals();
@@ -1994,6 +2010,7 @@ function continueFromSave(slot = activeSlot) {
   state.stats = { ...freshStats(), ...(s.stats || {}) };
   state.queueSeed = Number(s.queueSeed) || freshQueueSeed();
   state.mode = 'normal';
+  state.familyPromptPending = false;
   state.showcaseAll = false; state.assetPreview = null; state.pendingPreviewEvent = null; state.previewSnapshot = null;
   state.tutorial = null; state.pendingTutorial = false; state.tutorialPrevNightNo = 0;
   state.settle = null; state.night = null; state.active = null; state.panelOpen = false; state.keys = {};
@@ -2035,24 +2052,28 @@ function resetSaveFromHome() {
   sfx('click');
 }
 /* ---- 开局向导：身份 → 家庭成员（预设 + 自由勾选）→ 伴侣称呼（有伴侣时）→ 确认 ---- */
-const SETUP_DEFAULT_ROSTER = ['parent', 'partner', 'child'];
+const SETUP_DEFAULT_ROSTER = ['parent', 'partner'];
+function setupCapacity() { return familyCapacity({ houseTier: 1, car: false }); }
 function setupDraft() {
-  if (!state.setup) state.setup = { step: 0, identity: 'lord', spouse: '伴侣', templateId: 'three', roster: [...SETUP_DEFAULT_ROSTER] };
+  if (!state.setup) state.setup = { step: 0, identity: 'lord', spouse: '伴侣', templateId: 'custom', roster: [...SETUP_DEFAULT_ROSTER] };
   const s = state.setup;
-  if (!Array.isArray(s.roster) || !s.roster.length) {
-    const base = TEMPLATE_BY_ID[s.templateId] || TEMPLATE_BY_ID.three;
-    s.roster = [...base.members];
-  }
+  if (!Array.isArray(s.roster) || !s.roster.length) s.roster = [...SETUP_DEFAULT_ROSTER];
   s.roster = normalizeRoster(s.roster);
-  if (!s.templateId) s.templateId = matchFamilyTemplate(s.roster);
+  const cap = setupCapacity();
+  if (s.roster.length > cap) {
+    const keep = s.roster.filter((id) => id === 'parent' || id === 'partner').slice(0, cap);
+    for (const id of s.roster) { if (keep.length >= cap) break; if (!keep.includes(id)) keep.push(id); }
+    s.roster = normalizeRoster(keep);
+  }
+  s.templateId = matchFamilyTemplate(s.roster);
   return s;
 }
 function setupStepsList() {
   const s = setupDraft();
-  return ['identity', 'family', ...(s.roster.includes('partner') ? ['spouseName'] : []), 'confirm'];
+  return ['identity', 'partner', ...(s.roster.includes('partner') ? ['spouseName'] : []), 'family', 'confirm'];
 }
 function openSetup() {
-  state.setup = { step: 0, identity: 'lord', spouse: '伴侣', templateId: 'three', roster: [...SETUP_DEFAULT_ROSTER] };
+  state.setup = { step: 0, identity: 'lord', spouse: '伴侣', templateId: 'custom', roster: [...SETUP_DEFAULT_ROSTER] };
   showScreen('setup');
   renderSetup();
   sfx('click');
@@ -2062,42 +2083,55 @@ function renderSetup() {
   const keys = setupStepsList();
   s.step = Math.max(0, Math.min(keys.length - 1, s.step));
   const step = keys[s.step];
-  const stepNames = { identity: '身份', family: '家庭成员', spouseName: '伴侣称呼', confirm: '确认' };
-  const nums = ['①', '②', '③', '④'];
+  const stepNames = { identity: '你的角色', partner: '是否有伴侣', family: '家庭成员', spouseName: '伴侣称呼', confirm: '确认' };
+  const nums = ['①', '②', '③', '④', '⑤'];
   const dots = keys.map((k, i) => `<span class="setup-step${i === s.step ? ' active' : (i < s.step ? ' done' : '')}">${nums[i]} ${stepNames[k]}</span>`).join('');
   $('setup-steps')['innerHTML'] = dots;
+  const cap = setupCapacity();
+  const hasPartner = s.roster.includes('partner');
+  const left = Math.max(0, cap - s.roster.length);
   let html = '';
   if (step === 'identity') {
     html = `<div class="setup-grid">
       ${[['lord', '🧑 一家主君', '旧西装 + 睡衣'], ['lady', '👩 当家主母', '围裙 + 盘发']].map(([v, n, d]) => `<button type="button" class="setup-opt${s.identity === v ? ' selected' : ''}" data-setup-pick="identity" data-val="${v}"><b>${n}<span class="so-tag">${s.identity === v ? '✓' : ''}</span></b><small>${d}</small></button>`).join('')}
     </div>`;
+  } else if (step === 'partner') {
+    html = `<div class="setup-grid">
+      <button type="button" class="setup-opt${hasPartner ? ' selected' : ''}" data-setup-pick="partner" data-val="yes"><b>💞 有伴侣<span class="so-tag">${hasPartner ? '✓' : ''}</span></b><small>伴侣会占 1 个家庭成员位，下一步选择称呼（老婆 / 老公 / 伴侣）。</small></button>
+      <button type="button" class="setup-opt${!hasPartner ? ' selected' : ''}" data-setup-pick="partner" data-val="no"><b>🧍 单身家长<span class="so-tag">${!hasPartner ? '✓' : ''}</span></b><small>跳过伴侣称呼，直接进入家庭成员选择；可以多选 1 位家人。</small></button>
+    </div>`;
   } else if (step === 'family') {
-    const hasPartner = s.roster.includes('partner');
+    const fixedChips = [
+      `<span class="sf-chip fixed"><span class="sf-ico">${s.identity === 'lady' ? '👩' : '🧑'}</span><b>自己 · ${s.identity === 'lady' ? '当家主母' : '一家主君'}</b></span>`,
+      hasPartner ? `<span class="sf-chip fixed"><span class="sf-ico">🧑‍🤝‍🧑</span><b>伴侣 · ${s.spouse}</b><small>占 1 位</small></span>` : '',
+    ].join('');
+    const groupsHtml = CUSTOM_MEMBER_GROUPS.filter((g) => g.key !== 'base').map((g) => {
+      const members = CUSTOM_MEMBERS.filter((m) => m.group === g.key);
+      const btns = members.map((m) => {
+        const on = s.roster.includes(m.id);
+        const locked = m.id === 'child' && !s.roster.includes('baby');
+        const full = !on && !locked && s.roster.length >= cap;
+        const checkTxt = on ? '✓' : locked ? '🔒 先选婴儿' : full ? '已满' : '';
+        const cls = `fb-btn${on ? ' on' : ''}${locked && !on ? ' locked' : ''}${full ? ' full' : ''}`;
+        return `<button type="button" class="${cls}" data-setup-member="${m.id}" title="${locked && !on ? '要先选择婴儿，才会有儿童' : m.note}"><span class="fb-ico">${m.icon}</span><span class="fb-name">${m.name}</span><span class="fb-check">${checkTxt}</span></button>`;
+      }).join('');
+      return `<div class="fb-group"><div class="fb-group-head"><b>${g.name}</b><small>${g.hint}</small></div><div class="fb-items">${btns}</div></div>`;
+    }).join('');
     html = `<div class="setup-family">
-      <div class="family-sub">预设家庭（全部可选；点一下填入，还能继续自由增删）</div>
-      <div class="setup-grid setup-presets">
-        ${FAMILY_TEMPLATES.map((t) => {
-          const mem = t.members.map(id => `<span>${MEMBER_SHORT[id] || id}</span>`).join('');
-          const active = s.templateId === t.id;
-          return `<button type="button" class="setup-opt${active ? ' selected' : ''}" data-setup-pick="template" data-val="${t.id}"><b>${t.icon} ${t.name}<span class="so-tag">${active ? '✓' : ''}</span></b><div class="so-mem">${mem}</div></button>`;
-        }).join('')}
-      </div>
-      <div class="family-sub">自定义家庭（当前 ${s.roster.length} 位成员${s.templateId === CUSTOM_TEMPLATE_ID ? ' · 🧩 自定义' : ''}）</div>
-      <div class="family-builder">${familyMemberToggleHTML(s.roster, 'data-setup-member')}</div>
-      <div class="setup-family-note">家长固定在场；开局可自由勾选任意组合——有伴侣也能养宠物。进入游戏后可在「⋯ → 家庭扩张」随户型 / 代步车迎接更多成员。${hasPartner ? '下一步选择伴侣称呼。' : ''}</div>
+      <div class="setup-slots">${fixedChips}<span class="sf-chip count"><b>家庭成员位 ${s.roster.length} / ${cap}</b><small>${left > 0 ? `还可选择 ${left} 位` : '已满，可在换房后继续添置'}</small></span></div>
+      <div class="family-builder">${groupsHtml}</div>
+      <div class="setup-family-note">家庭成员位共 ${cap} 个（含自己与伴侣）。勾选想一起生活的人；婴儿先解锁，选了婴儿才能选儿童。进入游戏后，在任一布置阶段都能从「⋯ → 添置家当」继续为家人购置家当。</div>
     </div>`;
   } else if (step === 'spouseName') {
     html = `<div class="setup-grid three">
       ${[['老婆', '👩 老婆'], ['老公', '👨 老公'], ['伴侣', '🧑‍🤝‍🧑 伴侣']].map(([v, n]) => `<button type="button" class="setup-opt${s.spouse === v ? ' selected' : ''}" data-setup-pick="spouse" data-val="${v}"><b>${n}<span class="so-tag">${s.spouse === v ? '✓' : ''}</span></b></button>`).join('')}
     </div>`;
   } else {
-    const t = s.templateId === CUSTOM_TEMPLATE_ID ? customTemplateFor(s.roster) : (TEMPLATE_BY_ID[s.templateId] || customTemplateFor(s.roster));
     const memNames = s.roster.map(id => `${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}`).join('、');
     html = `<div class="setup-confirm">
-        <div class="sc-row"><span>身份</span><span>${s.identity === 'lady' ? '👩 当家主母' : '🧑 一家主君'}</span></div>
-        <div class="sc-row"><span>家庭</span><span>${s.roster.includes('partner') ? '有伴侣 · ' + s.spouse : '单身家长'}</span></div>
-        <div class="sc-row"><span>模板</span><span>${t.icon} ${t.name}</span></div>
-        <div class="sc-row"><span>成员</span><span>${memNames}</span></div>
+        <div class="sc-row"><span>你的角色</span><span>${s.identity === 'lady' ? '👩 当家主母' : '🧑 一家主君'}</span></div>
+        <div class="sc-row"><span>伴侣</span><span>${hasPartner ? '有伴侣 · ' + s.spouse : '单身家长'}</span></div>
+        <div class="sc-row"><span>家庭成员</span><span>${s.roster.length} / ${cap} · ${memNames}</span></div>
         <div class="sc-row"><span>存档</span><span>💾 ${activeSlot} / 4</span></div>
       </div>
       <div class="setup-final-actions">
@@ -2108,22 +2142,31 @@ function renderSetup() {
   $('setup-body')['innerHTML'] = html;
   $('btn-setup-prev').disabled = s.step === 0;
   $('btn-setup-next').style.display = step === 'confirm' ? 'none' : '';
-  $('setup-hint').textContent = step === 'confirm' ? '确认后开始第 1 夜' : step === 'family' ? '可点预设，也可自由勾选成员' : `${s.step + 1} / ${keys.length}`;
+  $('setup-hint').textContent = step === 'confirm' ? '确认后开始第 1 夜' : step === 'family' ? `已选 ${s.roster.length}/${cap}${left > 0 ? ` · 还可选 ${left} 位` : ' · 已满'}` : step === 'partner' ? '有伴侣 / 单身家长' : step === 'spouseName' ? '选择伴侣称呼' : `${s.step + 1} / ${keys.length}`;
   $('btn-setup-next').disabled = step === 'family' && s.roster.length === 0;
 }
 function setupPick(kind, val) {
   const s = setupDraft();
   if (kind === 'identity') s.identity = val === 'lady' ? 'lady' : 'lord';
   else if (kind === 'spouse') s.spouse = val;
-  else if (kind === 'template') {
-    const tpl = TEMPLATE_BY_ID[val]; if (!tpl) return;
-    s.templateId = val;
-    s.roster = normalizeRoster(tpl.members);
+  else if (kind === 'partner') {
+    const has = val === 'yes';
+    const extras = s.roster.filter((id) => id !== 'parent' && id !== 'partner');
+    let next = normalizeRoster(['parent', ...(has ? ['partner'] : []), ...extras]);
+    const cap = setupCapacity();
+    if (next.length > cap) {
+      const drop = next[next.length - 1];
+      const dropName = MEMBER_LABEL[drop] || MEMBER_SHORT[drop] || drop;
+      next = next.slice(0, cap);
+      toast(`家庭成员位共 ${cap} 个，已移出「${dropName}」`, 2400);
+    }
+    s.roster = next;
+    s.templateId = matchFamilyTemplate(s.roster);
+    if (!has) s.spouse = s.spouse || '伴侣';
   } else if (kind === 'member') {
-    if (val === 'parent') { toast('家长是必选成员'); return; }
-    const set = new Set(s.roster);
-    if (set.has(val)) set.delete(val); else set.add(val);
-    s.roster = normalizeRoster([...set]);
+    const res = setupFamilyToggle(s.roster, val, { capacity: setupCapacity() });
+    if (!res.ok) { toast(`🔒 ${res.reason}`, 2400); sfx('absurd'); return; }
+    s.roster = res.roster;
     s.templateId = matchFamilyTemplate(s.roster);
   } else return;
   renderSetup();
@@ -2167,7 +2210,7 @@ function renderNightContextChips() {
       const capNow = familyCapNow();
       cf.textContent = `${tpl.icon} ${tpl.name}`;
       const names = state.roster.map((id) => `${MEMBER_LABEL[id] || MEMBER_SHORT[id] || id}`).join('、');
-      cf.dataset.tip = `<b>${tpl.icon} ${tpl.name}</b><br>成员（${state.roster.length}/${capNow}）：${names}<br>${tpl.feature}<br>「⋯ → 家庭扩张」可添人 / 领养宠物`;
+      cf.dataset.tip = `<b>${tpl.icon} ${tpl.name}</b><br>成员（${state.roster.length}/${capNow}）：${names}<br>${tpl.feature}<br>「⋯ → 添置家当」可为家人购置家当`;
       cf.title = `${tpl.name}：${names}（${state.roster.length}/${capNow}）`;
     }
   }
@@ -3788,6 +3831,7 @@ function leaveShopToHome() {
   shop.classList.add('hidden');
   state.shopAvailable = false;
   if (state.phase === 'settle') goRedecorate();
+  flushFamilyPromptAfterHome();
 }
 function shopItemOwned(it) {
   if (it.shopCategory === 'big') {
@@ -3891,6 +3935,7 @@ function buyShopItem(id) {
   const isPermanentBig = it.shopCategory === 'big';
   if (!isPermanentBig && !state.shopStock.ids.includes(id)) { toast('今日货架没有该商品，明天轮换后再来', 2400); sfx('absurd'); return; }
   if (!shopPrereqMet(it)) { toast('🔒 需按 H1 → H2 → H3 → H4 顺序升级户型'); sfx('absurd'); return; }
+  const capBefore = familyCapacity({ houseTier: state.houseTier, car: state.car });
   if (state.money < it.price) { toast(`💰 余额不足：还差 ¥${it.price - state.money}（完成夜班赚取工资）`, 2600); sfx('absurd'); return; }
   if (state.placing) cancelPlacement(true);
   state.money -= it.price;
@@ -3899,6 +3944,7 @@ function buyShopItem(id) {
   if (it.shopCategory === 'function') {
     if (state.carried.length < currentTier().carry) state.carried.push(id);
   }
+  let familyCapGain = '';
   if (it.shopCategory === 'big') {
     if (id === 'house_2') applyHouseTier(2, { snap: true });
     else if (id === 'house_3') applyHouseTier(3, { snap: true });
@@ -3906,6 +3952,14 @@ function buyShopItem(id) {
     else if (id === 'car') {
       state.car = true; carMesh.visible = true;
       carMesh.position.set(state.houseTier >= 4 ? 10.0 : 6.4, .02, state.houseTier >= 4 ? 1.45 : 3.72);
+    }
+    const capAfter = familyCapacity({ houseTier: state.houseTier, car: state.car });
+    if (capAfter > capBefore) {
+      familyCapGain = ` · 家庭成员位 ${capBefore}→${capAfter}`;
+      if (state.mode === 'normal' && hasMissingFamilyCandidates()) {
+        state.familyPromptPending = true;
+        familyCapGain += '，回家后可立刻为家人购置家当';
+      }
     }
   }
   if (it.shopCategory === 'furniture') {
@@ -3918,8 +3972,8 @@ function buyShopItem(id) {
   commitAll(); renderAllBuildUI();
   if (state.mode === 'normal') saveProgress(); else mergeMetaOnly();
   renderShopModal(); updateHUD();
-  const capLine = it.shopCategory === 'big' ? ` · 家庭容量 ${familyCapacity({ houseTier: state.houseTier, car: state.car })}` : '';
-  toast(`🛒 已购买：${it.icon} ${it.name}（−¥${it.price}）${it.shopCategory === 'furniture' ? ' · 已放入家具抽屉' : ''}${capLine}`, 3000);
+  const capLine = it.shopCategory === 'big' ? ` · 家庭成员位 ${familyCapacity({ houseTier: state.houseTier, car: state.car })}` : '';
+  toast(`🛒 已购买：${it.icon} ${it.name}（−¥${it.price}）${it.shopCategory === 'furniture' ? ' · 已放入家具抽屉' : ''}${it.shopCategory === 'big' ? familyCapGain : capLine}`, 3800);
   sfx('match');
 }
 function toggleCarryItem(id) {
